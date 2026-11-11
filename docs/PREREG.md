@@ -366,8 +366,19 @@ labelled "unmasked — includes never-filmed pixels", and the masked numbers are
 
 ## 19. Slots filled at the freeze, from DEV only
 - S1 stock trainer step count and the published score it was calibrated against: _open_
-- S2 do-nothing gain of refinement (dB) and its learning rate; what "refined" means for a method whose
-  render cannot be differentiated: _open_
+- S2 do-nothing gain of refinement (dB) and its learning rate: _open_.
+  What "refined" means for a method that cannot take the camera steps — **rule written 2026-11-11, before
+  any score of such a method existed on any test image** (draft: the owner may overturn it). A method takes
+  the camera steps of section 7 only if the gradient that reaches the six camera numbers through its
+  renderer agrees with a finite-difference gradient on a made-up scene: cosine at least 0.9 and size ratio
+  between 0.5 and 2, checked once when the method is wired in. A method that fails this check, or whose
+  render cannot be differentiated at all, gets no camera steps: its headline variant is **colour** (the
+  aligned pose plus the same colour map, which is what the do-nothing baselines of section 9 get), and for
+  the verdict of section 10 it is compared with A1's **colour** score on the same scenes — never with A1's
+  refined score, which would hand A1 the do-nothing gain. The row is labelled "compared without camera
+  steps" and shows both methods' raw and colour numbers. No second, method-specific nudge is built.
+  First case: A5 (flat-disc splats): cosine 0.818, ratio 1.915 → no camera steps. When that was fixed the
+  only A5 numbers in existence were 2,000-step wiring checks on training photos.
 - S3 second-depth-source check: agreement numbers and the trusted / not trusted outcome: _open_
 - S4 seed noise σ (dB): _open_
 - S5 the DEV and VAL scene lists on disk: _open_
@@ -400,7 +411,26 @@ labelled "unmasked — includes never-filmed pixels", and the masked numbers are
   0.28 degrees at most. Nothing was changed after seeing this. Not tested at all: a real phone clip, HEVC,
   a stabilised clip, rolling shutter.
 - S9 the export budget of the viewer bundle (section 22): how many splats, chosen by which rule, and the
-  measured loss against the trained model on the DEV scenes: _open_
+  measured loss against the trained model on the DEV scenes: _open_.
+  **The rule that will fill it — written 2026-11-11, when exactly one budget on one DEV scene had been
+  scored (garden, 1.5 million: 15.69 dB against 21.77) and no other budget, order or scene** (draft: the
+  owner may overturn it):
+  1. Budgets tried: 1.5 million, 3 million, 5 million, and all splats. Orders tried: the exporter's order
+     as it stood on 2026-11-11 (largest opacity × volume first), opacity alone, and a seeded random order
+     (the do-nothing order: an order that does not beat it is not an order).
+  2. A (budget, order) pair is **faithful** if, on every DEV scene that has a trained A1 model at the
+     freeze, the bundle as shipped — decoded from the bundle file itself, not from the trainer's
+     checkpoint — is at most 0.5 dB below its trained model on the primary mask (colour variant).
+  3. It is **drawable** if the viewer holds a median of at least 60 frames per second at 1920 × 1080 on
+     this desktop with the graphics card otherwise idle. A measurement taken while another job holds the
+     card is void and counts as not measured.
+  4. Picked: the smallest budget that is faithful and drawable, with the best-scoring order at that
+     budget. If no pair is both, drawable wins: the largest drawable budget ships and the bundle is called
+     "lossy" as section 22 says. If no valid frame-rate measurement exists at the freeze, the slot says
+     "frame rate not measured", the smallest faithful budget ships, and the report carries that sentence
+     beside every frame-rate claim; if nothing is faithful either, 1.5 million stays and is called lossy.
+  5. A model with fewer splats than the budget ships whole. The 0.5 dB and 60 lines are not moved after
+     a number is seen.
 
 ## 20. Weaknesses stated up front
 The builder also wrote the evaluator. Refinement and colour fit read the test photo. Reference cameras
