@@ -213,3 +213,92 @@ def test_shell_refuses_without_evidence_and_for_non_dev(tmp_path):
     assert r.returncode == 3 and r.stdout.startswith("REFUSED") and "no accepted evidence" in r.stdout, (r.stdout, r.stderr)
     assert not (t / f"runs/a1/{NAME}/sector/seed0/scores.json").exists()
     assert _sh(t, "car", ARM, "0").returncode == 3    # no manifest row: refused before anything runs
+
+
+# ---------------------------------------------------------------------------------------------------- step 47: causes and E3
+def NOSFM(tmp_path):
+    return str(tmp_path / 'no_sfm')
+
+
+def oom_log(job, others, fail=True):
+    """A made-up chain log: an OOM error whose message lists `others` MiB for OTHER processes, then the chain's line."""
+    h = " ".join(f"Process {100 + i} has {x} MiB memory in use." for i, x in enumerate(others))
+    return (
+        "Traceback (most recent call last):\ntorch.OutOfMemoryError: CUDA out of memory. Tried to allocate 1.20 GiB. "
+        f"GPU 0 has a total capacity of 23.51 GiB of which 1.07 GiB is free. {h} Including non-PyTorch memory, this process "
+        "has 14.45 GiB memory in use. Of the allocated memory 9 GiB\n" + (FAIL if fail else ""))
+
+
+def test_k3_environment_oom_never_counts(tmp_path, monkeypatch):
+    hooks = world(tmp_path, monkeypatch)
+    meth = log(tmp_path, "m1", oom_log("m1", [500.0, 600.0]))               # 1,100 MiB beside: the method's
+    env = log(tmp_path, "e1", oom_log("e1", [2000.0, 1500.0]))              # 3,500 MiB beside: the machine's
+    with pytest.raises(F.Refused, match=r"no evidence \(1 counted, 1 environment\)") as ex:
+        run(tmp_path, hooks, job_logs=[meth, env], sfm_root=NOSFM(tmp_path))
+    assert "environment failure - re-run" in str(ex.value) and "e1.log" in str(ex.value)
+    assert not (tmp_path / "out" / "scores.json").exists()
+    meth2 = log(tmp_path, "m2", oom_log("m2", [1000.0, 2072.0]))            # exactly 3,072: counts
+    d = run(tmp_path, hooks, job_logs=[meth, meth2, env], sfm_root=NOSFM(tmp_path))
+    ev = d["meta"]["floor_evidence"][0]
+    assert ev["kind"] == "E2" and [x["cause"] for x in ev["logs"]] == ["oom_method", "oom_method"]
+    assert [e["file"].endswith("e1.log") for e in d["meta"]["floor_environment_failures"]] == [True]
+
+
+def test_k3_a_real_score_is_untouched_even_with_two_counted_logs(tmp_path, monkeypatch):
+    hooks = world(tmp_path, monkeypatch)
+    sp = tmp_path / "out" / "scores.json"
+    sp.parent.mkdir()
+    sp.write_text(json.dumps({"meta": {"a1_failed": False}, "images": []}))
+    h = hashlib.sha256(sp.read_bytes()).hexdigest()
+    a, b = log(tmp_path, "j1", FAIL), log(tmp_path, "j2", FAIL + "x\n")
+    with pytest.raises(F.Refused, match="real score"):
+        run(tmp_path, hooks, job_logs=[a, b], sfm_root=NOSFM(tmp_path))
+    assert hashlib.sha256(sp.read_bytes()).hexdigest() == h
+
+
+NOREC = ("start\nTraceback (most recent call last):\n  File \"afterframe/poses/sfm.py\", line 97, in run_sfm\n"
+         "    raise RuntimeError(\"no reconstruction\")\nRuntimeError: no reconstruction\n")
+
+
+def cam_log(tmp_path, fname, text=NOREC):
+    p = tmp_path / "cams" / fname
+    p.parent.mkdir(exist_ok=True)
+    p.write_text(text)
+    return str(p)
+
+
+def test_e3_two_separate_runs_with_no_reconstruction(tmp_path, monkeypatch):
+    hooks = world(tmp_path, monkeypatch)
+    one = cam_log(tmp_path, f"{NAME}_{ARM}_s0.log")
+    two = cam_log(tmp_path, f"{NAME}_{ARM}_s0_rerun.log", NOREC.replace("start", "second run"))
+    with pytest.raises(F.Refused, match="no evidence"):
+        run(tmp_path, hooks, camera_logs=[one], sfm_root=NOSFM(tmp_path))                                  # one run is not two
+    copy = cam_log(tmp_path, f"{NAME}_{ARM}_s0_copy.log")                        # a byte-copy of the same run
+    with pytest.raises(F.Refused, match="no evidence"):
+        run(tmp_path, hooks, camera_logs=[one, copy], sfm_root=NOSFM(tmp_path))
+    other = cam_log(tmp_path, f"bicycle_{ARM}_s0.log", NOREC.replace("start", "elsewhere"))   # another scene's log
+    with pytest.raises(F.Refused):
+        run(tmp_path, hooks, camera_logs=[one, other], sfm_root=NOSFM(tmp_path))
+    interrupted = cam_log(tmp_path, f"{NAME}_{ARM}_s0_x.log", "start\nKilled\n")
+    with pytest.raises(F.Refused):
+        run(tmp_path, hooks, camera_logs=[one, interrupted], sfm_root=NOSFM(tmp_path))                     # a killed run says nothing
+    d = run(tmp_path, hooks, camera_logs=[one, two], sfm_root=NOSFM(tmp_path))
+    m = d["meta"]
+    assert m["floor_evidence"][0]["kind"] == "E3" and m["registered"] == 0 and m["a1_failed"] is True
+    assert "no reconstruction" in m["a1_failed_reason"]
+
+
+def test_e3_does_not_override_a_good_record(tmp_path, monkeypatch):
+    hooks = world(tmp_path, monkeypatch)
+    one = cam_log(tmp_path, f"{NAME}_{ARM}_s0.log")
+    two = cam_log(tmp_path, f"{NAME}_{ARM}_s0_b.log", NOREC.replace("start", "again"))
+    with pytest.raises(F.Refused):
+        run(tmp_path, hooks, camera_logs=[one, two], sfm_root=sfm_record(tmp_path, 40))
+
+
+def test_shell_passes_camera_logs_to_the_tool(tmp_path):
+    t = _tree(tmp_path)
+    (t / "runs/sfm/fleet2").mkdir(parents=True)
+    (t / f"runs/sfm/fleet2/{NAME}_{ARM}_s0.log").write_text(NOREC)
+    r = _sh(t, NAME, ARM, "0")                                                    # one camera run: still no evidence
+    assert r.returncode == 3 and "E3" in r.stdout, (r.stdout, r.stderr)

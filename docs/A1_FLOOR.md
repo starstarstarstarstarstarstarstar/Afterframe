@@ -7,14 +7,21 @@ as the floor for that method; scenes are never dropped per method. If a failed s
 the scenes it happened to survive, which flatters a fragile method (and later hides the real advantage of a candidate that never
 fails). The opposite mistake is as bad: writing a floor over a scene that did not fail, so the tool acts on recorded evidence only.
 
-## The two kinds of evidence (nothing else is accepted, no flag)
-- **E1** the own-camera record `runs/sfm/<scene>/<folder>/sfm.json` (folder from `afterframe.poses.sfm_dev --print-dir`) says
+## The three kinds of evidence (nothing else is accepted, no flag; PREREG section 4 "Produces no model" (a), (c), (b))
+- **E1** (a) the own-camera record `runs/sfm/<scene>/<folder>/sfm.json` (folder from `afterframe.poses.sfm_dev --print-dir`) says
   `images_registered` is below `a1.MIN_REGISTERED` (3).
-- **E2** two DIFFERENT queue job logs (two files in `runs/queue/logs/`) that each hold the line `FAILED NAME ARM SEED: training`
-  (the chain's exit 5). One failure may be the card or a neighbour; two is the method.
-Not evidence: a missing `sfm.json` (camera estimation that raises, e.g. "no reconstruction" on 0 registered photos, writes no record,
-so it looks the same as "not run yet"; the chain then stops with `REFUSED ... own cameras absent`, exit 3), a scoring failure
-(`FAILED ... scoring`, exit 6), a queued or running job.
+- **E2** (c) two DIFFERENT queue job logs that each hold the line `FAILED NAME ARM SEED: training` (the chain's exit 5) AND whose
+  cause, read by `afterframe/eval/failure_cause.py`, is `oom_method` or `training_failed`. A log whose CUDA out-of-memory message
+  lists the OTHER processes on the card at more than 3,072 MiB together (`gpuq.SMALL_LIMIT_MIB`) is `oom_environment`: it is printed
+  as "environment failure - re-run" and never counts (a refusal then says `no evidence (1 counted, 1 environment)`). A message with no
+  holder list counts. One failure may be the card or a neighbour; two counted ones are the method.
+- **E3** (b) two separate camera-estimation logs (`--camera-log`, passed by `tools/a1_floor.sh` from `runs/sfm/fleet*/<scene>_<arm>_s<seed>*.log`;
+  a two-pass scene accepts either arm's name, its folder is shared) that each end in the traceback `RuntimeError: no reconstruction`
+  out of `afterframe/poses/sfm.py`, with different content (a byte-copy is one run), and no `sfm.json` registering >= 3 photos.
+  `run_sfm` writes no `sfm.json` in that case, so the log is the only record; the fleet scripts write `> $log` and OVERWRITE a re-run's
+  log, so a second run must be saved under another file name before the third starts (a Gap: the patch is in the step 47 report).
+Not evidence: a missing `sfm.json` on its own, one camera log, a killed run, a scoring failure (`FAILED ... scoring`, exit 6), a
+queue job still waiting or failed once.
 
 ## The command
 When a chain job ends with exit 4 (its queue log has `FAILED NAME ARM SEED: only N photos registered (< 3) ...`):
@@ -36,8 +43,5 @@ so the best null of that scene is the floor.
   carries `wall_s` (and `peak_vram_mib`). Nothing here decides what to do with it.
 - Strips (pictures) for a floor arm are not written.
 
-## Proposal for PREREG section 4 (not applied; PREREG is not this step's file)
-"Produces no model" means exactly one of: (a) the method's own-camera record for the scene registers fewer than 3 training photos
-(`a1.MIN_REGISTERED`); (b) its training job fails in two different queue jobs with the chain's `training` failure line. A missing
-camera record, a scoring failure, or a job still queued is not a failure of the method. The floor file is written by
-`afterframe.eval.floor_dev`, which records the evidence, and never replaces a real score.
+## PREREG section 4
+The proposal that stood here was adopted (docs/PREREG.md section 4, "Produces no model" and "Out of memory beside company is the machine's failure"); this tool implements those words, and `docs/DEV_TABLE.md` prints each state as a word.

@@ -215,3 +215,70 @@ def test_check_mode(tmp_path):
     _world(tmp_path, scenes, lambda s, arm, seed: _score(20.0))
     assert D.main(["--manifest", "m.tsv", "--root", str(tmp_path), "--out", "o", "--page", "p.md", "--check"], FakeReg(scenes)) == 4
     assert (tmp_path / "p.md").exists() and (tmp_path / "o/table.json").exists()
+
+
+# ---------------------------------------------------------------------------------------------------- step 47: states in words
+def _oom(others):
+    h = " ".join(f"Process {i} has {x} MiB memory in use." for i, x in enumerate(others))
+    return ("Traceback (most recent call last):\ntorch.OutOfMemoryError: CUDA out of memory. Tried to allocate 1.2 GiB. "
+            f"{h} Including non-PyTorch memory, this process has 14.45 GiB memory in use. Of the allocated memory 9 GiB\n")
+
+
+def _states_world(tmp_path):
+    def mk(s, arm, seed):
+        d = _score(20.0, a1_failed=(arm == "off_path"))
+        if arm == "off_path":
+            d["meta"]["floor_evidence"] = [{"kind": "E1", "value": 2}]
+        else:
+            d["meta"]["mask_dir"] = "runs/refgeom/a/masks_on"
+        return d
+    _world(tmp_path, ["a"], mk)
+    (tmp_path / "runs/refgeom/a/masks_on").mkdir(parents=True)
+    (tmp_path / "runs/refgeom/a/masks_on/capped_reference.json").write_text("{}")
+    rows = ["a\ton_path\t0\truns/a1/a/on_path/seed0\tJA\t0", "a\toff_path\t0\truns/a1/a/off_path/seed0\tJB\t0",
+            "b\ton_path\t0\truns/a1/b/on_path/seed0\tJENV\t0", "b\toff_path\t0\truns/a1/b/off_path/seed0\tJSCORE\t0",
+            "c\ton_path\t0\truns/a1/c/on_path/seed0\tJPEND\t0"]          # c off_path: not in the manifest
+    (tmp_path / "m.tsv").write_text("\n".join(rows) + "\n")
+    logs = tmp_path / "runs/queue/logs"
+    logs.mkdir(parents=True)
+    (logs / "JENV.log").write_text(_oom([2000.0, 1500.0]) + "FAILED b on_path 0: training\n")
+    (logs / "JSCORE.log").write_text("x\nFAILED b off_path 0: scoring\n")
+    return FakeReg(["a", "b", "c"], seed=["a"])
+
+
+def test_k4_every_state_is_a_word_once(tmp_path):
+    reg = _states_world(tmp_path)
+    t = D.build("m.tsv", str(tmp_path), reg)
+    st = {k: v["state"] for k, v in t["arms"].items()}
+    assert st["a/on_path/seed0"] == "scored - capped reference"
+    assert st["a/off_path/seed0"] == "floor (failed: only 2 photos registered)"
+    assert st["b/on_path/seed0"] == "environment failure — re-run needed"
+    assert st["b/off_path/seed0"] == "scorer failed (ours)"
+    assert st["c/on_path/seed0"] == "pending (JPEND)"
+    assert st["c/off_path/seed0"] == "not submitted"
+    assert t["set"] == "DEV" and t["units"]["psnr"] == "dB"
+    page = D.render_page(t)
+    assert "What a cell without a score says" in page
+    page = page.split("Usable DEV scenes")[1]            # past the legend, which names every state once
+    for w in ("environment failure — re-run needed", "scorer failed (ours)", "pending (JPEND)"):
+        assert page.count(w) == 1, w
+    assert "not submitted" in page          # also printed for the seed-1/2 runs of scene a that no row covers
+    assert "(capped reference)" in page and "A1 failed -> floor (failed: only 2 photos registered): " in page
+    ms = D.missing(t)
+    assert any("environment failure" in m for m in ms)
+
+
+def test_a_training_that_failed_once_is_pending_and_says_so(tmp_path):
+    _world(tmp_path, ["a"], lambda s, arm, seed: None)
+    logs = tmp_path / "runs/queue/logs"
+    logs.mkdir(parents=True)
+    (logs / "JOBaon_path0.log").write_text(_oom([100.0]) + "FAILED a on_path 0: training\n")
+    t = D.build("m.tsv", str(tmp_path), FakeReg(["a"]))
+    a = t["arms"]["a/on_path/seed0"]
+    assert a["status"] == "pending" and "failed once" in a["note"] and "oom_method" in a["note"]
+
+
+def test_a_scored_number_is_untouched_by_the_states(tmp_path):
+    reg = _states_world(tmp_path)
+    t = D.build("m.tsv", str(tmp_path), reg)
+    assert t["table1"]["rows"][0]["guard"]["psnr"] == pytest.approx(20.0)
