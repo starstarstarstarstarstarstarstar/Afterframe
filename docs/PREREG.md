@@ -264,6 +264,22 @@ by §10 the VAL label can never read "better". For this choice only, `underpower
 four conditions of row 2 met — is enough to be chosen. Choosing is not claiming: the word "better" can only
 come from the sealed TEST run with at least 8 scenes, and the report says which label the choice rested on.
 
+**One entrant per candidate — written 2026-11-11, when no candidate had a score on any test image** (the
+only candidate numbers in existence were 2,000-step wiring checks on training photos; draft: the owner may
+overturn it). A candidate that was built in several variants enters the choice above, and every table
+that prints a label of §10, as exactly one of them, named here:
+- A2 = `full_prune3` (all four switches of `docs/A2.md`). `mcmc`, `aa`, `exposure`, `full` and `a1_prune3`
+  are an ablation: shown beside it, never given a label, never swapped in.
+- A3 = its one chain (cameras from the feed-forward model, stock trainer).
+- A5 = `a5_capped` (never more splats than A1 ended with on the same scene and split, so a gain cannot be
+  "more splats"). `a5` is shown beside it, never given a label.
+A variant added later is an ablation unless it is named here before it has a score. The entrant is not
+changed after a number: if an ablation row beats its entrant, the report says so in those words and the
+entrant's label stands.
+A candidate arm that has not run is "pending", and a comparison in which any scene is pending for either
+method prints "incomplete: n of m scenes" and no label — a label over only the scenes a candidate happened
+to finish would drop scenes per method (§4).
+
 ## 14. Is the "not filmed" layer telling the truth (VAL)
 Per 16×16-pixel block of the OFF-PATH test images: the viewer's support value against the method's mean
 absolute error there. **Informative** if the Spearman rank correlation is ≥ 0.5 in magnitude with the
