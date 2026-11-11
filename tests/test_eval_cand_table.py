@@ -382,9 +382,10 @@ def test_choose_none_ahead_a1_ships():
     assert r["chosen"] == "A1" and r["sentence"] == "A1 plus the honesty layer ships"
 
 
-def test_choose_tie_is_undecided_naming_both():
+def test_choose_tie_equal_minutes_goes_to_the_lower_candidate_number():
+    # PREREG section 13 tie rule (step 51). Before that rule existed this case was "undecided"; both entrants have 30.0 minutes.
     r = CT.choose([E("A2", BETTER, 0.75), E("A3", UP, 0.75), E("A5", BETTER, 0.1)], {"A2": OK, "A3": OK, "A5": OK})
-    assert r["chosen"] is None and r["label"] == "undecided" and "A2" in r["sentence"] and "A3" in r["sentence"]
+    assert r["chosen"] == "A2" and "tie" in r
 
 
 def test_gpu_minutes_from_ledger_and_unknown(tmp_path):
