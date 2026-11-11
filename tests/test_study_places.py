@@ -129,3 +129,36 @@ def test_only_on_resolution_needs_every_other_line_clear():
     assert not places._only_on_resolution({1: ok, 2: bad, 3: bad, 4: eye, 5: eye})
     assert not places._only_on_resolution({1: bad, 2: bad, 3: ok, 4: eye, 5: eye})
     assert not places._only_on_resolution({1: ok, 2: ok, 3: ok, 4: eye, 5: eye})
+
+
+def test_window_starts_fixed_by_rule():
+    w = places.window_starts(1000.0)
+    assert [round(s / 1000 * 100) for s, _ in w] == [10, 45, 80] and all(abs(s - f * 1000) < 1 for (s, _), f in zip(w, (.1, .45, .8)))
+    assert all(ln == 90.0 for _, ln in w)
+    assert places.window_starts(120.0) == [(0.0, 120.0)]  # shorter than 5 min: one window, the whole file
+    assert places.window_starts(299.0) == [(0.0, 299.0)]
+    assert places.window_starts(900.0)[2] == (720.0, 90.0)
+
+
+def test_still_first_third_is_out_on_window_one_and_passes_a_later_window(tmp_path, monkeypatch):
+    monkeypatch.setattr(places, "MIN_W", 800)
+    monkeypatch.setattr(places, "MIN_H", 400)
+    # 30 s clip: still for 10 s, then travelling; windows of 8 s at 10 / 45 / 80 % (3.0 s, 13.5 s, 24.0 s)
+    fn = lambda i, t: _room_frame(0.0, 0.0, t, cz=-4 + 0.2 * max(0, i - 20))
+    rng = np.random.default_rng(1)
+    tabs = [cv2.resize(rng.integers(30, 230, (16, 16), np.uint8), (64, 64), interpolation=cv2.INTER_CUBIC) for _ in range(3)]
+    d = tmp_path / "frames"
+    d.mkdir()
+    for i in range(60):
+        cv2.imwrite(str(d / f"{i:03d}.png"), fn(i, tabs))
+    clip = tmp_path / "late.mp4"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "2", "-i", str(d / "%03d.png"), "-pix_fmt",
+                    "yuv420p", "-c:v", "libx264", "-g", "1", "-crf", "12", str(clip)], check=True)
+    ws = places.window_starts(30.0, win_s=8.0, short_s=10.0)
+    assert [round(s, 1) for s, _ in ws] == [3.0, 13.5, 24.0] and abs(ws[1][0] - 0.45 * 30) < 1
+    m = places.probe_windows(clip, tmp_path / "o", {}, win_s=8.0, short_s=10.0, min_take_s=5.0)
+    w = m["windows"]
+    assert w[0]["passes_line3"] is False and w[0]["segment"]["length_s"] < 5.0  # the still part: first window fails
+    assert w[1]["passes_line3"] is True and len(w) == 2                         # a later window passes; the search stops
+    assert m["lines"]["3"]["status"] == "pass" and m["verdict"] == "UNSURE"      # lines 4 and 5 still by eye
+    assert (tmp_path / "o" / "sheet.jpg").stat().st_size > 1000

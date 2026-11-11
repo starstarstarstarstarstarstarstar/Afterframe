@@ -276,6 +276,85 @@ def probe(path, out, meta: dict | None = None, limit_s: float = MAX_ANALYSE_S) -
     return m
 
 
+# ---- windows (step 42): added coverage, the five lines and every threshold above are unchanged -----------------
+WINDOW_FRACS = (0.10, 0.45, 0.80)
+WINDOW_S = 90.0
+SHORT_FILE_S = 300.0
+
+
+def window_starts(duration: float, win_s: float = WINDOW_S, short_s: float = SHORT_FILE_S) -> list[tuple[float, float]]:
+    """[(start, length)] fixed by the rule: three windows of win_s at 10 / 45 / 80 % of the duration; a file shorter
+    than short_s gets one window, the whole file (up to MAX_ANALYSE_S). Windows are clipped to the file's end."""
+    if duration < short_s:
+        return [(0.0, round(min(duration, MAX_ANALYSE_S), 2))]
+    return [(round(f * duration, 2), round(min(win_s, duration - f * duration), 2)) for f in WINDOW_FRACS]
+
+
+def extract_window(src, dst, start: float, length: float) -> dict:
+    """Stream-copy [start, start+length] of a file or an http(s) URL (ffmpeg seeks by byte range) into dst."""
+    r = _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-threads", "4", "-ss", f"{start:.2f}", "-t",
+              f"{length:.2f}", "-i", str(src), "-c", "copy", "-an", str(dst)])
+    ok = Path(dst).exists() and Path(dst).stat().st_size > 2000 and r.returncode == 0  # a stream-less file is ~500 bytes
+    return {"ok": ok, "bytes": Path(dst).stat().st_size if Path(dst).exists() else 0,
+            "stderr": r.stderr.decode(errors="replace")[-300:]}
+
+
+def probe_windows(src, out, meta: dict | None = None, line12_from=None, win_s: float = WINDOW_S,
+                  short_s: float = SHORT_FILE_S, min_take_s: float = MIN_TAKE_S) -> dict:
+    """Line 3 over fixed windows. Lines 1 and 2 are read from `line12_from` (default: src itself, i.e. its header).
+    Stops at the first window that passes lines 1-3; every window's numbers are kept in meta['windows']."""
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    f = ffprobe(line12_from or src)
+    ok1, why1 = line1_sphere(f)
+    ok2, why2 = line2_resolution(f)
+    lines = {1: {"status": "pass" if ok1 else "fail", "why": why1}, 2: {"status": "pass" if ok2 else "fail", "why": why2},
+             3: {"status": "fail", "why": "not measured"},
+             4: {"status": "by eye", "why": "place or crowd/stage: needs the contact sheet"},
+             5: {"status": "by eye", "why": "overlays: needs the contact sheet"}}
+    wins, seg_best, passing = [], {"start_s": 0.0, "end_s": 0.0, "length_s": 0.0}, None
+    dur = f["duration_s"]
+    if ok1 and ok2 and dur:
+        for i, (st, ln) in enumerate(window_starts(dur, win_s, short_s)):
+            wf = out / f"win{i}.mkv"
+            ex = extract_window(src, wf, st, ln)
+            w = {"i": i, "start_s": st, "length_s": ln, "extract": ex}
+            if not ex["ok"]:
+                w["error"] = "window could not be fetched"
+                wins.append(w)
+                continue
+            fw = ffprobe(wf)
+            lim = min(ln, fw["duration_s"] or ln)
+            cuts = detect_cuts(wf, lim)
+            rows = travel_series(wf, lim)
+            seg = longest_segment(rows, cuts, lim)
+            w.update({"analysed_s": lim, "cuts_s": [round(c + st, 2) for c in cuts], "segment": seg,
+                      "seconds_moving": sum(r["moving"] for r in rows), "per_second": rows,
+                      "passes_line3": seg["length_s"] >= min_take_s})
+            wins.append(w)
+            if seg["length_s"] > seg_best["length_s"]:
+                seg_best = dict(seg, window=i)
+            if w["passes_line3"]:
+                passing = i
+                seg_best = dict(seg, window=i)
+                break
+        measured = [w for w in wins if "segment" in w]
+        lines[3] = {"status": "pass" if passing is not None else "fail",
+                    "why": f"longest travelling take {seg_best['length_s']} s against {min_take_s:.0f} s over "
+                           f"{len(measured)} of {len(wins)} window(s); a 45 s take lying between windows is not seen"}
+        if passing is not None:
+            wf = out / f"win{passing}.mkv"
+            contact_sheet(wf, out / "sheet.jpg", seg_best["start_s"], seg_best["end_s"])
+    ver, first = verdict_from(lines)
+    m = {"file": Path(str(src).split("?")[0]).name, **(meta or {}), "ffprobe": f, "windows": wins,
+         "window_rule": {"fracs": WINDOW_FRACS, "win_s": win_s, "short_s": short_s},
+         "segment": seg_best, "thresholds": {"min_par_px": MIN_PAR_PX, "min_take_s": min_take_s},
+         "lines": {str(k): v for k, v in lines.items()}, "verdict": ver, "first_failing_line": first,
+         "fails_only_on_resolution": _only_on_resolution(lines)}
+    (out / "meta.json").write_text(json.dumps(m, indent=1, default=float))
+    return m
+
+
 def record_eye(out, line4: str, line5: str, note: str = "") -> dict:
     p = Path(out) / "meta.json"
     m = json.loads(p.read_text())
@@ -296,17 +375,21 @@ def main(argv=None):
     p.add_argument("--out", required=True)
     p.add_argument("--meta", nargs="*", default=[], help="k=v pairs (source_url, page_url, licence, author)")
     p.add_argument("--limit-s", type=float, default=MAX_ANALYSE_S)
+    p.add_argument("--windows", action="store_true", help="line 3 over 3 fixed windows (10/45/80 %%) instead of a prefix")
+    p.add_argument("--line12-from", default=None, help="file or URL whose header gives lines 1-2 (default: FILE)")
     e = sub.add_parser("eye")
     e.add_argument("out")
     e.add_argument("--line4", required=True, choices=["ok", "fail"])
     e.add_argument("--line5", required=True, choices=["ok", "fail"])
     e.add_argument("--note", default="")
     a = ap.parse_args(argv)
-    if a.cmd == "probe":
+    if a.cmd == "probe" and a.windows:
+        m = probe_windows(a.file, a.out, dict(kv.split("=", 1) for kv in a.meta), a.line12_from)
+    elif a.cmd == "probe":
         m = probe(a.file, a.out, dict(kv.split("=", 1) for kv in a.meta), a.limit_s)
     else:
         m = record_eye(a.out, a.line4, a.line5, a.note)
-    print(json.dumps({k: m[k] for k in ("verdict", "first_failing_line", "segment", "cuts_s")}, default=float))
+    print(json.dumps({k: m.get(k) for k in ("verdict", "first_failing_line", "segment", "cuts_s")}, default=float))
 
 
 if __name__ == "__main__":

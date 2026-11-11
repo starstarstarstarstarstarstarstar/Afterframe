@@ -1,5 +1,84 @@
 Owner: do not open the clips, the contact sheets or the source pages before the test — reading this page is safe.
 
+# Second pass (step 42): the same rule, later windows and the large files
+
+**Count over both passes: 0 USABLE, 0 UNSURE, 36 OUT, 3 not probed (39 listed). 0 of the OUT clips fail only on resolution.**
+(36 OUT = 25 from the first pass + 11 new ones; 3 not probed = p06, p27, p32.) This is a count from the fixed rule applied
+to everything reachable inside this step's caps, not a statement that 16 usable places do not exist.
+
+## Branch the count selects today
+PREREG section 16 (additions of 2026-11-11), verbatim: "`N360` < 16: P is not an arm. V, X and A run on the 12 two-pass
+captures of the Nerfbusters set ... 4 places per arm, AFTER the sealed TEST run and with the frozen pipeline" and "P is then
+shown on min(`N360`, 4) places after the other sittings and reported as opinion only, or as "P: not testable" when `N360` = 0."
+With `N360` = 0 today: **the 360 arm is dropped from the four-arm test, the V/X/A test runs on the Nerfbusters captures, and
+P is reported as "not testable".** Nothing is decided here beyond that sentence.
+
+## Coverage change, stated plainly
+- Step 32 measured line 3 only in the first 75 s of each file and skipped every file above 3 GB.
+- This pass measures line 3 on up to three fixed windows of 90 s (starting at 10, 45 and 80 percent of the duration; a file
+  under 5 minutes gets one window, the whole file), fetched by HTTP byte range from the original file, and stops at the first
+  window that passes lines 1 to 3. Lines 1 and 2 come from the original file's header. Lines 3 to 5 were measured on the
+  original file itself (no smaller copy was used). The windows were fixed before any clip was opened. New CLI option:
+  `python -m afterframe.study.places probe URL_OR_FILE --out DIR --windows [--line12-from SRC]`.
+- Step 32's line-3 verdicts that changed because of the later windows: **0 of the 2 re-measured** (p08 and p09 are still OUT
+  at line 3 over all three windows). 13 further line-3 verdicts of step 32 were **not** re-measured, see "Still unvetted".
+- No clip passed lines 1 to 3 and then passed line 4: 7 clips passed lines 1 to 3 on a later or the first window and every one
+  was then ruled out at line 4 by eye (see below).
+
+## Table of this pass (ids and neutral names only)
+Windows: start second and longest travelling take inside it. All files are CC BY-SA 4.0 from one author's channel copy
+in the Internet Archive ("author B" of the first pass). Size is the host's size of the original file.
+
+| id | neutral name | resolution | file MB | windows probed (start s : longest take s) | verdict | first failing line |
+|---|---|---|---|---|---|---|
+| p08 | themed shopping village (re-measured) | 5760x2880 | 2317 | 59:21, 266:11, 473:23 | OUT | line 3 |
+| p09 | robotics showroom (re-measured) | 5760x2880 | 1713 | 52:43, 234:15, 416:24 | OUT | line 3 |
+| p28 | not looked at | 3840x2160 | 3373 | none (header fails line 1) | OUT | line 1 |
+| p29 | convention hall crowd | 5760x2880 | 4080 | 99:48 | OUT | line 4 |
+| p30 | outdoor fair crowd | 5760x2880 | 3543 | 100:29, 449:62 | OUT | line 4 |
+| p31 | not looked at | 3840x2160 | 4865 | none (header fails line 1) | OUT | line 1 |
+| p32 | not probed | 5760x2880 (host listing) | 2956 | none: the host answered the header request with an error once | NOT PROBED | n/a |
+| p33 | hardware shop interior | 5760x2880 | 7458 | 158:59 | OUT | line 4 |
+| p34 | market stalls and shops | 5760x2880 | 3450 | 75:89 | OUT | line 4 |
+| p35 | not looked at | 5760x2880 | 4434 | 94:25, 425:37, 756:33 | OUT | line 3 |
+| p36 | workshop interior | 5760x2880 | 4549 | 149:39, 671:34, 1192:50 | OUT | line 4 |
+| p37 | shopping mall interior | 5760x2880 | 3059 | 76:88 | OUT | line 4 |
+| p38 | not looked at | 5760x2880 | 3508 | 115:31, 517:6, 920:0 | OUT | line 3 |
+| p39 | supermarket aisles | 5760x2880 | 4204 | 98:52 | OUT | line 4 |
+
+What the seven contact sheets (8 frames each, forward view plus the full frame) showed: in every one the person holding the
+camera is in view most of the time, with the lens at chest or hip height and tilted, in a crowd or a shop. Same reading as
+step 32's line-4 outs. Two of them (p37 mall, p39 supermarket) are the closest calls: a place with aisles and floors, but the
+holder is beside the lens in most frames; they were ruled out for consistency with the first pass, and a different reader
+could rule them in. Line 5 (overlay) was fine on all seven. No sheet was opened for p28, p31, p35, p38 (they fail earlier).
+
+## Usable places
+None. There is no resolution, size or take length to report for a usable clip.
+
+## Still unvetted (numbers)
+- **Commons files refused: 7 re-measurements and 2 retries not made.** The host answered every request for p01 to p05, p22,
+  p23 and for the retries of p06 and p27 with HTTP 429 (too many requests; a plain header request an hour earlier had
+  succeeded). Per the rule a refusal ends the file: not retried in another form. p01 to p05, p22, p23 keep their first-pass
+  verdict (OUT at line 3 on the first 75 s); p06 and p27 stay "not probed".
+- **Not re-windowed because of the cap: 6** (p10, p14, p16, p17, p18, p19: first-pass OUT at line 3 on the first
+  75 s, unchanged; a driver was still working through them at the cap, so any later result is not in this document).
+- **Large files:** 12 files above 3 GB by author B were found in the Internet Archive and attempted: 2 fail line 1 (16:9),
+  1 not probed (error on header), 9 measured. The "8 items by author D, 11 to 34 GB" named in the first pass could **not be
+  identified**: step 32 did not save the list and no search of this pass returned 8 open-licence 360 videos of that size
+  (the three hosts' items of that size found were not 360 footage). They remain **unvetted: unknown how many exist**.
+- Remaining items of author B in the Internet Archive (about 48 under 3 GB): not vetted, after the cap. How many of them
+  would be usable is **unknown**; all 12 of this author's clips seen on a sheet in two passes failed line 4, which is a
+  pattern in this one author's way of filming, not a measurement of the others.
+- No further host was searched. Sign-in and stream-only hosts remain out of scope. How many usable places they hold: **unknown**.
+
+## Limits of this pass
+- Three windows of 90 s can still miss a 45 s travelling take that lies between them (they cover at most 270 s of a file).
+  A window starts at the nearest earlier key frame, so its true start can be up to a few seconds before the stated one.
+- The travel measure is unchanged (one reader's threshold fixed on synthetic clips) and cannot separate travel from
+  heavy swinging. Lines 4 and 5 are one reader's eye on 8 frames.
+
+# First pass (step 32)
+
 # Study places: which 360 clips can be used (step 32)
 
 **Result: 0 USABLE, 0 UNSURE, 25 OUT (probed); 2 candidates could not be probed. 0 of the 25 failed only on resolution.**
