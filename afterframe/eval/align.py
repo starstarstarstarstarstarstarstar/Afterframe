@@ -11,7 +11,7 @@ import numpy as np
 import torch
 
 MAX_REFINE_STEPS = 100
-DEFAULT_LR = 0.01  # units: rad for rotation, fraction of scene extent for translation. See HANDOFF step 08.
+DEFAULT_LR = 0.001  # rad (rotation) / fraction of scene extent (translation). Chosen by the recovery test on garden (tests/test_methods_splat.py test d): 0.0005-0.002 recover >100% of a 0.5deg/0.5% knock, 0.005 only 68%.
 DSSIM_WEIGHT = 0.2
 
 
