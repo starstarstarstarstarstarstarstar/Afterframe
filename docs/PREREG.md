@@ -321,6 +321,39 @@ tested on 2026-11-11, before any place was chosen or reconstructed and before an
 - The test's ability to say "no" was checked by simulation (300 seeds): no arm effect gives p ≤ 0.05 in 3.7% of
   runs, a large effect is found in 100%, shuffled labels 3.0% (`tests/test_study_analysis.py`).
 
+**Additions of 2026-11-11** — written before any place was fixed, any sitting held or any answer given, and after
+the first search for places returned 0 usable of 25 probed (`docs/STUDY_PLACES.md`). Draft: the owner may overturn them.
+- **Which test runs.** `N360` = the number of 360 clips that pass the written rule of `docs/STUDY_PLACES.md` at the
+  freeze. The rule's five lines are not loosened to reach a count.
+  - `N360` ≥ 16: the four-arm test of the plan on the first 16 clips in the order `sha256(f"{S}:{id}")`.
+  - `N360` < 16: P is not an arm. V, X and A run on the 12 two-pass captures of the Nerfbusters set
+    (`docs/DATA_SPLIT.md`: 2 DEV, 3 VAL, 7 pool names), 4 places per arm, AFTER the sealed TEST run and with the
+    frozen pipeline; pool captures are fetched only then. V is the capture's own pass A video if the dataset's video
+    archive holds one for all 12, otherwise the pass A frames in file order at 10 frames per second — one rule for
+    all 12, never mixed. X and A are built from pass A only. Every question uses pass B positions and photos.
+  - The two DEV captures were used to tune the pipeline: the result is given on all 12 and, descriptively, on the
+    other 10. If any of the 12 cannot be fetched or gives no reference cameras, the primary result is "not
+    testable"; no place is added from elsewhere.
+  - P is then shown on min(`N360`, 4) places after the other sittings and reported as opinion only, or as
+    "P: not testable" when `N360` = 0.
+  - After the questions of each place the page asks "had you seen this place before today?". A yes is flagged and
+    the result is given with and without flagged places. The builder puts no picture of the 12 captures in a reply,
+    a report or the wiki before the sittings (the two DEV ones exist in `runs/` folders the owner can open).
+- **A player that does not load** (`docs/STUDY_PLAYERS.md`). Before the first sitting a scripted check, not the owner,
+  loads every place with its assigned arm three times; ready within 30 s each time is a pass. A V, P or X player
+  that fails is fixed only by a change applied to every place of that arm. A place for which the frozen pipeline
+  produced nothing to show (no bundle for A, no model for X) is NOT a player failure: the place stays, its questions
+  are asked with nothing explored, and the answers count — failing cannot help (section 4). During a sitting: not
+  ready within 30 s, or "cannot play" → the place stops, one line (place, arm, reason) is logged, no answer is
+  recorded, and the same place is offered again with the same arm after the cause is fixed; the arm is never
+  changed to get a place through. A place whose exploring started before the stop is flagged "partly seen" and the
+  result is given with and without it. A place that still cannot be shown lowers its arm's count (below 4 = "not
+  testable"). The number of problem lines per arm is reported beside the results.
+- **Size of the 360 clip.** 3840 × 1920 if the pre-flight page, in the browser used for the sittings and with the
+  graphics card otherwise idle, shows under 2% dropped frames on two runs in a row; otherwise 2880 × 1440 for every
+  place. Decided once, before the first sitting. If neither size passes, P runs at 2880 × 1440 and the dropped share
+  is reported as a limit of the P arm.
+
 ## 17. Pictures
 Showcase camera path of a scene = its OFF-PATH test cameras in name order, interpolated. Report strips per
 scene = the test images at the 25th, 50th and 75th percentile of A1's per-image primary metric. No angle
