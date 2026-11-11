@@ -90,3 +90,6 @@ not share them). `360_extra_scenes.zip` exists on the same server and has not be
 
 Rules for downloaded data: each archive gets its own directory; any Python that reads it runs with
 `-I`; our scripts never live inside `data/`.
+
+## 2026-11-11 — step 01 (G0)
+Own trainer `afterframe/recon/train_gsplat.py` on gsplat 1.5.3; garden images_4, 7000 steps, every8, seed 0: PSNR 25.94, SSIM 0.805, LPIPS-alex 0.153, LPIPS-vgg 0.236, 3.64M Gaussians, 124 s, 5.85 GiB. LPIPS backbone weights downloaded from download.pytorch.org to ~/.cache/torch/hub.
