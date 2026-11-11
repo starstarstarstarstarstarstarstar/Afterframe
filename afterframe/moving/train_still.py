@@ -62,7 +62,12 @@ def psnr(a, b):
     return float(-10 * np.log10(np.mean((a - b) ** 2) + 1e-12))
 
 
+def _cap_threads():
+    torch.set_num_threads(8)
+
+
 def main(argv=None):
+    _cap_threads()
     from afterframe.recon.train_gsplat import train
 
     ap = argparse.ArgumentParser()

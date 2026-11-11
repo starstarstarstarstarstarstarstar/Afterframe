@@ -173,7 +173,12 @@ def write_tables() -> str:
     return text
 
 
+def _cap_threads():
+    torch.set_num_threads(8)
+
+
 def main():
+    _cap_threads()
     ap = argparse.ArgumentParser()
     ap.add_argument("--scene")
     ap.add_argument("--methods", default="ntime,d0")

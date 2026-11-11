@@ -6,16 +6,16 @@
 # The job's cwd is the repo root (our code); the dataset folders are only ever read, never used as cwd.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export CUDA_HOME=/usr/local/cuda PATH=/usr/local/cuda/bin:$PATH
+export CUDA_HOME=/usr/local/cuda PATH=/usr/local/cuda/bin:$PATH OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8
 PY=.venv/bin/python
 case "${1:-}" in
   quick)
-    $PY tools/gpuq.py submit --name moving_quick --priority high --timeout 900 -- bash -c "set -e; export CUDA_HOME=/usr/local/cuda PATH=/usr/local/cuda/bin:\$PATH; \
+    $PY tools/gpuq.py submit --name moving_quick --priority high --timeout 900 -- bash -c "set -e; export CUDA_HOME=/usr/local/cuda PATH=/usr/local/cuda/bin:\$PATH OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8; \
  nice -n 10 $PY -m afterframe.moving.train_still --scene paper-windmill --steps 1000 --check; \
  for s in paper-windmill block; do nice -n 10 $PY -m afterframe.moving.score --scene \$s --methods ntime,d0 --known; done" ;;
   still)
     S="${2:?scene}"
-    $PY tools/gpuq.py submit --name "moving_still_$S" --priority low --timeout 5400 -- bash -c "set -e; export CUDA_HOME=/usr/local/cuda PATH=/usr/local/cuda/bin:\$PATH; \
+    $PY tools/gpuq.py submit --name "moving_still_$S" --priority low --timeout 5400 -- bash -c "set -e; export CUDA_HOME=/usr/local/cuda PATH=/usr/local/cuda/bin:\$PATH OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8; \
  nice -n 10 $PY -m afterframe.moving.train_still --scene $S --steps 30000 --score" ;;
   tables) nice -n 10 $PY -m afterframe.moving.score --tables ;;
   *) echo "usage: $0 quick|still SCENE|tables"; exit 2 ;;
