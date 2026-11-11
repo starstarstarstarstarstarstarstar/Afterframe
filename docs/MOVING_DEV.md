@@ -72,42 +72,55 @@ over all that camera's frames, and a pixel is "moving" at an instant when its RG
 <!-- TABLES BEGIN -->
 #### paper-windmill  (DEV, descriptive, 2 scenes; T = 0.18; counted = covisible)
 
-- N-time (nearest moment, as is): 53 of the scene's test frames scored (every 8).
+- N-time (nearest moment, as is): 419 of the scene's test frames scored (every 1).
+- D0 (carry depth across; uses the phone's depth sensor: a phone without one cannot do this): 419 of the scene's test frames scored (every 1).
 
 Fixed camera 1: 219 frames, counted share 0.971, moving share of counted 0.028, viewing-angle gap median 19.4 deg (range 0.3-49.4).
 
 | method | PSNR all | PSNR still | PSNR moving | LPIPS all | SSIM all | holes (share of counted) | frames |
 |---|---|---|---|---|---|---|---|
-| N-time (nearest moment, as is) | 12.16 | 12.27 | 9.57 | 0.60 | 0.14 | 0.000 | 28 |
+| N-time (nearest moment, as is) | 12.18 | 12.29 | 9.54 | 0.59 | 0.14 | 0.000 | 219 |
+| D0 (carry depth across; uses the phone's depth sensor: a phone without one cannot do this) | 15.80 | 16.04 | 11.29 | 0.54 | 0.32 | 0.438 | 219 |
 
 Fixed camera 2: 200 frames, counted share 0.982, moving share of counted 0.031, viewing-angle gap median 25.6 deg (range 7.3-45.5).
 
 | method | PSNR all | PSNR still | PSNR moving | LPIPS all | SSIM all | holes (share of counted) | frames |
 |---|---|---|---|---|---|---|---|
-| N-time (nearest moment, as is) | 12.30 | 12.46 | 9.05 | 0.59 | 0.14 | 0.000 | 25 |
+| N-time (nearest moment, as is) | 12.32 | 12.47 | 9.11 | 0.59 | 0.14 | 0.000 | 200 |
+| D0 (carry depth across; uses the phone's depth sensor: a phone without one cannot do this) | 14.69 | 14.96 | 10.07 | 0.61 | 0.20 | 0.470 | 200 |
 
 One line per fixed camera: viewing-angle gap (median, deg) -> PSNR on all counted pixels:
 
-- camera 1, 19.4 deg -> ntime 12.16 dB
-- camera 2, 25.6 deg -> ntime 12.30 dB
+- camera 1, 19.4 deg -> ntime 12.18 dB; d0 15.80 dB
+- camera 2, 25.6 deg -> ntime 12.32 dB; d0 14.69 dB
+
+Scorer known answers (paper-windmill, 29 frames, PSNR all counted): real frame 60.00 (cap 60); the OTHER fixed camera's frame 11.90; all holes 14.5662 = constant mean-colour image 14.5662.
 
 #### block  (DEV, descriptive, 2 scenes; T = 0.18; counted = covisible)
 
+- N-time (nearest moment, as is): 667 of the scene's test frames scored (every 1).
+- D0 (carry depth across; uses the phone's depth sensor: a phone without one cannot do this): 667 of the scene's test frames scored (every 1).
 
 Fixed camera 1: 386 frames, counted share 0.766, moving share of counted 0.229, viewing-angle gap median 24.3 deg (range 4.4-38.4).
 
 | method | PSNR all | PSNR still | PSNR moving | LPIPS all | SSIM all | holes (share of counted) | frames |
 |---|---|---|---|---|---|---|---|
+| N-time (nearest moment, as is) | 10.13 | 10.50 | 9.27 | 0.67 | 0.29 | 0.000 | 386 |
+| D0 (carry depth across; uses the phone's depth sensor: a phone without one cannot do this) | 14.21 | 14.83 | 12.76 | 0.64 | 0.33 | 0.456 | 386 |
 
 Fixed camera 2: 281 frames, counted share 0.713, moving share of counted 0.157, viewing-angle gap median 11.3 deg (range 1.4-38.9).
 
 | method | PSNR all | PSNR still | PSNR moving | LPIPS all | SSIM all | holes (share of counted) | frames |
 |---|---|---|---|---|---|---|---|
+| N-time (nearest moment, as is) | 10.23 | 10.41 | 9.65 | 0.66 | 0.28 | 0.000 | 281 |
+| D0 (carry depth across; uses the phone's depth sensor: a phone without one cannot do this) | 14.59 | 14.93 | 12.90 | 0.63 | 0.32 | 0.455 | 281 |
 
 One line per fixed camera: viewing-angle gap (median, deg) -> PSNR on all counted pixels:
 
-- camera 1, 24.3 deg -> 
-- camera 2, 11.3 deg -> 
+- camera 1, 24.3 deg -> ntime 10.13 dB; d0 14.21 dB
+- camera 2, 11.3 deg -> ntime 10.23 dB; d0 14.59 dB
+
+Scorer known answers (block, 44 frames, PSNR all counted): real frame 60.00 (cap 60); the OTHER fixed camera's frame 10.09; all holes 12.3511 = constant mean-colour image 12.3511.
 
 <!-- TABLES END -->
 
@@ -120,6 +133,12 @@ One line per fixed camera: viewing-angle gap (median, deg) -> PSNR on all counte
   fixed cameras and write `scores_still.json` themselves. Each finished job writes its rows;
   then `tools/moving_chain.sh tables` fills the table block above, `python -m afterframe.moving.pictures --scene S` adds the N-still column, and the allowed
   sentence in section 7 can be completed.
+- 2026-11-11 18:20: both full scoring jobs finished and the table block above was rebuilt from them (`tools/moving_chain.sh tables`); N-still is still queued.
+  Read the rows beside the scorer's own known answer: a constant mean-colour picture scores 14.57 dB on a 29-frame subsample of paper-windmill and 12.35 dB on a
+  44-frame subsample of block. Showing the nearest moment as it is scores BELOW that on both scenes (12.2-12.3 and 10.1-10.2 dB); carrying depth across scores
+  14.7-15.8 and 14.2-14.6 dB with 44-47% of the counted pixels left as holes. A mean-colour row over ALL frames is not in the table yet (gap), so the
+  comparison with the floor is approximate. Picture looked at: `runs/moving/lane/paper-windmill/compare.jpg` (real fixed camera | nearest moment | depth
+  carried across, holes in the mean colour | moving mask = the windmill's blades): the pot and fence land roughly in place with about half the frame missing.
 - A CPU subsample (every 8th test frame, files `scores_*_every8.json`) was started as a stand-in; the tables use it only where the full file is absent and print how many frames were scored.
 
 ## 7. What is NOT here, and the sentence allowed
