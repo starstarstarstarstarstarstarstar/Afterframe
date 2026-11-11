@@ -1,0 +1,95 @@
+"""The scene registry: every DEV / VAL scene, where it lives and how it was captured.
+
+Copied from docs/DATA_SPLIT.md (tests/test_ingest_registry.py parses that file and compares). A name in the
+sealed TEST pool is NOT in the table: `scene_dir()` raises for it by name.
+
+    scene_dir(name) -> (Path, images_folder)      what `load_colmap_scene(path, images=folder)` reads
+    scenes(set=None, dataset=None) -> [names]
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+DATA = ROOT / "data"
+INGEST = ROOT / "runs" / "ingest"
+
+# name -> row. `src` = where the source files live (relative to data/). `folder` = images folder for Mip-NeRF 360
+# (PREREG section 8); ingested scenes always use "images_r".
+_T = {}
+
+
+def _add(name, dataset, set_, kind, src, laser, folder=None, poses=True):
+    if name in _T:
+        raise ValueError(f"duplicate scene name {name}")
+    _T[name] = dict(name=name, dataset=dataset, set=set_, kind=kind, src=src, has_laser=laser, folder=folder,
+                    poses=poses)
+
+
+for _n, _f in [("bicycle", "images_4"), ("garden", "images_4"), ("stump", "images_4"),
+               ("bonsai", "images_2"), ("counter", "images_2"), ("kitchen", "images_2"), ("room", "images_2")]:
+    _add(_n, "mipnerf360", "DEV", "one-pass", f"mipnerf360/{_n}", False, folder=_f)
+_add("courtyard", "eth3d", "DEV", "one-pass", "eth3d/courtyard/courtyard", True)
+_add("delivery_area", "eth3d", "VAL", "one-pass", "eth3d/delivery_area/delivery_area", True)
+_add("electro", "eth3d", "VAL", "one-pass", "eth3d/electro/electro", True)
+_add("aloe", "nerfbusters", "DEV", "two-pass", "nerfbusters/aloe", False)
+_add("art", "nerfbusters", "DEV", "two-pass", "nerfbusters/art", False)
+for _n in ("car", "century", "flowers"):
+    _add(_n, "nerfbusters", "VAL", "two-pass", f"nerfbusters/{_n}", False)
+_add("Barn", "tanksandtemples", "DEV", "one-pass", "tanksandtemples/Barn", True, poses=None)
+_add("Caterpillar", "tanksandtemples", "VAL", "one-pass", "tanksandtemples/Caterpillar", True, poses=None)
+_add("Church", "tanksandtemples", "VAL", "one-pass", "tanksandtemples/Church", True, poses=None)
+
+# The sealed TEST pool: names only, (dataset, name). Never on this disk before the freeze.
+POOL = frozenset(
+    [("eth3d", n) for n in ("facade", "kicker", "meadow", "office", "pipes", "playground", "relief", "relief_2",
+                            "terrace", "terrains")]
+    + [("nerfbusters", n) for n in ("garbage", "picnic", "pikachu", "pipe", "plant", "roses", "table")]
+    + [("tanksandtemples", n) for n in ("Courthouse", "Ignatius", "Meetingroom", "Truck")]
+    + [("mipnerf360_extra", n) for n in ("flowers", "treehill")]
+)
+
+
+def _refuse_pool(name, dataset=None):
+    hits = [d for d, n in POOL if n == name and (dataset is None or d == dataset)]
+    if hits and (dataset is not None or name not in _T):
+        raise ValueError(f"{name!r} is in the TEST pool ({hits[0]}): sealed until the freeze")
+
+
+def row(name: str, dataset: str | None = None) -> dict:
+    """The registry row of a DEV/VAL scene. A pool name (or an unknown one) raises."""
+    _refuse_pool(name, dataset)
+    if name not in _T:
+        raise KeyError(f"{name!r} is not a registered DEV/VAL scene")
+    r = _T[name]
+    if dataset is not None and r["dataset"] != dataset:
+        raise KeyError(f"{name!r} is not a {dataset} scene")
+    return dict(r)
+
+
+def scenes(set: str | None = None, dataset: str | None = None) -> list[str]:  # noqa: A002
+    return [n for n, r in _T.items() if (set is None or r["set"] == set) and (dataset is None or r["dataset"] == dataset)]
+
+
+def source_dir(name: str) -> Path:
+    """Where the downloaded source of a scene lives (data/...)."""
+    return DATA / row(name)["src"]
+
+
+def scene_dir(name: str, dataset: str | None = None) -> tuple[Path, str]:
+    """(directory, images folder) for `load_colmap_scene`. Mip-NeRF 360: the dataset in place. ETH3D /
+    Nerfbusters: `runs/ingest/NAME` (run `python -I -m afterframe.ingest.normalise --scene NAME` first).
+    Tanks and Temples has no reference cameras yet."""
+    r = row(name, dataset)
+    if r["poses"] is None:
+        raise ValueError(f"{name}: no reference cameras yet (a later step registers them)")
+    if r["dataset"] == "mipnerf360":
+        return DATA / r["src"], r["folder"]
+    d = INGEST / name
+    if not (d / "sparse" / "0" / "images.bin").exists():
+        raise FileNotFoundError(f"{name}: not normalised yet; run python -I -m afterframe.ingest.normalise --scene {name}")
+    return d, "images_r"
+
+
+def capture_kind(name: str) -> str:
+    return row(name)["kind"]

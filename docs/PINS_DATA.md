@@ -41,3 +41,10 @@ Tanks and Temples image sets (no checksum published; md5 is of our own download;
 | https://storage.googleapis.com/t2-downloads/image_sets/Barn.zip | 527282655 | 15011cb4d0c1a235c475c8e23165d53e | 410 jpg (1920x1080), 529286314 B unpacked |
 | https://storage.googleapis.com/t2-downloads/image_sets/Church.zip | 726161570 | dbfcb733a35ded4047acdd5ace31db74 | 507 jpg (1920x1080), 726237648 B unpacked |
 | .../Caterpillar.zip | not fetched | | HTTP 403 AccessDenied for anonymous callers (two tries) |
+
+## Scene ingest (step 16)
+- `python -I -m afterframe.ingest.normalise --scene NAME` writes `runs/ingest/NAME/{images_r,sparse/0,scene_meta.json}` (undistorted, longest side <= 1600 by an integer factor, COLMAP binary model, OpenCV axes). Checks: `afterframe.ingest.checks.run_checks(NAME)`.
+- ETH3D scenes have several source cameras and sizes a few px apart (courtyard 4, electro 6, delivery_area 1): each image keeps its own K; all are cropped to the common top-left size.
+- Nerfbusters: one OPENCV camera per scene; transforms.json is OpenGL c2w, converted with diag(1,-1,-1,1).
+- S6 (which Nerfbusters images are the train pass): `frame_NNNNN` = frame index 0 = train; `frame_1_NNNNN` = index 1 = eval. Sources: https://github.com/ethanweber/nerfbusters/blob/main/README_NERF_EXPERIMENTS.md ("--eval-mode eval-frame-index --train-frame-indices 0 --eval-frame-indices 1"); https://github.com/nerfstudio-project/nerfstudio/blob/nerfbusters-changes/nerfstudio/data/dataparsers/nerfstudio_dataparser.py (frame index parsed from the file name); https://github.com/ethanweber/nerfbusters/blob/main/README.md ("two videos where one is for training and the -eval one is for evaluation").
+- ETH3D laser: scan_alignment.mlp gives p_global = M p_local (https://www.eth3d.net/documentation); verified against the images by check 4.
