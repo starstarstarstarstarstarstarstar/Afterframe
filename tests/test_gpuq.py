@@ -196,7 +196,10 @@ def test_small_waits_for_free_memory(tmp_path):
     assert q.find(s)[0] == "done"
 
 
-def test_foreign_blocks_big_once_own_small_does_not(tmp_path):
+def test_foreign_blocks_big_once_own_small_does_not(tmp_path, monkeypatch):
+    # This test is about the foreign-process gate only. The small-lane memory limit (tested further down)
+    # would stop a small job holding 5000 MiB, so it is lifted here to keep the gate case reachable.
+    monkeypatch.setattr(gpuq, "SMALL_LIMIT_MIB", 6000)
     q = None
     foreign = []
 
@@ -241,6 +244,80 @@ def test_small_timeout_kills_group_and_fails(tmp_path):
     finally:
         bystander.kill()
         bystander.wait()
+
+
+def _small_job_holding(tmp_path, mib, secs):
+    """One small GPU job whose own pid is reported by the probe as holding `mib` MiB."""
+    holder = {}
+
+    def probe():
+        pid = holder.get("pid")
+        return [(pid, mib), (1, 9000)] if pid else []   # pid 1 is foreign: it must never count as the job's
+
+    q = mkm(tmp_path, probe=probe)
+    orig = subprocess.Popen
+
+    def spy(*a, **k):
+        p = orig(*a, **k)
+        holder["pid"] = p.pid
+        return p
+
+    subprocess.Popen = spy
+    try:
+        s = q.submit("s", [PY, "-c", f"import time; time.sleep({secs})"], needs_gpu=True, cwd=tmp_path, small=True)
+        t0 = time.time()
+        q.step({})
+        q.join_small()
+    finally:
+        subprocess.Popen = orig
+    return q, s, time.time() - t0
+
+
+def test_small_job_over_its_declared_memory_is_stopped(tmp_path):
+    bystander = subprocess.Popen([PY, "-c", "import time; time.sleep(60)"])
+    try:
+        q, s, took = _small_job_holding(tmp_path, gpuq.SMALL_LIMIT_MIB + 1, 60)
+        st, j = q.find(s)
+        assert st == "failed" and j["reason"].startswith("small lane limit"), (st, j)
+        assert ev(q, "end", s)["reason"].startswith("small lane limit")
+        assert took < 15
+        assert bystander.poll() is None          # only the queue's own child was stopped
+        assert b"resubmit without --small" in (q.q / "logs" / f"{s}.log").read_bytes()
+    finally:
+        bystander.kill()
+        bystander.wait()
+
+
+def test_small_job_at_its_declared_memory_runs_to_the_end(tmp_path):
+    # control for the test above: exactly at the limit is allowed, and the foreign 9000 MiB is not counted
+    q, s, _ = _small_job_holding(tmp_path, gpuq.SMALL_LIMIT_MIB, 0.6)
+    st, j = q.find(s)
+    assert st == "done" and "reason" not in j, (st, j)
+    assert ev(q, "end", s)["peak_vram_mib"] == gpuq.SMALL_LIMIT_MIB
+
+
+def test_big_job_is_not_subject_to_the_small_limit(tmp_path):
+    holder = {}
+
+    def probe():
+        pid = holder.get("pid")
+        return [(pid, 20000)] if pid else []
+
+    q = mkm(tmp_path, probe=probe)
+    orig = subprocess.Popen
+
+    def spy(*a, **k):
+        p = orig(*a, **k)
+        holder["pid"] = p.pid
+        return p
+
+    subprocess.Popen = spy
+    try:
+        b = q.submit("b", [PY, "-c", "import time; time.sleep(0.6)"], needs_gpu=True, cwd=tmp_path)
+        q.step({})
+    finally:
+        subprocess.Popen = orig
+    assert q.find(b)[0] == "done"
 
 
 def test_pause_blocks_both_lanes_until_resume(tmp_path):

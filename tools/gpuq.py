@@ -9,7 +9,8 @@ Ledger:  runs/ledger.jsonl  (submit / start / end / BLOCKED lines)
 
 `serve` runs one big job at a time, in order (priority, submitted, id): every normal job before any low
 job, nothing pre-empted. `--small` declares < 3 GB VRAM and < 15 min: one small job may run beside the big
-one (hard timeout 900 s) once the card has >= 4096 MiB free. If <queue dir>/PAUSE exists nothing new starts
+one (hard timeout 900 s) once the card has >= 4096 MiB free. Both declarations are enforced on the small job
+itself: sampled every second, it is stopped (state failed, reason "small lane limit") above 3072 MiB. If <queue dir>/PAUSE exists nothing new starts
 in either lane (running jobs finish). Before a big needs_gpu job it refuses to start while any
 process that is not the queue's own child holds more than 4096 MiB of VRAM (ledger BLOCKED, once per
 episode, recheck every 30 s). It never kills, signals or renices anything it did not start.
@@ -29,6 +30,8 @@ REPO = Path(__file__).resolve().parent.parent
 GATE_MIB = 4096
 SMALL_FREE_MIB = 4096
 SMALL_TIMEOUT_S = 900
+SMALL_LIMIT_MIB = 3072     # what `--small` declares; a small job holding more is stopped (it is our own child)
+SMALL_SAMPLE_S = 1.0
 PRIORITIES = ("normal", "low")
 STATES = ("pending", "running", "done", "failed")
 
@@ -243,17 +246,26 @@ class Queue:
         self.path("running", job["id"]).write_text(json.dumps(job, indent=1))
         self.log(event="start", id=job["id"], name=job["name"], pid=proc.pid, lane=lane,
                  priority=job.get("priority", "normal"))
-        peak, timed_out, next_sample = 0, False, 0.0
+        peak, timed_out, over, next_sample = 0, False, None, 0.0
+        sample_s = min(self.sample_s, SMALL_SAMPLE_S) if lane == "small" else self.sample_s
         while proc.poll() is None:
             now = time.time()
             if now - t0 > job["timeout_s"]:
                 timed_out = True
                 self._kill_own(proc)
                 break
-            if job["needs_gpu"] and now >= next_sample:
+            if (job["needs_gpu"] or lane == "small") and now >= next_sample:
                 own = descendants(proc.pid)
-                peak = max(peak, sum(m for p, m in self.probe() if p in own))
-                next_sample = now + self.sample_s
+                mine = sum(m for p, m in self.probe() if p in own)
+                peak = max(peak, mine)
+                next_sample = now + sample_s
+                if lane == "small" and mine > SMALL_LIMIT_MIB:
+                    # 2026-11-11: a job declared small took 7.3 GB beside a training, and the training ran
+                    # out of memory. The declaration is now enforced on the small job itself.
+                    over = f"small lane limit: held {mine} MiB, --small declares under {SMALL_LIMIT_MIB}"
+                    logf.write((over + " - stopped by the queue; resubmit without --small\n").encode())
+                    self._kill_own(proc)
+                    break
             if lane == "big":
                 self._small_tick()   # the small lane keeps being served while a big job runs
             time.sleep(0.2)
@@ -262,12 +274,13 @@ class Queue:
         logf.close()
         wall = round(time.time() - t0, 2)
         job.update(exit_code=rc, wall_s=wall, peak_vram_mib=peak)
-        if timed_out:
-            job["reason"] = "timeout"
-        self.move(job, "running", "done" if rc == 0 and not timed_out else "failed")
+        reason = "timeout" if timed_out else over
+        if reason:
+            job["reason"] = reason
+        self.move(job, "running", "done" if rc == 0 and not reason else "failed")
         self.log(event="end", id=job["id"], exit_code=rc, wall_s=wall, peak_vram_mib=peak,
                  lane=lane, priority=job.get("priority", "normal"),
-                 **({"reason": "timeout"} if timed_out else {}))
+                 **({"reason": reason} if reason else {}))
         return rc
 
     @staticmethod
