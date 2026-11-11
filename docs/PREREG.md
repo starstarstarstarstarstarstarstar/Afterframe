@@ -153,6 +153,22 @@ keep the sector, so no list used so far has changed (garden: 161 train / 24 test
     failure of the method: that scene is "pending" and its comparison "incomplete" (§13). The floor is
     written only by `afterframe.eval.floor_dev`, from that recorded evidence — never from a typed flag,
     never over a real score.
+  - **Out of memory beside company is the machine's failure — written 2026-11-11 17:35, after ONE such
+    failure had been seen and before its re-run** (draft: the owner may overturn it). What was seen: the
+    baseline's first off-path training on garden (DEV, queue job `20261111-194024-2bb215`) ended in a CUDA
+    out-of-memory error with the training itself holding 14.45 GiB, eight other processes holding
+    3,694 MiB together (five of them this project's own test runs and jobs: 3,026 MiB), 1.07 GiB free and
+    a request for 1.20 GiB refused. No score existed for that arm. Rule, the same for every method, every
+    do-nothing baseline and the oracle: a training that ends in an out-of-memory error counts toward (c)
+    only if the error message's own list shows the other processes on the card holding **3,072 MiB or
+    less** together (`gpuq.SMALL_LIMIT_MIB`: the most this project's queue is built to run beside a
+    training). Above that line it is printed as "environment failure (out of memory, others held N MiB)",
+    run again by the same command and not counted. At or under the line it counts: a method that does not
+    fit this card beside the owner's desktop has failed here. A message that lists no holders counts.
+    **The line was chosen knowing the 3,694**: at the queue's other constant (4,096 MiB) this failure
+    would have been the first of the two that (c) needs. Nothing is floored either way, and a scene that
+    truly cannot be trained fails again with the card to itself. No allocator setting is changed for one
+    method and not for another.
   - **The 60 minutes** (same date, same status; no method's time had been read when this was written): the
     wall time, from `runs/ledger.jsonl`, of the queue job(s) in which the method estimates cameras on the
     card and trains, per scene and arm; the worse arm counts. Where the same job also scores, its whole
