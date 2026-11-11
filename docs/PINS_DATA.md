@@ -19,3 +19,25 @@ Licence of the ETH3D data: Creative Commons Attribution-NonCommercial-ShareAlike
 Total archives 3,231,241,043 B; data/eth3d = 7.8 GB unpacked. Tool dependency added to the venv: `py7zr` (PyPI).
 Not downloaded (roles in docs/DATA_SPLIT.md): Nerfbusters (12,615,372,356 B, Drive id 1X6qq46M7FGMR_X0fHt9TBlFzmFwSpodi),
 Tanks and Temples (Barn.zip 527,282,655 B seen by HEAD), Mip-NeRF 360 extra (4,488,140,217 B), DyCheck iPhone (Drive, login).
+
+## 2026-11-11 step 15 — Nerfbusters DEV/VAL by byte range, Tanks and Temples image sets
+Nerfbusters archive: 12,615,372,356 B, 17,904 members, one wrapper folder `nerfbusters-dataset/` over 12 scene folders (names equal docs/DATA_SPLIT.md).
+Drive id 1X6qq46M7FGMR_X0fHt9TBlFzmFwSpodi, plain anonymous Range requests (206) via `https://drive.usercontent.google.com/download?id=<id>&export=download&confirm=t`, User-Agent `dataset-fetch/1`.
+Only the 5 DEV/VAL scenes were requested: 7,063,248,754 B in 112 ranges (index metadata + member spans); `SEAL OK: 0 of 112 requested ranges touch a non-wanted member`.
+Manifest md5 = md5 over the sorted lines `name crc32 size` (name relative to the scene folder, crc as 8 hex digits, files only; zipfile verified every CRC on extraction).
+
+| scene | role | files | bytes unpacked | manifest md5 |
+|---|---|---|---|---|
+| aloe | DEV | 1810 | 3559548009 | a5f64a9be39d966dd7dcd29e02ff83c3 |
+| art | DEV | 1506 | 842150929 | ddb32fdfc71a5b67936d0008adccc7ac |
+| car | VAL | 1331 | 1883400187 | 16cbf4a1e30f2368961998e049b8d236 |
+| century | VAL | 1586 | 969637349 | adca16cb2615ba9efd10de9ec2c2f742 |
+| flowers | VAL | 1390 | 760984989 | 8617bb14ece4af4df03bfa95771bc414 |
+
+Tanks and Temples image sets (no checksum published; md5 is of our own download; license text per docs/DATA_SPLIT.md ambiguity 2):
+
+| archive URL | bytes | md5 | files |
+|---|---|---|---|
+| https://storage.googleapis.com/t2-downloads/image_sets/Barn.zip | 527282655 | 15011cb4d0c1a235c475c8e23165d53e | 410 jpg (1920x1080), 529286314 B unpacked |
+| https://storage.googleapis.com/t2-downloads/image_sets/Church.zip | 726161570 | dbfcb733a35ded4047acdd5ace31db74 | 507 jpg (1920x1080), 726237648 B unpacked |
+| .../Caterpillar.zip | not fetched | | HTTP 403 AccessDenied for anonymous callers (two tries) |

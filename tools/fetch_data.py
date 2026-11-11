@@ -34,6 +34,8 @@ def sources(dset: str, scene: str) -> list[str]:
             name = f"{scene}_scan_clean.7z" if k == "scan_clean" else f"{scene}_dslr_{k}.7z"
             out.append(f"https://www.eth3d.net/data/{name}")
         return out
+    if dset == "tanksandtemples":
+        return [f"https://storage.googleapis.com/t2-downloads/image_sets/{scene}.zip"]
     raise SystemExit(f"no fetch recipe for set '{dset}' (see docs/DATA_SPLIT.md)")
 
 
@@ -108,11 +110,66 @@ def unpack_7z(archive: Path, target: Path) -> int:
     return len(infos)
 
 
+# Nerfbusters: one 12.6 GB zip of 12 scenes behind a public Drive link. Only the DEV/VAL scenes are fetched, by byte range
+# (tools/fetch_partial_zip.py); the zip's single top-level folder is a wrapper around the 12 scene folders.
+NERFBUSTERS_URL = "https://drive.usercontent.google.com/download?id=1X6qq46M7FGMR_X0fHt9TBlFzmFwSpodi&export=download&confirm=t"
+NERFBUSTERS_WRAPPER = "nerfbusters-dataset"
+NERFBUSTERS_ALL = ("aloe", "art", "car", "century", "flowers", "garbage", "picnic", "pikachu", "pipe", "plant", "roses", "table")
+
+
+def fetch_nerfbusters(scenes: list[str], roles, max_gb: float, dry_run: bool = False) -> dict:
+    """Gate every scene through check_allowed, then fetch only those scenes' byte spans."""
+    for s in scenes:
+        check_allowed("nerfbusters", s, roles)
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("fetch_partial_zip", Path(__file__).with_name("fetch_partial_zip.py"))
+    pz = importlib.util.module_from_spec(spec)
+    sys.modules["fetch_partial_zip"] = pz
+    spec.loader.exec_module(pz)
+    out = ROOT / "data" / "nerfbusters"
+    prefixes = [f"{NERFBUSTERS_WRAPPER}/{s}/" for s in scenes]
+    reader = pz.HttpReader(NERFBUSTERS_URL)
+    sparse = ROOT / "runs" / "fetch" / "nerfbusters.sparse"
+    rows, rep = pz.run(reader, prefixes, sparse, out / "_extract", max_gb * 1e9, dry_run=dry_run, expect_folders=[NERFBUSTERS_WRAPPER])
+    if dry_run:
+        return rep
+    import shutil
+
+    manifests = {}
+    for s in scenes:
+        src = out / "_extract" / NERFBUSTERS_WRAPPER / s
+        if (out / s).exists():
+            raise SystemExit(f"{out / s} already exists")
+        shutil.move(str(src), str(out / s))
+        sub = [r for r in rows if r["name"].startswith(f"{NERFBUSTERS_WRAPPER}/{s}/") and not r["name"].endswith("/")]
+        manifests[s] = {"files": len(sub), "bytes": sum(r["size"] for r in sub),
+                        "manifest_md5": pz.manifest_md5(sub, f"{NERFBUSTERS_WRAPPER}/{s}/")}
+    shutil.rmtree(out / "_extract")
+    return {**rep, "scenes": manifests}
+
+
+def unpack_zip(archive: Path, target: Path) -> int:
+    """Same member checks as unpack_7z: paths stay inside target, no links or special files."""
+    import zipfile
+
+    target.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(archive) as z:
+        infos = z.infolist()
+        safe_members([i.filename for i in infos], target)
+        for i in infos:
+            if ((i.external_attr >> 16) & 0o170000) in (0o120000, 0o020000, 0o060000, 0o010000, 0o140000):
+                raise SystemExit(f"REFUSED archive: link or special member {i.filename!r}")
+        z.extractall(path=target)  # CRCs are checked while reading
+    return len(infos)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dataset")
     ap.add_argument("scenes", nargs="+")
     ap.add_argument("--max-gb", type=float, default=40.0, help="refuse a single archive larger than this")
+    ap.add_argument("--dry-run", action="store_true", help="nerfbusters: read the index and print the plan only")
     ap.add_argument("--check-only", action="store_true", help="only check roles, download nothing")
     a = ap.parse_args()
     roles = read_roles()
@@ -122,12 +179,15 @@ def main() -> None:
         print("allowed:", *a.scenes)
         return
     out = ROOT / "data" / a.dataset
+    if a.dataset == "nerfbusters":
+        print(json.dumps(fetch_nerfbusters(a.scenes, roles, a.max_gb, dry_run=a.dry_run), indent=1))
+        return
     for s in a.scenes:
         for url in sources(a.dataset, s):
             dest = out / "_dl" / url.rsplit("/", 1)[1]
             t = time.time()
             size, md5 = download(url, dest, a.max_gb * 1e9)
-            n = unpack_7z(dest, out / s)
+            n = unpack_zip(dest, out / s) if dest.suffix == ".zip" else unpack_7z(dest, out / s)
             print(f"ARCHIVE {url} bytes={size} md5={md5} members={n} secs={time.time() - t:.0f}", flush=True)
             (out / "_dl" / (dest.name + ".json")).write_text(json.dumps({"url": url, "bytes": size, "md5": md5}))
 

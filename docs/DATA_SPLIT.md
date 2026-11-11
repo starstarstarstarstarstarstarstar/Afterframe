@@ -28,12 +28,21 @@ scenes on this disk, write it down here, carry on.
    off this disk. Only the 12 scene names were read, from the zip's central directory by HTTP range (no image data).
    Cost: DEV/VAL lose 5 Nerfbusters scenes. If the owner prefers clause 3 the 12 scenes (12.6 GB) can be fetched, but then all
    7 TEST-pool candidates are on disk and must be dropped from the pool.
+   **Resolved 2026-11-11 (step 15):** the 5 DEV/VAL scenes (aloe, art, car, century, flowers) were fetched by HTTP byte range with
+   `tools/fetch_partial_zip.py`; the archive's file index (names, sizes, offsets, no image data) was read in memory; no byte of a
+   TEST-pool member was requested (`SEAL OK: 0 of 112 requested ranges touch a non-wanted member`). 7.06 GB requested, 7.5 GB on disk
+   unpacked. The 7 pool scenes stay off this disk and the pool stays at 7 Nerfbusters scenes. The 5 rows above are `fetch`; the pool rows
+   stay `name only` and `check_allowed` refuses them (tests/test_fetch_data.py).
 2. **Tanks and Temples**: the site has "Sign me up"/"Login" links and the licence page carries two texts (CC BY 4.0, and a
    non-commercial research grant). The per-scene image sets (`https://storage.googleapis.com/t2-downloads/image_sets/<Scene>.zip`,
    e.g. Barn.zip 527,282,655 B) answer plain HEAD requests without login, but the ground-truth/laser pack (`training.zip`) and
    the old per-scene Drive ids in the official downloader redirect to a Google sign-in, and no checksum is published for the
    training image sets (`image_sets/training.chk` is AccessDenied). Reading with fewer scenes: **login-gated / needs owner, not
    downloaded**. Roles still follow the sorted list.
+   **Refined 2026-11-11 (step 15, orchestrator):** the per-scene image sets answer without a login, so Barn (DEV) and Church (VAL) were
+   fetched, images only; the laser ground truth stays login-gated = needs owner. Caterpillar (VAL): `image_sets/Caterpillar.zip` answered
+   HTTP 403 `AccessDenied` ("Anonymous caller does not have storage.objects.get access", 392 B) on two tries 80 s apart; nothing else was
+   tried (no mirror, no login). Row set to `blocked 403 (anonymous)`. Barn/Church carry no camera poses.
 3. **Mip-NeRF 360 extra scenes** (`flowers`, `treehill`): the rule names them TEST pool, but they ship only as one zip of both
    (4,488,140,217 B), so clause 3 would call them DEV/VAL. Reading with fewer scenes: TEST pool, **not downloaded**.
 4. **ETH3D "training set"** = the 13 scenes that have laser-scan evaluation packs (`<scene>_dslr_scan_eval.7z`); the page's
@@ -68,11 +77,11 @@ Columns the fetch tool reads: set, scene, role, status. `fetch` = DEV/VAL scene 
 | eth3d | relief_2 | TEST pool | name only | https://www.eth3d.net/data/relief_2_dslr_undistorted.7z | not recorded | " | yes | no |
 | eth3d | terrace | TEST pool | name only | https://www.eth3d.net/data/terrace_dslr_undistorted.7z | not recorded | " | yes | no |
 | eth3d | terrains | TEST pool | name only | https://www.eth3d.net/data/terrains_dslr_undistorted.7z | not recorded | " | yes | no |
-| nerfbusters | aloe | DEV | not downloaded (ambiguity 1) | Drive id 1X6qq46M7FGMR_X0fHt9TBlFzmFwSpodi (one zip, 12,615,372,356 B) | | none stated | no | yes (train/eval trajectories per capture, project page, secondary) |
-| nerfbusters | art | DEV | not downloaded (ambiguity 1) | as above | | | no | yes |
-| nerfbusters | car | VAL | not downloaded (ambiguity 1) | as above | | | no | yes |
-| nerfbusters | century | VAL | not downloaded (ambiguity 1) | as above | | | no | yes |
-| nerfbusters | flowers | VAL | not downloaded (ambiguity 1) | as above | | | no | yes |
+| nerfbusters | aloe | DEV | fetch | Drive id 1X6qq46M7FGMR_X0fHt9TBlFzmFwSpodi (one zip, 12,615,372,356 B) | | none stated | no | yes (train/eval trajectories per capture, project page, secondary) |
+| nerfbusters | art | DEV | fetch | as above | | | no | yes |
+| nerfbusters | car | VAL | fetch | as above | | | no | yes |
+| nerfbusters | century | VAL | fetch | as above | | | no | yes |
+| nerfbusters | flowers | VAL | fetch | as above | | | no | yes |
 | nerfbusters | garbage | TEST pool | name only | as above | | | no | yes |
 | nerfbusters | picnic | TEST pool | name only | as above | | | no | yes |
 | nerfbusters | pikachu | TEST pool | name only | as above | | | no | yes |
@@ -80,9 +89,9 @@ Columns the fetch tool reads: set, scene, role, status. `fetch` = DEV/VAL scene 
 | nerfbusters | plant | TEST pool | name only | as above | | | no | yes |
 | nerfbusters | roses | TEST pool | name only | as above | | | no | yes |
 | nerfbusters | table | TEST pool | name only | as above | | | no | yes |
-| tanksandtemples | Barn | DEV | needs owner (ambiguity 2) | https://storage.googleapis.com/t2-downloads/image_sets/Barn.zip | 527,282,655 | CC BY 4.0 and a non-commercial grant (tanksandtemples.org/license) | yes (training.zip, login-gated) | no |
-| tanksandtemples | Caterpillar | VAL | needs owner (ambiguity 2) | .../image_sets/Caterpillar.zip | not recorded | " | yes (login-gated) | no |
-| tanksandtemples | Church | VAL | needs owner (ambiguity 2) | .../image_sets/Church.zip | not recorded | " | yes (login-gated) | no |
+| tanksandtemples | Barn | DEV | fetch | https://storage.googleapis.com/t2-downloads/image_sets/Barn.zip | 527,282,655 | CC BY 4.0 and a non-commercial grant (tanksandtemples.org/license) | yes (training.zip, login-gated) | no |
+| tanksandtemples | Caterpillar | VAL | blocked 403 (anonymous) | .../image_sets/Caterpillar.zip | not recorded | " | yes (login-gated) | no |
+| tanksandtemples | Church | VAL | fetch | .../image_sets/Church.zip | not recorded | " | yes (login-gated) | no |
 | tanksandtemples | Courthouse | TEST pool | name only | .../image_sets/Courthouse.zip | not recorded | " | yes | no |
 | tanksandtemples | Ignatius | TEST pool | name only | .../image_sets/Ignatius.zip | not recorded | " | yes | no |
 | tanksandtemples | Meetingroom | TEST pool | name only | .../image_sets/Meetingroom.zip | not recorded | " | yes | no |
@@ -97,4 +106,7 @@ Counting only those a sealed run can fetch without a login or an owner-run step:
 12.6 GB zip, so the sealed run downloads the whole archive) + 360-extra 2 (one 4.5 GB zip) = 19. The plan's floor is 8: **reached**
 on either count. Caveats that are about licence, not count: every ETH3D scene is CC BY-NC-SA, Tanks and Temples is ambiguous
 (above); ETH3D has no scene a sealed run can take one by one without also taking others only for the single-archive sets.
+The sealed run can use the same tool (`tools/fetch_data.py` / `tools/fetch_partial_zip.py`) to fetch only the drawn Nerfbusters
+scenes from the one archive by byte range, so the other pool scenes never touch the disk; the 12 scene folders sit under one wrapper
+folder `nerfbusters-dataset/` (prefix `nerfbusters-dataset/<scene>/`).
 VAL has only 2 scenes on disk (ETH3D delivery_area, electro); the DEV set has 7 + 1 = 8 on disk.
