@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-11 16:00 — seven executors running; candidates A2 built, A3 / A5 building; moving-scene lane started; still no baseline number; resume `pq-20261111-stages`.
+**Last updated:** 2026-11-11 16:40 — six executors running; A5 built, players built, 0 usable 360 places so far; still no baseline number; resume `pq-20261111-stages`.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -12,6 +12,54 @@ pipeline (video → scene bundle), a browser viewer that shows what was never fi
 instead of inventing it, and a benchmark ("OffPath") plus a written report of what failed.
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
+
+## Current state (2026-11-11 16:40 — six executors running; A5 built, user-test players built, 0 usable 360 places so far; no baseline number yet)
+- **Resume with `/prompt-queue --resume pq-20261111-stages`.** In `.pq/pq-20261111-stages/`: `HANDOFF.md` = freshest record,
+  `API.md` = signatures and numbers of finished steps, `STATE.json` = step status, `QUEUE.md` = the step table (01–42).
+- **Still true: no number for the baseline A1 on its OWN cameras, no candidate compared, PREREG is a DRAFT (not frozen),
+  no VAL/TEST number, no moving-scene number.**
+- **Running at 16:40** (sonnet executors; their uncommitted files are theirs — do not touch; no verdict 75 minutes after
+  dispatch = stop it and record BLOCKED "cap: no verdict"): **35** `afterframe make CLIP --out DIR` (16:08) · **39** moving
+  lane (15:59) · **41** candidate A3 via Depth Anything 3 in `.venv-da3` (15:59) · **40** a failed A1 scored as the floor
+  (16:20) · **42** 360 places, second pass (16:27; `runs/study/places/` = the real test places: **never open — the owner must
+  stay blind, and so does the session that talks to the owner**) · **29** sealed run part 1: draw, gates G1–G6, hashes,
+  rehearsal on DEV names only (16:34; `afterframe/sealed/`, `tools/sealed_run.sh`).
+- **Brief written, not dispatched:** **38** bundle fidelity (`prompts/38.txt`; dispatch when 35 reports; it applies PREREG
+  slot S9, it does not shape it). **Not written:** sealed run part 2 + `tools/check_report.py` (after 29) · a candidate table
+  (A2 / A3 / A5 against A1 with the section 10 verdict; must implement slot S2: colour against colour for A5) · the study
+  app's "had you seen this place before?" item and scripted pre-check · 12 outside audit + freeze (gate G1).
+- **Done since the 16:00 block** — 25 viewer round 2, BLOCKED at the cap (`920dcf8`: snap bar FAIL at 0.35 dB against 2;
+  grey treatment passes 1 of 3 poses; frame rate not decidable, the card was shared) · 31 DEV table builder (`017b9fc`;
+  0 of 22 arms scored) · 32 360 places (`bb5c3f7`: 25 probed, 0 usable — a search cut short) · 34 study players (`41e9b34`;
+  0 outside requests of 129; dropped frames 1.3–10.4% under load; arm A unchecked in the explore screen, port 5391 down) ·
+  37 candidate A5 flat-disc splats (`e8f3deb`; wiring check B4 MISSED 2.48 against 3, bar not moved; no camera gradient).
+- **PREREG draft additions the owner may overturn** (each written before the number it governs): section 12 a band behind
+  fewer than 3 scenes ends the walk (`9dd60dd`) · section 16 the user-test branches by count of usable 360 places, and the
+  fallback on the 12 two-pass captures after the sealed run (`21f520a`) · section 19 S2: a method without a camera gradient
+  is headlined on "colour" and compared with A1's colour score; S9: the rule that picks the bundle's splat budget
+  (0.5 dB / 60 fps) (`8f39f99`). Earlier: sections 11, 14, 21, 22.
+- **CPU caps on this project's units** (set after load spikes at 15:30, 16:20, 16:37 — peak load 88 of 32 threads with 29%
+  idle): `afterframe-gpuq` CPUQuota 800% + CPUWeight 20 (persistent drop-in under `~/.config/systemd/user.control/`),
+  `afterframe-sfm-fleet` 400%, `afterframe-sfm-fleet2` 800%, both CPUWeight 20 (runtime). `kervyxa-verifier-worker` active,
+  0 timeout / error journal lines in every check (last 16:37). Camera estimation always `taskset -c 0-7 nice -n 10`.
+- **GPU queue:** ~60 jobs, 15–20 hours; high lane (≤ 900 s) exists for instruments. Never pause it to make room.
+- **Church is VAL: read only `cat runs/sfm_all/Church/result.txt`.** Same rule for every VAL scene.
+- **Waiting on the owner (none of it blocks the queue):** the permission rule for cloned-repo builds (the `jq` line is on
+  the wiki page; the classifier refused the edit, not worked around; `docs/CANDIDATES.md` section 4 says what it unlocks) ·
+  the authors' DyCheck release (owner's Google Drive) · Tanks and Temples laser ground truth (sign-in; Caterpillar 403) ·
+  one `reg afterframe … 5391` line was added to `~/.local/bin/dev-server.sh` · chrome-devtools MCP finds no Chrome.
+
+### Next (in order) — supersedes the lists in the blocks below
+1. For each report (29, 35, 39, 40, 41, 42): `steps/NN.report.md` has a non-empty "Verification"; LOOK at the pictures it
+   names (never anything under `runs/study/places/`); record it in QUEUE / STATE / HANDOFF / API. 35 → dispatch 38.
+   42 → the count and the PREREG section 16 branch. 29 → write part 2. 40 → its section 4 wording proposal.
+2. When the A1 garden jobs finish: `tail -1 runs/a1/garden/null_identity/{every8,sector}/result.txt` (must say PASS), then
+   `.venv/bin/python -m afterframe.eval.run_scene --cameras own --score-only --split sector --seed 0 --out
+   runs/a1/garden/sector/seed0`, look at a strip, commit `docs/RESULTS_DEV.md`, refresh the DEV table
+   (`taskset -c 0-3 nice -n 10 .venv/bin/python -m afterframe.eval.dev_table --manifest runs/a1/manifest.tsv --out runs/dev_table`).
+3. When `afterframe-sfm-fleet2` ends: the remaining submit lines in `docs/A1_DEV.md`; masks for aloe / art / courtyard-alt.
+4. **12**: DEV table over every usable DEV scene, fill PREREG S1–S5, S7, S9, outside audit with `codex`, freeze = gate G1.
+   Only then VAL (4 scenes: the only possible label is "underpowered").
 
 ## Current state (2026-11-11 16:00 — seven executors running; candidates A2 built, A3 / A5 building; moving lane started; no baseline number yet)
 - **Resume with `/prompt-queue --resume pq-20261111-stages`.** In `.pq/pq-20261111-stages/`: `HANDOFF.md` = freshest record,
