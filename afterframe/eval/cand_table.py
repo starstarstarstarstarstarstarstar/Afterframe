@@ -182,10 +182,32 @@ def parse_jobs(cand, path) -> list[dict]:
     return rows
 
 
-def build_manifest(root=".") -> list[dict]:
-    rows = []
+def job_lists(root=".") -> list[tuple[str, str, Path]]:
+    """Every candidate job list that exists, as (candidate, scene, path): `runs/a2|a3|a5/<scene>/jobs.tsv`, nothing else (the chain
+    scripts write `$A?ROOT/jobs.tsv`-style lists by hand-recorded submit lines; `runs/a2/smoke` etc. have none). Order: candidate,
+    then scene name. A scene with no list contributes no row."""
+    out = []
     for cand in ("A2", "A3", "A5"):
-        rows += parse_jobs(cand, Path(root) / f"runs/{cand.lower()}/garden/jobs.tsv")
+        base = Path(root) / RUN_PREFIX[cand]
+        if not base.is_dir():
+            continue
+        for d in sorted(base.iterdir()):
+            f = d / "jobs.tsv"
+            if d.is_dir() and f.is_file():
+                out.append((cand, d.name, f))
+    return out
+
+
+def build_manifest(root=".") -> list[dict]:
+    """Rows from each candidate's own job list, for ANY scene that has one. A row's scene (read from its out dir) must be the folder
+    the list sits in, else CandError. This never opens a score file and never names a set: `table` refuses a non-DEV row (exit 2)."""
+    rows = []
+    for cand, scene, f in job_lists(root):
+        got = parse_jobs(cand, f)
+        wrong = [r["out"] for r in got if r["scene"] != scene]
+        if wrong:
+            raise CandError(f"{f}: out dir {wrong[0]!r} is not under runs/{cand.lower()}/{scene}/")
+        rows += got
     return rows
 
 
@@ -391,7 +413,8 @@ def choose(entrants, eligibility) -> dict:
     eligibility[candidate] = {'finished': bool|None, 'minutes': float|None (worst scene), 'fps': float|None, 'commercial': bool|None}.
     Among entrants labelled `better` or `underpowered: candidate ahead` that pass all four conditions: the highest lower interval
     bound. An unknown condition is neither pass nor fail: 'undecided: <c> needs <what>', nobody past it is picked (entrants are
-    taken in descending order of lower bound). Equal lower bounds: 'undecided' naming both (the text gives no tie-break).
+    taken in descending order of lower bound). Lower bounds equal to two decimals of a dB: the fewer GPU minutes on the worst scene
+    (minutes to two decimals), then the lower number in the name; a tied entrant with an unknown condition makes it 'undecided'.
     None ahead -> 'A1 plus the honesty layer ships'. Returns {chosen, label, sentence, rows}."""
     rows = []
     ahead = []
@@ -417,18 +440,24 @@ def choose(entrants, eligibility) -> dict:
         if not fails:
             ahead.append(row)
     ahead.sort(key=lambda r: -r["lower"])
-    i = 0
-    while i < len(ahead):
-        group = [r for r in ahead if r["lower"] == ahead[i]["lower"]]
-        if len(group) > 1:
-            names = " and ".join(r["candidate"] for r in group)
-            return {"chosen": None, "label": "undecided",
-                    "sentence": f"undecided: {names} have the same lower bound ({group[0]['lower']:.4f} dB); the text of section 13 gives no tie-break",
-                    "rows": rows}
-        r = group[0]
-        if r["state"] == "unknown":
-            need = r["outcome"][len("unknown: needs "):]
-            return {"chosen": None, "label": "undecided", "sentence": f"undecided: {r['candidate']} needs {need}", "rows": rows}
+    if ahead:
+        top = [r for r in ahead if f"{r['lower']:.2f}" == f"{ahead[0]['lower']:.2f}"]      # equal to two decimals of a dB (section 13)
+        unk = [r for r in top if r["state"] == "unknown"]
+        if unk:      # the best entrant is undecided: nobody below it is chosen, and a tie cannot be broken on an unknown
+            need = unk[0]["outcome"][len("unknown: needs "):]
+            return {"chosen": None, "label": "undecided", "sentence": f"undecided: {unk[0]['candidate']} needs {need}", "rows": rows}
+        if len(top) > 1:
+            def key(r):          # fewer GPU minutes on the worst scene, then the lower number in the name
+                m = eligibility.get(r["candidate"], {}).get("minutes")
+                return (round(m, 2), int(r["candidate"][1:]))
+            top.sort(key=key)
+            how = ("fewer GPU minutes on the worst scene" if key(top[0])[0] != key(top[1])[0] else "equal minutes, the lower candidate number")
+            r = top[0]
+            names = ", ".join(x["candidate"] for x in top)
+            return {"chosen": r["candidate"], "label": r["label"],
+                    "sentence": f"{r['candidate']} is chosen on the label '{r['label']}' (lower bound {r['lower']:.4f} dB); {names} tie to two decimals, "
+                                f"broken by {how}; choosing is not claiming", "rows": rows, "tie": [x["candidate"] for x in top]}
+        r = top[0]
         return {"chosen": r["candidate"], "label": r["label"],
                 "sentence": f"{r['candidate']} is chosen on the label '{r['label']}' (lower bound {r['lower']:.4f} dB); choosing is not claiming",
                 "rows": rows}
@@ -442,8 +471,11 @@ UPSTREAM = {("A2", "full_prune3"): ("A2", "full"), ("A5", "a5_capped"): None}
 def gpu_minutes(cand, variant, scene, rows, ledger_path) -> float | None:
     """Minutes of GPU for ONE scene = the larger of its two arms; an arm = the sum of `wall_s` of the `end` lines of (its job) plus
     (the job it depends on: A2 full_prune3 prunes the finished `full` model of the same arm). Scoring runs inside the same job, so
-    this is an upper bound on the pipeline. Any needed job without an `end` line -> None (unknown). A3's camera inference
-    (`infer_full161`, one job for the scene) is not in the manifest rows and is not added: listed as a gap in docs/CAND_TABLE.md."""
+    this is an upper bound on the pipeline. Any needed job without an `end` line, or whose `wall_s` is missing or not above 0 -> None
+    (unknown, never 0: the 60-minute condition then reads undecided). A3: `tools/a3_chain.sh` runs the camera inference (step 1,
+    `methods.a3 cameras`, on the card) INSIDE the chain job, so the ledger `end` line's `wall_s` of that one job already holds the camera stage;
+    the field is `wall_s` of the `end` line of the manifest row's `job`. `infer_full161` (the full-set gate run) is a separate gate job,
+    not added (docs/CAND_TABLE.md)."""
     ends = {}
     p = Path(ledger_path)
     if p.exists():
@@ -453,7 +485,8 @@ def gpu_minutes(cand, variant, scene, rows, ledger_path) -> float | None:
             except ValueError:
                 continue
             if e.get("event") == "end" and e.get("exit_code") == 0:
-                ends[e["id"]] = e.get("wall_s")
+                w = e.get("wall_s")
+                ends[e["id"]] = w if isinstance(w, (int, float)) and not isinstance(w, bool) and w > 0 else None
     per = []
     for arm in ("on_path", "off_path"):
         ids = [r["job"] for r in rows if (r["candidate"], r["variant"], r["scene"], r["arm"]) == (cand, variant, scene, arm)]
@@ -464,6 +497,29 @@ def gpu_minutes(cand, variant, scene, rows, ledger_path) -> float | None:
             return None
         per.append(sum(ends[i] for i in ids) / 60.0)
     return max(per)
+
+
+# ------------------------------------------------------------------------------------------------ frames per second
+def read_fps(root=".") -> dict:
+    """`runs/cand/fps.json`: {entrant: {"fps_1080p": number, "measured_at": text, "gpu_idle": true|false}}. Returns {entrant: fps or None}
+    for A2, A3, A5. None (the 60 fps condition is 'undecided': no entrant chosen on it, none rejected) when the file is absent or
+    unreadable, the entrant is absent, `gpu_idle` is not exactly true (a measurement taken beside another process is void, section 13),
+    or `fps_1080p` is not a finite number above 0. Nothing here measures anything."""
+    import math
+    try:
+        d = json.loads((Path(root) / "runs/cand/fps.json").read_text())
+    except (OSError, ValueError):
+        return {c: None for c in ENTRANTS}
+    if not isinstance(d, dict):
+        return {c: None for c in ENTRANTS}
+    out = {}
+    for c in ENTRANTS:
+        e = d.get(c)
+        v = e.get("fps_1080p") if isinstance(e, dict) else None
+        ok = (isinstance(e, dict) and e.get("gpu_idle") is True and isinstance(v, (int, float)) and not isinstance(v, bool)
+              and math.isfinite(v) and v > 0)
+        out[c] = float(v) if ok else None
+    return out
 
 
 # ------------------------------------------------------------------------------------------------ the whole table
@@ -505,12 +561,10 @@ def build(cand_manifest, a1_manifest, root=".", reg=None, which="DEV") -> dict:
                 r["ahead_note"] = (f"ablation `{r['variant']}` is ahead of the entrant by {r['gain_db'] - e['gain_db']:.2f} dB; "
                                    f"the entrant's label stands")
     elig = {}
+    fps_all = read_fps(root)
     for cand, e in ent_res.items():
         mins = [gpu_minutes(cand, ENTRANTS[cand], s, crows, ledger) for s in scenes]
-        fps = None
-        fp = Path(root) / "runs/cand/fps.json"
-        if fp.exists():
-            fps = json.loads(fp.read_text()).get(cand)
+        fps = fps_all[cand]
         elig[cand] = {"finished": (len(e["failed_floor"]) == 0) if e["n_ok"] == e["m"] else None,
                       "minutes": None if any(m is None for m in mins) else max(mins), "fps": fps, "commercial": COMMERCIAL[cand][0]}
     choice = choose([{"candidate": c, "label": e["label"], "lower": e["lower"]} for c, e in sorted(ent_res.items())], elig)
@@ -574,10 +628,17 @@ def render_page(t, today_note="") -> str:
     ch = t["choice"]
     L += ["", "## The choice of section 13 (a rehearsal on DEV, not a choice)" if t["rehearsal"] else "## The choice of section 13", "",
           f"{ch['sentence']}", ""]
+    L += ["## fps.json (the frame-rate file, written by whoever measures; this tool measures nothing)", "",
+          "`runs/cand/fps.json`:", "", "```", '{"A2": {"fps_1080p": 71.4, "measured_at": "2026-11-12T09:30", "gpu_idle": true}, "A3": {...}, "A5": {...}}', "```", "",
+          "`fps_1080p` = frames per second at 1920 x 1080 of the viewer on the entrant's bundle at the budget slot S9 picks. `gpu_idle` = true only if "
+          "nothing else used the card during the measurement. Absent file, absent entrant, `gpu_idle` anything but true, or a `fps_1080p` that is not a "
+          "number above 0: the 60 fps condition is `undecided` - no entrant is chosen on it and none is rejected (section 13).", ""]
     L += ["## Limits", "",
-          "- Candidate jobs exist for one DEV scene (garden); no seed runs of any candidate; A1's own seed runs are what sets the noise.",
-          "- GPU minutes per scene are read from runs/ledger.jsonl `end` lines (an upper bound: scoring runs inside the same job).",
-          "- Frames per second come from runs/cand/fps.json, which does not exist today; until it does the choice reads `undecided` for any entrant that would qualify.",
+          "- Candidate job lists exist for one DEV scene today (garden); no seed runs of any candidate; A1's own seed runs are what sets the noise.",
+          "- Ties (section 13): lower bounds equal to two decimals of a dB -> fewer GPU minutes on the worst scene, then the lower candidate number; a tied entrant with an unknown condition makes the choice `undecided`.",
+          "- GPU minutes per scene are read from runs/ledger.jsonl `end` lines, field `wall_s` (an upper bound: scoring runs inside the same job). A3's camera stage (Depth Anything 3 on the card) is step 1 of `tools/a3_chain.sh`, so it is inside the chain job's `wall_s`; `infer_full161` (the full-set gate run) is not added. A job with no `end` line or no positive `wall_s` makes the minutes unknown and the 60-minute condition `undecided`, never 0.",
+          "- Frames per second come from runs/cand/fps.json (format in this page's source, docs/CAND_TABLE.md section 'fps.json'); absent file, absent entrant or `gpu_idle` not true reads `undecided` for any entrant that would qualify.",
+          "- Candidate rows come from each candidate's own `runs/a2|a3|a5/<scene>/jobs.tsv`; a scene with no list has no row (pending everywhere).",
           "- Commercial-use rows: " + " | ".join(f"{c}: {v} ({w})" for c, (v, w) in COMMERCIAL.items()), "",
           "## Refresh", "", "```", "cd ~/Projects/Afterframe", "taskset -c 0-3 nice -n 10 .venv/bin/python -m afterframe.eval.cand_table manifest",
           "taskset -c 0-3 nice -n 10 .venv/bin/python -m afterframe.eval.cand_table table", "```", ""]

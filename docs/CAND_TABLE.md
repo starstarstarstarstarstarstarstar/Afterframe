@@ -36,11 +36,23 @@ Labels printed: 0. Seed noise: 0 of 12 A1 seed runs present (needs S4).
 
 A1 plus the honesty layer ships
 
+## fps.json (the frame-rate file, written by whoever measures; this tool measures nothing)
+
+`runs/cand/fps.json`:
+
+```
+{"A2": {"fps_1080p": 71.4, "measured_at": "2026-11-12T09:30", "gpu_idle": true}, "A3": {...}, "A5": {...}}
+```
+
+`fps_1080p` = frames per second at 1920 x 1080 of the viewer on the entrant's bundle at the budget slot S9 picks. `gpu_idle` = true only if nothing else used the card during the measurement. Absent file, absent entrant, `gpu_idle` anything but true, or a `fps_1080p` that is not a number above 0: the 60 fps condition is `undecided` - no entrant is chosen on it and none is rejected (section 13).
+
 ## Limits
 
-- Candidate jobs exist for one DEV scene (garden); no seed runs of any candidate; A1's own seed runs are what sets the noise.
-- GPU minutes per scene are read from runs/ledger.jsonl `end` lines (an upper bound: scoring runs inside the same job).
-- Frames per second come from runs/cand/fps.json, which does not exist today; until it does the choice reads `undecided` for any entrant that would qualify.
+- Candidate job lists exist for one DEV scene today (garden); no seed runs of any candidate; A1's own seed runs are what sets the noise.
+- Ties (section 13): lower bounds equal to two decimals of a dB -> fewer GPU minutes on the worst scene, then the lower candidate number; a tied entrant with an unknown condition makes the choice `undecided`.
+- GPU minutes per scene are read from runs/ledger.jsonl `end` lines, field `wall_s` (an upper bound: scoring runs inside the same job). A3's camera stage (Depth Anything 3 on the card) is step 1 of `tools/a3_chain.sh`, so it is inside the chain job's `wall_s`; `infer_full161` (the full-set gate run) is not added. A job with no `end` line or no positive `wall_s` makes the minutes unknown and the 60-minute condition `undecided`, never 0.
+- Frames per second come from runs/cand/fps.json (format in this page's source, docs/CAND_TABLE.md section 'fps.json'); absent file, absent entrant or `gpu_idle` not true reads `undecided` for any entrant that would qualify.
+- Candidate rows come from each candidate's own `runs/a2|a3|a5/<scene>/jobs.tsv`; a scene with no list has no row (pending everywhere).
 - Commercial-use rows: A2: True (gsplat Apache-2.0 + pycolmap BSD-3, nothing else on the path: docs/LANDSCAPE.md:16-18, docs/CANDIDATES.md:57-58) | A3: True (DA3-BASE Apache-2.0 (the only checkpoint used): docs/A3.md:8,11; docs/CANDIDATES.md:25-26; docs/LANDSCAPE.md:20) | A5: True (our code on gsplat's `rasterization_2dgs` (Apache-2.0, docs/CANDIDATES.md:57-58); the 2DGS / PGSR repositories (non-commercial, docs/LANDSCAPE.md:24-25) are NOT on the path - question for the orchestrator)
 
 ## Refresh
