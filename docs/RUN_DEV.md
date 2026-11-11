@@ -60,3 +60,18 @@ Only garden and courtyard have masks; own cameras exist for bicycle, garden, stu
   The pictures (photo | right | wrong) show the right-pose render matching the photo in all three; wrong pose is a clearly different view.
   Art's right-pose floor is blurry (a sparse, off-path area), which is why its gap is smallest.
 - Full garden identity runs on both arms are queued: `runs/rundev_check/jobs.tsv`, results `runs/rundev_check/garden_identity/{on_path,off_path}/result.txt`.
+
+## Identity check on all of garden — result (2026-11-11 18:50; the 0.01 dB bar is not moved)
+
+Plain meaning: `run_dev` and the older `run_scene` were given the same garden model and must print the same scores. They do for everything that is computed once. They differ slightly in the one variant that runs a short optimisation on the graphics card ("refined": the 100-step camera nudge), and on the on-path arm that difference is above the bar.
+
+| arm | verdict line | where the difference sits |
+|---|---|---|
+| on_path | `RUNDEV IDENTITY FAIL max_abs_diff_db=0.01179 n_images=24` | only `a1 refined`: worst image 0.00386 dB (0-5 degrees), 0.01179 (5-15), 0.00143 (15-30, one image); scene means differ by 0.00023 / 0.00077 / 0.00143 dB |
+| off_path | `RUNDEV IDENTITY PASS max_abs_diff_db=0.00966 n_images=24` | only `a1 refined`: worst image 0.00966 dB (0-5), 0.00588 (15-30), 0.00535 (>= 15); scene means differ by at most 0.00067 dB |
+
+- `a1 raw` and every do-nothing baseline (floor, N0, N1, N1x4), raw and refined, on both arms: 0.00000 dB.
+- **The on-path FAIL stands.** It is 0.0018 dB over a bar that was fixed before the run.
+- Noise null, one repeat: `run_dev` scored the on-path arm a second time and was compared with its own first run (`runs/rundev_check/cmp_scores.py`, `garden_identity_repeat/on_path/scores.json`). 41 of 268 score fields differ, all under `a1.refined`; the worst is 0.00399 dB (5-15 degrees), then 0.00259 (0-5) and 0.00045 (>= 15). So the refined variant is not repeatable to the last digit even inside one program, and the cross-program difference is about three times the one repeat measured.
+- Not shown: that 0.01179 is inside the repeat noise. One repeat cannot bound it. Three more repeats are queued (`rundev_noise_on_path_r2..r4`, results `runs/rundev_check/garden_identity_repeat{2,3,4}/on_path/noise.txt`). Whatever they say, the verdict line above is not rewritten; the report states the FAIL and the measured noise side by side.
+- What it means for the tables: scene means, which are what PREREG section 10 compares, moved by at most 0.0015 dB against lines of 0.5 dB.
