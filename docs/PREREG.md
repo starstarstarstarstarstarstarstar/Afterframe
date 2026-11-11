@@ -175,6 +175,15 @@ PASS/FAIL leaves the check. A scene that fails is not used and is not looked int
 scene that fails is logged and replaced by the next in the order (§1). Laser coverage is reported for DEV but
 does not decide: pixels without laser depth are "unknown" (§3), and their share is printed.
 
+**A scene that ships no cameras** (Tanks and Temples image sets). The evaluator registers all its images
+together — one shared lens with distortion terms, estimated, then every image undistorted and reduced as
+above. The scene is accepted only if at least 95% of its images register in one model AND the checks above
+pass on the written files. Images that did not register are removed from the scene before any split is
+drawn (they have no reference pose, so they can be neither a training nor a test image); their count is
+printed for DEV and withheld for VAL. For such a scene check 5 says only that the ingest's pixel mapping
+and written cameras agree with the registration they came from; whether the registration fits the photos
+rests on check 2R alone. Written 2026-11-11, before either such scene (Barn, DEV; Church, VAL) was registered.
+
 Owner footage has no calibrated lens. How its frames are prepared is slot S8 (§19).
 
 ## 9. Do-nothing baselines and the ceiling (scored beside every method)
@@ -294,6 +303,11 @@ A rule above was broken once: on 2026-11-11 the ingest step's report printed thr
 the axis check, about 0.02) where only PASS/FAIL was allowed. No VAL image was viewed and nothing was
 trained, rendered or scored; the numbers are outputs of ingest self-checks, not of any method. They are
 listed here so a reader can weigh it.
+Where a scene ships no cameras, and for the seven Mip-NeRF 360 scenes, the reference cameras come from the
+same family of software (COLMAP) that the baseline A1 uses on the training images. A method that estimates
+cameras another way is lined up to a reference that A1 resembles by construction; the size of that
+advantage is not measured here. The laser-scanned ETH3D scenes are the only ones whose reference cameras
+were refined against something other than the photos.
 The scene-acceptance rule of §8 is a second version. The first image check failed two scenes (art, DEV;
 century, VAL) and was then found to rest on a control that cannot work: leaving out the axis flip gives the
 true geometry with the image mirrored, and for two cameras that differ by a sideways move that is the same
