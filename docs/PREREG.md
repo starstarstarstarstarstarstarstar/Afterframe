@@ -110,6 +110,28 @@ keep the sector, so no list used so far has changed (garden: 161 train / 24 test
   0.002 / unknown 0.263; off-path arm 0.580 / 0.110 / 0.310 (without the rule: unknown 0.261 and 0.309).
   Control — each training frame given the depth map of the frame 5 places on: observed falls to 0.007 and
   0.009, so the depth test is what decides "observed".
+- **When the evaluator's all-images model does not fit the card — written 2026-11-11 18:35, after the
+  all-images training of ONE scene (aloe, DEV) had run out of memory twice (once beside a 7.1 GiB job of
+  ours; once with other processes holding about 2.0 GiB, the model at 7,729,705 splats at step 9,500 of
+  30,000), and before a capped model existed for any scene** (draft: the owner may overturn it).
+  An out-of-memory failure of this training beside more than 3,072 MiB of other processes is the machine's
+  (the line and the reading of §4) and the training is re-run unchanged. With 3,072 MiB or less beside it,
+  the failure is the model's own size, and the training is re-run ONCE with one change: once the model holds
+  **6,000,000** splats no splat is added (pruning and everything else as before). The scene is marked
+  "capped reference" in every table. 6,000,000 is a memory number: a round count below the largest that is
+  known to have trained to the end on this card (garden, 8,039,602) and below the count at which aloe
+  failed. It was picked knowing those two counts and no mask or score from any capped model, and it is not
+  moved. Before a mask from a capped model is used for any scene, a known-answer check on garden (DEV; the
+  cap binds there): garden's all-images model is trained again with the cap, the sector-split and
+  on-path masks are rebuilt from it, and the SAME renders of the stock pipeline on reference cameras are
+  scored on both sets of masks. The capped reference is trusted only if all three hold: the primary number
+  moves by at most 0.10 dB; the on-path guard moves by at most 0.10 dB; the count of test photos that count
+  in the ≥ 15° mask changes by at most 2. The share of pixels given the same class by both sets is printed
+  beside them, with no line (its noise floor between two uncapped models is not known). If the check fails,
+  or the capped training itself runs out of memory by its own size, the scene is **not scoreable: no
+  reference geometry** — out for every method and every null alike, logged with the error; in the TEST walk
+  of §1 it is replaced like a scene whose reference cameras cannot be computed. Nothing here is decided by
+  how any method scores, and a method's own out-of-memory failure stays under §4 (floor, never a cap).
 - A pixel of a test image is **observed** if its surface point projects inside at least 2 training frames
   and the reference depth seen from each of those frames agrees with the point's depth within 1%.
   **Unobserved**: reference depth exists and the test fails. **Unknown**: no reference depth; excluded from
