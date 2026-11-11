@@ -110,7 +110,7 @@ keep the sector, so no list used so far has changed (garden: 161 train / 24 test
   0.002 / unknown 0.263; off-path arm 0.580 / 0.110 / 0.310 (without the rule: unknown 0.261 and 0.309).
   Control — each training frame given the depth map of the frame 5 places on: observed falls to 0.007 and
   0.009, so the depth test is what decides "observed".
-- **When the evaluator's all-images model does not fit the card — written 2026-11-11 18:35, after the
+- **When the evaluator's all-images model does not fit the card — written 2026-11-11 18:21, after the
   all-images training of ONE scene (aloe, DEV) had run out of memory twice (once beside a 7.1 GiB job of
   ours; once with other processes holding about 2.0 GiB, the model at 7,729,705 splats at step 9,500 of
   30,000), and before a capped model existed for any scene** (draft: the owner may overturn it).
