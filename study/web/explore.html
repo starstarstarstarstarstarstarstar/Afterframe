@@ -2,25 +2,76 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Slideshow</title>
+<title>Place</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #111; }
-  body { display: flex; align-items: center; justify-content: center; }
-  img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font: 16px system-ui, sans-serif; color: #eee; }
+  iframe#player { position: fixed; inset: 0; width: 100vw; height: 100vh; border: 0; background: #000; }
+  #count { position: fixed; top: 10px; right: 14px; padding: 4px 10px; border-radius: 6px; background: rgba(0,0,0,.6); font-size: 20px; z-index: 5; }
+  #problem { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 24px;
+             background: #300; font-size: 28px; z-index: 9; }
+  img#slide { position: fixed; inset: 0; margin: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
 </style>
 </head>
 <body>
-<img id="s" alt="">
+<div id="count">Loading</div>
+<div id="problem">Technical problem &mdash; stop here and tell the experimenter.</div>
 <script>
-// Demo explore page: a slideshow of the photos this place's arm may show (opaque ids only).
-const place = location.pathname.split("/")[2];
-fetch("/explore_list/" + place).then((r) => r.json()).then((d) => {
-  let i = 0;
-  const img = document.getElementById("s");
-  const next = () => { img.src = "/photo/" + d.photos[i % d.photos.length]; i++; };
-  next();
-  setInterval(next, 1200);
-});
+// The explore page of one place: the arm's player full-window and a countdown. The 180 s clock starts when the player
+// says {type:"ready"}; no ready within 30 s (or an {type:"error"}) -> the technical-problem screen, one line in the
+// session log (place, arm, reason), and the app is told to stop: the place is not marked seen.
+const READY_WAIT_MS = 30000;
+const place = decodeURIComponent(location.pathname.split("/")[2]);
+const seconds = Math.max(1, Number(new URLSearchParams(location.search).get("seconds")) || 180);
+const count = document.getElementById("count");
+const tell = (msg) => { if (parent !== window) parent.postMessage(msg, location.origin); };
+const log = (event, reason) => fetch("/api/explore_event", { method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ place, event, reason: reason || "" }) }).catch(() => {});
+let state = "loading"; document.body.dataset.state = "loading";
+function problem(reason) {
+  if (state !== "loading") return;
+  state = "problem";
+  document.getElementById("player")?.remove();
+  count.style.display = "none";
+  document.getElementById("problem").style.display = "flex";
+  document.body.dataset.state = "problem";
+  log("problem", reason);
+  tell({ type: "explore_problem" });
+}
+function startClock() {
+  if (state !== "loading") return;
+  state = "running";
+  document.body.dataset.state = "running";
+  log("ready");
+  const end = performance.now() + seconds * 1000;
+  const tick = () => {
+    const left = Math.max(0, Math.ceil((end - performance.now()) / 1000));
+    count.textContent = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+    if (left > 0) return setTimeout(tick, 250);
+    state = "done"; document.body.dataset.state = "done";
+    document.getElementById("player")?.remove();
+    tell({ type: "explore_done" });
+  };
+  tick();
+}
+fetch("/api/explore_info/" + encodeURIComponent(place)).then((r) => r.json()).then((d) => {
+  if (!d.player) return problem(d.error || "no player for this place");
+  if (d.player.startsWith("/explore/")) {            // the step-24 demo: a slideshow of this place's photos
+    return fetch("/explore_list/" + place).then((r) => r.json()).then((l) => {
+      const img = Object.assign(document.createElement("img"), { id: "slide" }); document.body.append(img);
+      let i = 0; const next = () => { img.src = "/photo/" + l.photos[i++ % l.photos.length]; };
+      next(); setInterval(next, 1200); startClock();
+    });
+  }
+  const f = document.createElement("iframe");
+  f.id = "player"; f.src = d.player; f.allow = "fullscreen; autoplay"; f.setAttribute("tabindex", "0");
+  document.body.prepend(f);
+  setTimeout(() => problem(`no ready within ${READY_WAIT_MS / 1000} s`), READY_WAIT_MS);
+  addEventListener("message", (e) => {
+    if (e.origin !== location.origin || e.source !== f.contentWindow || !e.data) return;
+    if (e.data.type === "ready") startClock();
+    else if (e.data.type === "error") problem(String(e.data.reason || "player error").slice(0, 200));
+  });
+}).catch((e) => problem("explore info failed: " + e.message));
 </script>
 </body>
 </html>

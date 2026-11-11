@@ -65,19 +65,22 @@ async function sittingBreak(st) {
 
 async function explore(st) {
   header(st);
-  setScreen("explore", `<h2>Explore this place</h2><div class="timer" id="timer"></div><iframe id="explore-frame" src="${st.explore_url}" title="place"></iframe>`);
+  // The page /explore/<place> holds the arm's player full-window and the countdown; it tells this app when the
+  // time is up, or that the player failed (then the app stops here and the place is not marked seen).
+  setScreen("explore", `<iframe id="explore-frame" src="/explore/${encodeURIComponent(st.place)}?seconds=${st.explore_seconds}" title="place" allow="fullscreen; autoplay"></iframe>`);
+  document.body.classList.add("exploring");
   screen.dataset.ready = "1";
-  const t = $("#timer");
-  const end = performance.now() + st.explore_seconds * 1000;
-  await new Promise((res) => {
-    const tick = () => {
-      const left = Math.max(0, Math.ceil((end - performance.now()) / 1000));
-      t.textContent = `Time left ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
-      if (left <= 0) res(); else setTimeout(tick, 250);
+  const msg = await new Promise((res) => {
+    const f = (e) => {
+      const fr = $("#explore-frame");
+      if (e.origin !== location.origin || !fr || e.source !== fr.contentWindow || !e.data) return;
+      if (e.data.type === "explore_done" || e.data.type === "explore_problem") { removeEventListener("message", f); res(e.data); }
     };
-    tick();
+    addEventListener("message", f);
   });
+  if (msg.type === "explore_problem") { screen.dataset.screen = "explore-problem"; await new Promise(() => {}); }
   $("#explore-frame").remove();                    // removed from the page, not hidden
+  document.body.classList.remove("exploring");
   exploredPlace = st.place;
   setScreen("explore-end", `<h2>Time is up</h2><p>Questions next.</p>`);
   await new Promise((r) => setTimeout(r, 800));

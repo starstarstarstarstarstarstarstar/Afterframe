@@ -13,19 +13,29 @@ import json
 import math
 import mimetypes
 import os
+import re
 import threading
 import zlib
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import numpy as np
 
 from . import design, log, manifest, questions
 
-WEB = Path(__file__).resolve().parents[2] / "study" / "web"
-STATIC = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css",
+ROOT = Path(__file__).resolve().parents[2]
+WEB = ROOT / "study" / "web"
+PLAYERS = Path(__file__).resolve().parent / "players"          # arms V / P / X, static files, same origin
+X_PUBLIC = PLAYERS / "x" / "node_modules" / "@playcanvas" / "supersplat-viewer" / "public"   # arm X as shipped (npm)
+PLAYER_TYPES = {".html", ".js", ".css", ".wasm", ".json", ".txt"}
+CLIP_TYPES = {".webm": "video/webm", ".mp4": "video/mp4", ".ply": "application/octet-stream", ".spz": "application/octet-stream",
+              ".json": "application/json", ".avi": "video/x-msvideo"}
+EXPLORE_EVENTS = ("ready", "problem")
+PREFLIGHT_FIELDS = ("browser", "dropped", "total", "dropped_pct", "f_right_way", "red_on_right", "pointer_lock", "codec_vp9",
+                    "codec_av1", "codec_h264", "viewport")
+STATIC = {"/preflight": "preflight.html", "/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css",
           "/convert.js": "convert.js"}
 MAX_BODY = 200_000
 
@@ -62,8 +72,11 @@ def _jdump(o):
 
 
 class Study:
-    def __init__(self, man: dict, log_path, private_dir, demo=False, key: str | None = None):
+    def __init__(self, man: dict, log_path, private_dir, demo=False, key: str | None = None, clip_dirs=(),
+                 preflight_path=None):
         self.m = man
+        self.clip_dirs = [Path(c) for c in clip_dirs]
+        self.preflight_path = Path(preflight_path) if preflight_path else ROOT / "runs" / "study" / "preflight.jsonl"
         self.log_path = Path(log_path)
         self.private = Path(private_dir)
         self.demo = demo
@@ -189,6 +202,51 @@ class Study:
         p = self.places[place]
         return [self._register("x", place, n, p["photos_dir"]) for n in p["explore_photos"]]
 
+    # ---- the explore page: which player, and what happened to it ------------------------------------------------------
+    def explore_info(self, place: str) -> dict:
+        """Only the place now due is answered, and the arm comes from the design (never from the browser)."""
+        if place not in self.places:
+            raise Refused(404, "no such place")
+        if self.demo:                          # a demo server answers for any place, so one picture per arm can be taken
+            return {"player": self.places[place]["explore"][next(d["arm"] for d in self.design if d["place"] == place)]}
+        st = self.state()
+        if st["done"] or st["place"] != place or st["phase"] != "explore":
+            raise Refused(400, "this is not the place now due for exploring")
+        return {"player": st["explore_url"]}
+
+    def explore_event(self, body) -> dict:
+        """One line in the session log per event: (place, arm, reason). A problem never marks the place seen: the
+        phase is derived from answers, and there are none."""
+        if not isinstance(body, dict) or body.get("event") not in EXPLORE_EVENTS:
+            raise Refused(400, f"event needs one of {EXPLORE_EVENTS}")
+        place = body.get("place")
+        if place not in self.places:
+            raise Refused(400, "unknown place")
+        arm = next(d["arm"] for d in self.design if d["place"] == place)
+        reason = str(body.get("reason", ""))[:200]
+        self._event({"event": "explore_" + body["event"], "place": place, "arm": arm, "reason": reason})
+        return {"ok": True}
+
+    def preflight_write(self, body) -> dict:
+        if not isinstance(body, dict) or not body:
+            raise Refused(400, "body needs an object")
+        extra = set(body) - set(PREFLIGHT_FIELDS)
+        if extra:
+            raise Refused(400, f"field {sorted(extra)[0]}: not allowed")
+        self.preflight_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.preflight_path, "a") as f:
+            f.write(_jdump({**body, "wall_time": datetime.now(timezone.utc).isoformat()}) + "\n")
+        return {"ok": True}
+
+    def clip_path(self, name: str):
+        if not name or "/" in name or "\\" in name or name.startswith("."):
+            return None
+        for d in self.clip_dirs:
+            f = d / name
+            if f.is_file() and f.suffix.lower() in CLIP_TYPES:
+                return f
+        return None
+
     # ---- progress, always from the log ----------------------------------------------------------------------
     def _rows(self):
         return log.read(self.log_path)
@@ -300,6 +358,48 @@ def make_handler(study: Study):
         def _json(self, status, obj):
             self._send(status, _jdump(obj).encode())
 
+        def _file(self, f: Path, ctype: str):
+            """Whole file or one byte range (a browser cannot seek a video without ranges)."""
+            size = f.stat().st_size
+            a, b, status = 0, size - 1, 200
+            rng = self.headers.get("Range")
+            if rng:
+                m = re.fullmatch(r"bytes=(\d*)-(\d*)", rng.strip())
+                if not m or (not m.group(1) and not m.group(2)):
+                    return self._send(416, b"", ctype)
+                if m.group(1):
+                    a = int(m.group(1))
+                    b = int(m.group(2)) if m.group(2) else size - 1
+                else:
+                    a = max(0, size - int(m.group(2)))
+                b = min(b, size - 1)
+                if a > b:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.send_header("Content-Length", "0")
+                    return self.end_headers()
+                status = 206
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(b - a + 1))
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Cache-Control", "no-store")
+            if status == 206:
+                self.send_header("Content-Range", f"bytes {a}-{b}/{size}")
+            self.end_headers()
+            try:
+                with open(f, "rb") as fh:
+                    fh.seek(a)
+                    left = b - a + 1
+                    while left > 0:
+                        chunk = fh.read(min(1 << 20, left))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        left -= len(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
         def do_GET(self):
             u = urlparse(self.path)
             try:
@@ -308,6 +408,21 @@ def make_handler(study: Study):
                     return self._send(200, f.read_bytes(), mimetypes.guess_type(f.name)[0] or "text/plain")
                 if u.path.startswith("/explore/"):
                     return self._send(200, (WEB / "explore.html").read_bytes(), "text/html")
+                if u.path.startswith("/api/explore_info/"):
+                    return self._json(200, study.explore_info(unquote(u.path.split("/", 3)[3])))
+                if u.path.startswith("/players/"):
+                    rel = unquote(u.path[len("/players/"):])
+                    root, rel = (X_PUBLIC, rel[len("x/app/"):]) if rel.startswith("x/app/") else (PLAYERS, rel)
+                    f = (root / rel).resolve()
+                    if (root.resolve() not in f.parents or not f.is_file() or f.suffix not in PLAYER_TYPES
+                            or "node_modules" in f.relative_to(root.resolve()).parts):
+                        raise Refused(404, "not found")
+                    return self._file(f, mimetypes.guess_type(f.name)[0] or "application/octet-stream")
+                if u.path.startswith("/clips/"):
+                    f = study.clip_path(unquote(u.path[len("/clips/"):]))
+                    if f is None:
+                        raise Refused(404, "no such clip")
+                    return self._file(f, CLIP_TYPES[f.suffix.lower()])
                 if u.path.startswith("/explore_list/"):
                     place = u.path.split("/")[2]
                     if place not in study.places:
@@ -337,7 +452,7 @@ def make_handler(study: Study):
         def do_POST(self):
             try:
                 path = urlparse(self.path).path
-                if path not in ("/api/answer", "/api/blind/answer"):
+                if path not in ("/api/answer", "/api/blind/answer", "/api/explore_event", "/api/preflight"):
                     raise Refused(404, "not found")
                 n = int(self.headers.get("Content-Length", 0))
                 if n > MAX_BODY:
@@ -346,7 +461,9 @@ def make_handler(study: Study):
                     body = json.loads(self.rfile.read(n))
                 except json.JSONDecodeError:
                     raise Refused(400, "body is not JSON") from None
-                self._json(200, (study.blind_answer if path == "/api/blind/answer" else study.answer)(body))
+                fn = {"/api/blind/answer": study.blind_answer, "/api/explore_event": study.explore_event,
+                      "/api/preflight": study.preflight_write}.get(path, study.answer)
+                self._json(200, fn(body))
             except Refused as e:
                 self._json(e.status, {"error": e.msg})
 
@@ -372,11 +489,14 @@ def main(argv=None):
     ap.add_argument("--log", help="answer log (default: answers.jsonl beside the manifest)")
     ap.add_argument("--private", help="folder for the truth (default: private/ beside the manifest)")
     ap.add_argument("--pidfile")
+    ap.add_argument("--clips", action="append", default=[], help="folder served at /clips/ (repeatable)")
+    ap.add_argument("--preflight-log", help="default runs/study/preflight.jsonl")
     ap.add_argument("--demo", action="store_true", help="allow ?fast=1 (3 s explore phase)")
     a = ap.parse_args(argv)
     mp = Path(a.manifest)
     man = manifest.load(mp)
-    study = Study(man, a.log or mp.parent / "answers.jsonl", a.private or mp.parent / "private", demo=a.demo)
+    study = Study(man, a.log or mp.parent / "answers.jsonl", a.private or mp.parent / "private", demo=a.demo,
+                  clip_dirs=a.clips, preflight_path=a.preflight_log)
     serve(study, a.port, a.pidfile)
 
 

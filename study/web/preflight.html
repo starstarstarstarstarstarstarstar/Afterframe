@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Pre-flight</title>
+<style>
+body{margin:0;padding:16px 24px;background:#16181d;color:#e8e8ea;font:16px/1.5 system-ui,sans-serif;max-width:980px}
+h1{font-size:22px} h2{font-size:17px;margin:22px 0 6px} .box{border:1px solid #3a3f4a;border-radius:6px;padding:10px 14px;margin:8px 0}
+button{background:#2b303a;color:#e8e8ea;border:1px solid #3a3f4a;border-radius:6px;padding:6px 14px;font-size:16px;cursor:pointer;margin-right:6px}
+iframe{width:640px;height:360px;border:1px solid #3a3f4a;background:#000;display:block;margin:8px 0}
+.ok{color:#7fdc8a}.bad{color:#ff8a8a} code{color:#ffd34d}
+</style></head><body>
+<h1>Pre-flight check (made-up clips only)</h1>
+<p>Open this page in the browser you will use for the sittings, once, before the first one. It shows no place from the test.</p>
+<div class="box" id="env"></div>
+<h2>1. Smooth playback</h2>
+<div class="box"><button id="run6">Play the 30 second check clip</button> <span id="r6"></span>
+<iframe id="f6" title="a6"></iframe></div>
+<h2>2. Which way round</h2>
+<div class="box"><iframe id="fp" title="fp"></iframe>
+<p>Is the large letter <b>F</b> the right way round (not like a mirror image)? <button id="fyes">Yes</button><button id="fno">No</button> <span id="rf"></span></p>
+<p>Click the picture, press the <b>Right arrow</b> key six times (it turns you 90 degrees to the right). Which colour disc is in the middle now?
+<button id="cred">Red</button><button id="cblue">Blue</button><button id="cother">Something else</button> <span id="rr"></span></p></div>
+<h2>3. Pointer lock</h2>
+<div class="box"><button id="lock">Test pointer lock</button> <span id="rl"></span></div>
+<h2>4. Save</h2>
+<div class="box"><button id="save">Write the result line</button> <span id="rs"></span><pre id="out"></pre></div>
+<script>
+const R = {}, $ = (s) => document.querySelector(s);
+const brands = (navigator.userAgentData && navigator.userAgentData.brands) ? navigator.userAgentData.brands.map((b) => b.brand + " " + b.version).join(", ") : "";
+R.browser = brands || navigator.userAgent;
+const v = document.createElement("video");
+R.codec_vp9 = v.canPlayType('video/webm; codecs="vp9"'); R.codec_av1 = v.canPlayType('video/mp4; codecs="av01.0.05M.08"');
+R.codec_h264 = v.canPlayType('video/mp4; codecs="avc1.42E01E"');
+R.viewport = innerWidth + "x" + innerHeight;
+$("#env").innerHTML = `Browser: <b>${R.browser}</b><br>VP9 in WebM: <code>${R.codec_vp9 || "no"}</code> &middot; AV1: <code>${R.codec_av1 || "no"}</code> &middot; H.264: <code>${R.codec_h264 || "no"}</code>`;
+const wait = (cond, ms) => new Promise((res) => { const t0 = Date.now(); const t = setInterval(() => { if (cond() || Date.now() - t0 > ms) { clearInterval(t); res(cond()); } }, 100); });
+$("#fp").src = "/players/p.html?src=/clips/preflight_f.webm&t0=0&t1=6";
+$("#run6").onclick = async () => {
+  $("#r6").textContent = "loading..."; const f = $("#f6"); f.src = "/players/p.html?src=/clips/preflight_noise.webm&t0=0&t1=30";
+  if (!await wait(() => f.contentWindow && f.contentWindow.__player && (f.contentWindow.__player.ready || f.contentWindow.__player.error), 20000) || f.contentWindow.__player.error) { $("#r6").textContent = "could not play: " + (f.contentWindow.__player && f.contentWindow.__player.error); $("#r6").className = "bad"; return; }
+  const P = f.contentWindow.__player; await P.play(); $("#r6").textContent = "playing (30 s)...";
+  await wait(() => P.video.paused && P.time() >= 29.9, 60000);
+  const q = P.quality(); R.total = q.total; R.dropped = q.dropped; R.dropped_pct = q.total ? +(100 * q.dropped / q.total).toFixed(2) : null;
+  $("#r6").textContent = `${q.dropped} dropped of ${q.total} frames (${R.dropped_pct}%) - ${R.dropped_pct !== null && R.dropped_pct < 2 ? "OK (under 2%)" : "TOO MANY"}`;
+  $("#r6").className = R.dropped_pct !== null && R.dropped_pct < 2 ? "ok" : "bad";
+};
+const set = (k, val, id) => { R[k] = val; $(id).textContent = val ? "recorded: yes" : "recorded: no"; $(id).className = val ? "ok" : "bad"; };
+$("#fyes").onclick = () => set("f_right_way", true, "#rf"); $("#fno").onclick = () => set("f_right_way", false, "#rf");
+$("#cred").onclick = () => set("red_on_right", true, "#rr"); $("#cblue").onclick = () => set("red_on_right", false, "#rr"); $("#cother").onclick = () => set("red_on_right", false, "#rr");
+$("#lock").onclick = async () => {
+  const el = $("#lock"); R.pointer_lock = false;
+  const done = new Promise((res) => { document.addEventListener("pointerlockchange", () => res(document.pointerLockElement === el), { once: true }); document.addEventListener("pointerlockerror", () => res(false), { once: true }); setTimeout(() => res(false), 3000); });
+  try { await el.requestPointerLock(); } catch (e) {}
+  R.pointer_lock = await done; if (document.pointerLockElement) document.exitPointerLock();
+  $("#rl").textContent = R.pointer_lock ? "works" : "did not engage"; $("#rl").className = R.pointer_lock ? "ok" : "bad";
+};
+$("#save").onclick = async () => {
+  const r = await fetch("/api/preflight", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(R) });
+  $("#rs").textContent = r.ok ? "written to runs/study/preflight.jsonl" : "refused: " + (await r.text()); $("#out").textContent = JSON.stringify(R, null, 1);
+};
+</script></body></html>

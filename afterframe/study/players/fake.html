@@ -1,0 +1,9 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>fake</title></head><body style="background:#223;color:#eee">
+<script>
+// Test double for a player: /players/fake.html?mode=ready|error|silent|late&ms=N. Used by the explore-page tests only.
+const q = new URLSearchParams(location.search), mode = q.get("mode") || "silent", ms = Number(q.get("ms") || 300);
+document.body.textContent = "fake player: " + mode;
+if (mode === "ready") setTimeout(() => parent.postMessage({ type: "ready" }, location.origin), ms);
+if (mode === "error") setTimeout(() => parent.postMessage({ type: "error", reason: "fake decode failure" }, location.origin), ms);
+</script></body></html>

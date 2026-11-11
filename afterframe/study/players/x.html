@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>3D viewer</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{position:fixed;inset:0;width:100vw;height:100vh;border:0}</style></head>
+<body>
+<script>
+// Arm X wrapper: shows the third-party viewer (@playcanvas/supersplat-viewer, served as shipped from /players/x/app/) and
+// adds NOTHING visible. It only waits for the viewer's own first-frame hook (window.scrubTo exists after the first rendered
+// frame) and posts {type:"ready"} / {type:"error", reason}. URL: /players/x.html?content=URL[&settings=URL]
+const WAIT_MS = 25000;
+const q = new URLSearchParams(location.search);
+const post = (m) => { window.__player.messages.push(m); if (parent !== window) parent.postMessage(m, location.origin); };
+window.__player = { kind: "X", ready: false, error: null, messages: [], t0: Date.now() };
+const fail = (r) => { if (window.__player.ready || window.__player.error) return; window.__player.error = r; post({ type: "error", reason: r }); };
+if (!q.get("content")) fail("no content in the URL");
+else {
+  const f = document.createElement("iframe");
+  const u = new URLSearchParams(); u.set("content", q.get("content"));
+  if (q.get("settings")) u.set("settings", q.get("settings"));
+  for (const k of ["webgl", "noui", "noanim"]) if (q.has(k)) u.set(k, "");
+  f.src = "/players/x/app/index.html?" + u; f.allow = "fullscreen"; document.body.append(f);
+  window.__player.frame = f;
+  const t = setInterval(() => {
+    try {
+      if (typeof f.contentWindow.scrubTo === "function") {
+        clearInterval(t); window.__player.ready = true; window.__player.load_ms = Date.now() - window.__player.t0; post({ type: "ready" });
+      } else if (Date.now() - window.__player.t0 > WAIT_MS) { clearInterval(t); fail(`no first frame within ${WAIT_MS / 1000} s`); }
+    } catch (e) { clearInterval(t); fail("viewer frame unreachable: " + e.message); }
+  }, 100);
+}
+</script></body></html>
