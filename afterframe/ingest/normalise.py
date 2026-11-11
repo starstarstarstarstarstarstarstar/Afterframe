@@ -98,6 +98,7 @@ class Rectifier:
         model, dist = _dist(cam)
         Kc = _cv_K(cam)
         self.model = model
+        self.Kc, self.dist = Kc, dist
         self.undistorted = dist is not None
         if dist is None:
             self.newK, self.roi = Kc.copy(), (0, 0, w, h)
@@ -161,6 +162,24 @@ class Rectifier:
             return ((1 - ay) * ((1 - ax) * m[y0, x0] + ax * m[y0, x0 + 1])
                     + ay * ((1 - ax) * m[y0 + 1, x0] + ax * m[y0 + 1, x0 + 1]))
         return bil(m1), bil(m2)
+
+    def forward_points(self, uv):
+        """Inverse of `map_to_source`: source coords (cv2 convention, one (N,2) array) -> output pixel-centre coords (cv2 convention, N x 2). Undistort (to the new camera matrix),
+        subtract the valid-rectangle origin, then the reduction: out = (x_undist - x0 + 0.5) / f - 0.5."""
+        uv = np.asarray(uv, float).reshape(-1, 2)
+        if self.map is None:
+            ux = uv
+        else:
+            pts = uv.reshape(-1, 1, 2)
+            if self.model == "OPENCV":
+                ux = cv2.undistortPoints(pts, self.Kc, self.dist, None, None, self.newK,
+                                      (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 100, 1e-12))
+            else:
+                ux = cv2.fisheye.undistortPoints(pts, self.Kc, self.dist, None, np.eye(3), self.newK,
+                                                 (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 100, 1e-12))
+            ux = ux.reshape(-1, 2)
+        f = self.f
+        return np.c_[(ux[:, 0] - self._cx0 + 0.5) / f - 0.5, (ux[:, 1] - self._cy0 + 0.5) / f - 0.5]
 
     def apply(self, img: np.ndarray) -> np.ndarray:
         if self.map is not None:

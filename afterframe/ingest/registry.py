@@ -23,7 +23,7 @@ def _add(name, dataset, set_, kind, src, laser, folder=None, poses=True):
     if name in _T:
         raise ValueError(f"duplicate scene name {name}")
     _T[name] = dict(name=name, dataset=dataset, set=set_, kind=kind, src=src, has_laser=laser, folder=folder,
-                    poses=poses)
+                    poses=poses, usable=poses is not None, usable_note="" if poses is not None else "no reference cameras yet")
 
 
 for _n, _f in [("bicycle", "images_4"), ("garden", "images_4"), ("stump", "images_4"),
@@ -36,6 +36,9 @@ _add("aloe", "nerfbusters", "DEV", "two-pass", "nerfbusters/aloe", False)
 _add("art", "nerfbusters", "DEV", "two-pass", "nerfbusters/art", False)
 for _n in ("car", "century", "flowers"):
     _add(_n, "nerfbusters", "VAL", "two-pass", f"nerfbusters/{_n}", False)
+# Verdicts of step 19 (rule: checks 1, 3, 5 and 2R pass; tests/test_ingest_checks.py pins them to runs/ingest/*/checks.json).
+_T["electro"].update(usable=False, usable_note="check 2R FAIL on the ingest and on the source images with the dataset's own "
+                     "cameras (the scene's reference cameras or texture, not the ingest); laser coverage also below the ingest bar")
 _add("Barn", "tanksandtemples", "DEV", "one-pass", "tanksandtemples/Barn", True, poses=None)
 _add("Caterpillar", "tanksandtemples", "VAL", "one-pass", "tanksandtemples/Caterpillar", True, poses=None)
 _add("Church", "tanksandtemples", "VAL", "one-pass", "tanksandtemples/Church", True, poses=None)
@@ -67,8 +70,9 @@ def row(name: str, dataset: str | None = None) -> dict:
     return dict(r)
 
 
-def scenes(set: str | None = None, dataset: str | None = None) -> list[str]:  # noqa: A002
-    return [n for n, r in _T.items() if (set is None or r["set"] == set) and (dataset is None or r["dataset"] == dataset)]
+def scenes(set: str | None = None, dataset: str | None = None, usable_only: bool = False) -> list[str]:  # noqa: A002
+    return [n for n, r in _T.items() if (set is None or r["set"] == set) and (dataset is None or r["dataset"] == dataset)
+            and (r["usable"] or not usable_only)]
 
 
 def source_dir(name: str) -> Path:

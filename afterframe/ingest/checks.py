@@ -1,8 +1,13 @@
-"""Checks 1-4 of step 16, run by `python -I -m afterframe.ingest.normalise --check NAME`.
+"""Checks of the ingest, run by `python -I -m afterframe.ingest.normalise --check NAME`.
 
-1 counts + finite poses + rotation determinants; 2 epipolar agreement of SIFT matches under the written poses, with
-two control arms; 3 reload through load_colmap_scene; 4 (ETH3D only) laser depth in the camera frame.
-VAL scenes print numbers and PASS/FAIL only: no picture is written, no camera statistic is printed.
+1 counts + finite poses + rotation determinants; 2 (old, no longer gating) epipolar agreement of SIFT matches under
+the written poses with two controls; 2R image content against the written cameras (pairs chosen from poses only,
+share of matches near the pose-built F divided by the share near an F fitted to the matches, two controls);
+3 reload through load_colmap_scene; 4 (ETH3D only, no longer gating) laser depth in the camera frame;
+5 reprojection of the source model's 2-D observations through the ingest's forward map (no image content).
+USABLE = checks 1, 3, 5 and 2R pass.
+VAL scenes (PREREG "Who may look at what": counts, sizes and PASS/FAIL only): the printed lines and the saved
+runs/ingest/NAME/checks.json hold the check name + PASS/FAIL + image count + size, no statistic; no picture is written.
 """
 from __future__ import annotations
 
@@ -242,19 +247,239 @@ def _overlay(name, scene, i, D):
     cv2.imwrite(str(INGEST_DIR / name / "laser_overlay.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 90])
 
 
-def run_checks(name: str) -> bool:
+# ---------------------------------------------------------------------------------------------------- check 5
+
+REPROJ_MEDIAN_PX, REPROJ_CONTROL_MIN_PX = 1.0, 20.0
+FLIP4 = np.diag([1.0, -1.0, -1.0, 1.0])
+
+
+def source_observations(name, raw):
+    """Per image name: (uv_src, xyz) where uv_src are the source model's 2-D observations of 3-D points in the COLMAP
+    pixel convention of the SOURCE image the ingest read, xyz the points in the frame of the WRITTEN cameras.
+    Nerfbusters: `colmap/sparse/0`, brought in by the same similarity fit as the loader (camera centres).
+    ETH3D: `dslr_calibration_undistorted` (already the cameras' frame)."""
+    import pycolmap
+    src = registry.source_dir(name)
+    ds = registry.row(name)["dataset"]
+    out = {}
+    if ds == "nerfbusters":
+        from afterframe.ingest.nerfstudio_scene import umeyama
+        rec = pycolmap.Reconstruction(str(src / "colmap" / "sparse" / "0"))
+        by = {Path(im.name).name: im for im in rec.images.values()}
+        common = [n for n in raw.names if n in by]
+        C = lambda M: np.linalg.inv(np.vstack([M, [0, 0, 0, 1]]))[:3, 3]
+        ci = np.array([C(by[n].cam_from_world().matrix()) for n in common])
+        cj = np.array([np.linalg.inv(raw.w2c[raw.names.index(n)])[:3, 3] for n in common])
+        s, R, t = umeyama(ci, cj)
+        for n in common:
+            im = by[n]
+            cam = rec.cameras[im.camera_id]
+            c = raw.cameras[raw.cam_of[raw.names.index(n)]]
+            sx, sy = c["width"] / cam.width, c["height"] / cam.height       # colmap may have run at another size
+            uv, xyz = [], []
+            for p in im.points2D:
+                if p.has_point3D():
+                    uv.append(np.asarray(p.xy) * np.array([sx, sy]))
+                    xyz.append(s * R @ np.asarray(rec.points3D[p.point3D_id].xyz) + t)
+            out[n] = (np.array(uv).reshape(-1, 2), np.array(xyz).reshape(-1, 3))
+    elif ds == "eth3d":
+        rec = pycolmap.Reconstruction(str(src / "dslr_calibration_undistorted"))
+        for im in rec.images.values():
+            uv, xyz = [], []
+            for p in im.points2D:
+                if p.has_point3D():
+                    uv.append(np.asarray(p.xy))
+                    xyz.append(rec.points3D[p.point3D_id].xyz)
+            out[Path(im.name).name] = (np.array(uv).reshape(-1, 2), np.array(xyz).reshape(-1, 3))
+    else:
+        raise ValueError(f"{name}: no source model with 2-D observations")
+    return out
+
+
+def reproj_errors(uv_out, xyz, w2c, K):
+    """Pixel distance (output pixels, COLMAP convention) between observed uv and the projection of xyz; inf if behind."""
+    Q = xyz @ w2c[:3, :3].T + w2c[:3, 3]
+    z = Q[:, 2]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        pr = (Q @ K.T)[:, :2] / z[:, None]
+    e = np.hypot(*(pr - uv_out).T)
+    e[z <= 1e-9] = np.inf
+    return e
+
+
+def check5(name, meta, scene, n_img=20, min_obs=50):
+    """Absolute test of the written cameras: the source model's own 2-D observations, mapped through the ingest's
+    forward map, must land on the projection of their 3-D points under the written K and world-to-camera."""
+    from afterframe.ingest.normalise import plan
+    raw = load_raw(name)
+    rects, _, _, _ = plan(raw)
+    obs = source_observations(name, raw)
+    cand = [n for n in raw.names if n in obs and len(obs[n][0]) >= min_obs]
+    if len(cand) < 5:
+        return False, f"only {len(cand)} images with >= {min_obs} observations", {}
+    pick = [cand[int(round(q))] for q in np.linspace(0, len(cand) - 1, min(n_img, len(cand)))]
+    N = len(raw.names)
+    e_real, e_flip, e_swap = [], [], []
+    for n in pick:
+        i = raw.names.index(n)
+        uv_src, xyz = obs[n]
+        uv_out = rects[raw.cam_of[i]].forward_points(uv_src - 0.5) + 0.5
+        K = scene.K[i]
+        e_real.append(reproj_errors(uv_out, xyz, scene.w2c[i], K))
+        e_flip.append(reproj_errors(uv_out, xyz, FLIP4 @ scene.w2c[i], K))
+        e_swap.append(reproj_errors(uv_out, xyz, scene.w2c[(i + 10) % N], K))
+    med = [float(np.median(np.concatenate(e))) for e in (e_real, e_flip, e_swap)]
+    ok = med[0] < REPROJ_MEDIAN_PX and med[1] > REPROJ_CONTROL_MIN_PX and med[2] > REPROJ_CONTROL_MIN_PX
+    n_obs = int(sum(len(e) for e in e_real))
+    stats = dict(median_px=med[0], flip_control_median_px=med[1], pose_plus10_control_median_px=med[2], n_images=len(pick), n_obs=n_obs)
+    return ok, (f"reprojection median {med[0]:.3f} px (< {REPROJ_MEDIAN_PX}) | y/z-flip control {med[1]:.1f} px (> {REPROJ_CONTROL_MIN_PX}) | "
+                f"pose-of-image+10 control {med[2]:.1f} px (> {REPROJ_CONTROL_MIN_PX}) | {len(pick)} images, {n_obs} observations"), stats
+
+
+# ---------------------------------------------------------------------------------------------------- check 2R
+
+RATIO_MIN, RATIO_CONTROL_MAX = 0.9, 0.5
+MIN_MATCHES, MIN_PAIRS, N_PAIRS = 100, 6, 10
+
+
+def pick_pairs_2r(w2c, n=N_PAIRS, min_deg=5.0, max_spacings=10.0):
+    """From poses only: n anchors spread evenly over the sorted names; partner = nearest in name order with a relative
+    rotation >= min_deg and a centre within max_spacings median camera spacings. An anchor without such a partner is
+    replaced by the next image along. Distinct anchors; may return fewer than n."""
+    N = len(w2c)
+    C = np.array([np.linalg.inv(m)[:3, 3] for m in w2c])
+    nn = float(np.median(np.sort(np.linalg.norm(C[:, None] - C[None], axis=-1), 1)[:, 1]))
+    R = w2c[:, :3, :3]
+
+    def partner(i):
+        for d in range(1, N):
+            for j in (i - d, i + d):
+                if 0 <= j < N:
+                    ang = np.degrees(np.arccos(np.clip((np.trace(R[i] @ R[j].T) - 1) / 2, -1, 1)))
+                    if ang >= min_deg and np.linalg.norm(C[j] - C[i]) <= max_spacings * nn:
+                        return j
+        return None
+
+    pairs, used = [], set()
+    for q in np.linspace(0, N - 1, n):
+        i = int(round(q))
+        while i < N and (i in used or partner(i) is None):
+            i += 1
+        if i >= N:
+            continue
+        used.add(i)
+        pairs.append((i, partner(i)))
+    return pairs
+
+
+def share_ratio(x1, x2, F):
+    """(share of matches within 2 px Sampson of F, share under an F fitted to the matches, ratio)."""
+    cv2.setRNGSeed(0)
+    sp = float((sampson(F, x1, x2) < SAMPSON_PX).mean())
+    Fb, _ = cv2.findFundamentalMat(x1.astype(np.float64), x2.astype(np.float64), cv2.FM_RANSAC, SAMPSON_PX, 0.999, 2000)
+    if Fb is None or Fb.shape != (3, 3):
+        return sp, float("nan"), float("nan")
+    sb = float((sampson(Fb[:3], x1, x2) < SAMPSON_PX).mean())
+    return sp, sb, sp / sb if sb > 0 else float("nan")
+
+
+def pair_ratios(x1, x2, w2c_i, w2c_j, K_i, K_j, ctl_i=None, ctl_j=None, Kc_i=None, Kc_j=None):
+    """(ratio under the pair's cameras, ratio with the y/z flip left out, ratio under the control cameras ctl_*)."""
+    r = share_ratio(x1, x2, fundamental(w2c_i, w2c_j, K_i, K_j))[2]
+    f = share_ratio(x1, x2, fundamental(FLIP4 @ w2c_i, FLIP4 @ w2c_j, K_i, K_j))[2]
+    s = share_ratio(x1, x2, fundamental(ctl_i, ctl_j, Kc_i, Kc_j))[2] if ctl_i is not None else float("nan")
+    return r, f, s
+
+
+def check2r(name, meta, scene, imgs_dir=None, names=None, w2c=None, K_of=None):
+    """Image content against the written cameras. Returns (ok, message, stats)."""
+    imgs_dir = imgs_dir or INGEST_DIR / name / IMAGES_R
+    names = names or scene.names
+    w2c = scene.w2c if w2c is None else w2c
+    K_of = K_of or (lambda i: scene.K[i])
+    N = len(names)
+    pairs = pick_pairs_2r(w2c)
+    rows, skipped = [], 0
+    for i, j in pairs:
+        a = cv2.imread(str(imgs_dir / names[i]), cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION)
+        b = cv2.imread(str(imgs_dir / names[j]), cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION)
+        x1, x2 = sift_matches(a, b)
+        if len(x1) < MIN_MATCHES:
+            skipped += 1
+            continue
+        i2, j2 = (i + 5) % N, (j + 5) % N
+        rows.append(pair_ratios(x1, x2, w2c[i], w2c[j], K_of(i), K_of(j), w2c[i2], w2c[j2], K_of(i2), K_of(j2)))
+    if len(pairs) < MIN_PAIRS or len(rows) < MIN_PAIRS:
+        return False, "not enough pairs", dict(n_pairs=len(pairs), n_used=len(rows), n_skipped=skipped)
+    A = np.array(rows)
+    med = [float(np.nanmedian(A[:, k])) for k in range(3)]
+    ok = med[0] >= RATIO_MIN and med[1] <= RATIO_CONTROL_MAX and med[2] <= RATIO_CONTROL_MAX
+    stats = dict(ratio=med[0], flip_control_ratio=med[1], swapped_control_ratio=med[2], n_pairs=len(rows), n_skipped=skipped)
+    return ok, (f"median ratio {med[0]:.3f} (>= {RATIO_MIN}) | y/z-flip control {med[1]:.3f} (<= {RATIO_CONTROL_MAX}) | "
+                f"pairs+5 control {med[2]:.3f} (<= {RATIO_CONTROL_MAX}) | pairs used {len(rows)}, skipped (<{MIN_MATCHES} matches) {skipped}"), stats
+
+
+# ---------------------------------------------------------------------------------------------------- run
+
+class Record(dict):
+    """The saved/returned result of run_checks; truthy when the scene is USABLE (checks 1, 3, 5, 2R pass)."""
+    def __bool__(self):
+        return bool(self.get("usable"))
+
+
+def _w3(f):
+    """Adapt a (ok, msg) check to the (ok, msg, stats) form."""
+    return lambda n, m, s: (lambda r: (r[0], r[1], {}))(f(n, m, s))
+
+
+def run_checks(name: str, root: Path | None = None) -> Record:
+    """Run every check for a registered scene. VAL: only PASS/FAIL + image count + size leave this function (printed,
+    returned, saved to runs/ingest/NAME/checks.json); an exception is reduced to its type name."""
     from afterframe.ingest.colmap_scene import load_colmap_scene
+    root = root or INGEST_DIR
     r = registry.row(name)
     val = r["set"] == "VAL"
-    meta = json.loads((INGEST_DIR / name / "scene_meta.json").read_text())
-    scene = load_colmap_scene(INGEST_DIR / name, images=IMAGES_R)
-    all_ok = True
-    fns = [("1 counts/poses", check1), ("2 epipolar + controls", check2), ("3 reload", check3)]
+    meta = json.loads((root / name / "scene_meta.json").read_text())
+    scene = load_colmap_scene(root / name, images=IMAGES_R)
+    n_img = len(scene.names)
+    fns = [("1 counts/poses", _w3(check1), True), ("2 epipolar old (not gating)", _w3(check2), False),
+           ("2R epipolar ratio", check2r, True), ("3 reload", _w3(check3), True)]
     if r["dataset"] == "eth3d":
-        fns.append(("4 laser in camera frame", lambda n, m, s: check4(n, m, s, val=val)))
-    for label, fn in fns:
-        ok, msg = fn(name, meta, scene)
-        all_ok &= bool(ok)
-        print(f"[{'PASS' if ok else 'FAIL'}] check {label}: {msg}")
-    print(f"{name} ({r['set']}): {'ALL PASS' if all_ok else 'FAILED'}")
-    return all_ok
+        fns.append(("4 laser in camera frame (not gating)", _w3(lambda n, m, s: check4(n, m, s, val=val)), False))
+    if r["dataset"] in ("eth3d", "nerfbusters"):
+        fns.append(("5 reprojection", check5, True))
+    rec = Record(scene=name, set=r["set"], n_images=n_img, output_size=list(meta["output_size"]), checks={})
+    gate = True
+    for label, fn, gating in fns:
+        try:
+            ok, msg, stats = fn(name, meta, scene)
+            ok = bool(ok)
+        except Exception as e:           # a VAL message may carry numbers: only the exception type is kept there
+            ok, msg, stats = False, (f"error {type(e).__name__}" if val else f"error {type(e).__name__}: {e}"), {}
+        gate &= ok or not gating
+        entry = dict(result="PASS" if ok else "FAIL", gating=gating)
+        line = f"[{entry['result']}] check {label}"
+        if val:
+            if label.startswith(("1", "3")):
+                line += f": {n_img} images, {meta['output_size'][0]}x{meta['output_size'][1]}"
+        else:
+            entry["detail"], entry["stats"] = msg, stats
+            line += f": {msg}"
+        rec["checks"][label.split()[0]] = entry
+        print(line)
+    rec["usable"] = bool(gate)
+    print(f"{name} ({r['set']}): {'USABLE' if gate else 'NOT USABLE'}")
+    (root / name / "checks.json").write_text(json.dumps(dict(rec), indent=1))
+    return rec
+
+
+def check2r_source(name: str):
+    """2R on the SOURCE images with the dataset's own cameras, no ingest involved (ETH3D: sources are undistorted
+    pinhole). Returns (ok, message, stats); callers print only PASS/FAIL for a VAL scene."""
+    raw = load_raw(name)
+    if registry.row(name)["dataset"] != "eth3d":
+        raise NotImplementedError("source 2R is written for pinhole sources (ETH3D)")
+    cams = raw.cameras
+    K_of = lambda i: np.array([[cams[raw.cam_of[i]]["fx"], 0, cams[raw.cam_of[i]]["cx"]],
+                               [0, cams[raw.cam_of[i]]["fy"], cams[raw.cam_of[i]]["cy"]], [0, 0, 1.0]])
+    return check2r(name, None, None, imgs_dir=raw.paths[0].parent, names=raw.names, w2c=raw.w2c, K_of=K_of)
