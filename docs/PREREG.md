@@ -264,6 +264,29 @@ absolute error there. **Informative** if the Spearman rank correlation is ≥ 0.
 expected sign, pooled over VAL scenes; otherwise reported as **decorative**. Also reported: how well support
 separates observed from unobserved blocks (area under the curve, 0.5 = chance) and the false-claim rate.
 
+Fixed on 2026-11-11, after the first DEV reading (garden only) and before any VAL number
+(instrument: `afterframe/eval/honesty.py`, reading: `docs/HONESTY_DEV.md`):
+- **Signal.** The layer's own "presented as filmed" value: per splat, "seen by enough training cameras" times
+  opacity, drawn with the same rasteriser and averaged by alpha (S5 in the instrument). The plain support
+  value without alpha (S3) is printed beside it. Support is computed from training cameras only; no test
+  camera or test photo enters it.
+- **Expected sign.** Negative: more support, less error.
+- **Which model.** The splats the viewer actually draws (the exported bundle, section 22) are the headline;
+  the full trained model is printed beside it.
+- **Blocks.** Full 16×16 blocks only. A block with any pixel of unknown depth is dropped. A block is
+  "observed" or "unobserved" when at least 90% of its pixels are; other blocks are "mixed" and stay out of the
+  separation score but stay in the rank correlation.
+- **Pooling.** One rank correlation per scene over all kept blocks of all its off-path test images; the
+  pooled value is the mean of the per-scene values (each scene counts once). The same for the separation score.
+- **False-claim rate and its price.** Never-filmed pixels shown as filmed, without the layer and with the
+  layer's rule (signal ≥ 0.5). Beside it: the share of observed pixels the rule hides, and the primary score
+  with those pixels filled by the mean colour (section 4: refusing cannot help).
+- **Controls printed with every reading:** shuffled signal (correlation near 0, separation near 0.5); signal =
+  minus the error (correlation −1); signal = the evaluator's observed share (separation 1); and the
+  evaluator's own count of training cameras per pixel, as a ceiling no method can have.
+- The first DEV reading was "decorative" (garden: correlation −0.02 on the full model against the 0.5 line;
+  the greyed area was the sky, not the error). The 0.5 line is not moved because of it.
+
 ## 15. Measurements that do not come from images
 Laser-scanned scenes: accuracy, completeness and F-score at 1, 2 and 5 cm after the camera-based alignment
 of §7 only (no fitting of geometry to the scan); camera-path error. Owner footage: 12 taped distances — the
@@ -337,6 +360,8 @@ labelled "unmasked — includes never-filmed pixels", and the masked numbers are
   near-constant tilt, but the cause is not established; the dataset's off-centre lens centre accounts for
   0.28 degrees at most. Nothing was changed after seeing this. Not tested at all: a real phone clip, HEVC,
   a stabilised clip, rolling shutter.
+- S9 the export budget of the viewer bundle (section 22): how many splats, chosen by which rule, and the
+  measured loss against the trained model on the DEV scenes: _open_
 
 ## 20. Weaknesses stated up front
 The builder also wrote the evaluator. Refinement and colour fit read the test photo. Reference cameras
@@ -387,3 +412,44 @@ courtyard, and no VAL or TEST laser scene had been opened, when the rule was fix
   background, and the two do-nothing baselines (a still reconstruction that ignores motion; the training frame
   nearest in time). A number computed before that text exists is not reported.
 - A scene where the camera in effect circles a frozen subject is listed and not counted as evidence.
+
+Extension written 2026-11-11, before any moving-scene number of any method exists (data: `docs/MOVING_DATA.md`):
+- **Source.** A third-party copy (Hugging Face `sibicatleychandar/iphonedataset-shapeofmotion`, tagged
+  Apache-2.0), not the authors' release, which needs a Google sign-in. Not verified: that the copy equals the
+  release, the data licence beyond the host's tag, metres, and that its depth is the phone's lidar.
+- **Scenes.** paper-windmill and block — the only 2 of the 7 listed scenes whose file lists show the two
+  fixed cameras. Both DEV. Two scenes: nothing here can be called more than descriptive.
+- **Train / test.** Train = the handheld camera's frames (`splits/train.json`). Test = the frames of the two
+  fixed cameras (`splits/val.json`). Methods get the training frames and the copy's cameras for them (camera
+  estimation on moving footage is not what this lane measures; this is said beside every number).
+- **Pixels that count.** Those the copy's `covisible` mask marks true in the fixed camera (what the handheld
+  camera could have seen).
+- **Moving against still.** Each fixed camera never moves, so its own frames give the split with no model:
+  the still background is the per-pixel median over that camera's frames; a pixel at one instant is "moving"
+  when it differs from that median by more than a threshold. The threshold is fixed by the step that builds
+  the lane, from a made-up clip with a known moving square and from mask pictures of the two scenes, before
+  any method is scored. Known limit: shadows and exposure drift land in "moving".
+- **Do-nothing baselines.** (a) A still reconstruction: the stock trainer on all training frames as if nothing
+  moved. (b) The training frame nearest in time, shown as it is.
+- **Scores.** The scores of section 4 on the counted pixels, printed three ways: all, still only, moving only.
+  Each fixed camera gives one point: its score against the median angle between its viewing direction and
+  the handheld camera's at the same instant.
+- **"Circles a frozen subject".** No exclusion line is set: the two scenes' camera-swing numbers (10.7 and
+  11.5 degrees per second; 21.7 and 13.3 degrees net from first to last frame) were seen before a line could
+  be fixed, so a line now would be chosen knowing which scenes it removes. Both scenes are reported with
+  these numbers beside them.
+- The camera conversion of the reader was proven by a depth-carrying check with two wrong-camera controls
+  (`docs/MOVING_DATA.md` section 4): a wiring check, not a result.
+
+## 22. What ships is what is scored
+A trained model can hold more splats than a browser can draw, so the viewer bundle may be a selection of
+them. On garden (DEV), 2026-11-11, the bundle then in use (1.5 million of 8.04 million splats) scored 15.69 dB
+on the primary mask against 21.77 dB for the full model — a loss larger than any gain this study hopes to find.
+- The verdict of section 10 stays on the model as trained (the primary metric is not changed).
+- Beside every headline score the report prints the same score for the exported bundle ("as shipped").
+- Everything that describes what a person sees — the explorable range (section 12), the viewer's boundary,
+  section 14 and the user test's Afterframe arm — is computed on the bundle as shipped.
+- If a bundle is more than 0.5 dB below its trained model on the primary mask, the report calls that bundle
+  "lossy" in the same sentence as the method's verdict, and no verdict label is quoted for the viewer.
+- The export budget (how many splats, chosen how) is picked on DEV by a written rule and fixed in section 19
+  before the freeze.
