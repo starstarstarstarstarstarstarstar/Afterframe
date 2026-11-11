@@ -68,6 +68,8 @@ def main(argv=None):
     ap.add_argument("--run", default="runs/g0_garden")
     ap.add_argument("--out", default="runs/bundle_garden")
     ap.add_argument("--max-splats", type=int, default=1_500_000)
+    ap.add_argument("--order", choices=("volume", "opacity", "random"), default="volume", help="which splats to keep (default volume)")
+    ap.add_argument("--order-seed", type=int, default=0, help="seed of --order random")
     ap.add_argument("--rebuild-splats", action="store_true")
     ap.add_argument("--min-weight", type=float, default=None)
     ap.add_argument("--frame-max-side", type=int, default=960, help="longest side of the written photos (default 960)")
@@ -78,7 +80,8 @@ def main(argv=None):
     run, out = Path(a.run), Path(a.out)
     have = all((out / f).exists() for f in ("scene.ply", "scene.spz", "support.bin", "scene.json"))
     if a.rebuild_splats or not have:
-        S.main(["--run", str(run), "--out", str(out), "--max-splats", str(a.max_splats)])
+        extra = [] if a.order == "volume" else ["--order", a.order, "--order-seed", str(a.order_seed)]
+        S.main(["--run", str(run), "--out", str(out), "--max-splats", str(a.max_splats)] + extra)
     meta = json.loads((out / "scene.json").read_text())
     cfg = json.loads((run / "config.json").read_text())
     meta = add_collision_and_meta(out, meta, min_weight=a.min_weight)

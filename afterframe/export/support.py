@@ -108,11 +108,24 @@ def depth_fn_from_splats(splats, scene, names, sh_degree=3, device="cuda"):
     return fn
 
 
-def select_splats(opacity_logit, scales_log, k):
-    """Keep the k most important Gaussians: score = sigmoid(opacity) * prod(exp(scale)) (visible volume)."""
+ORDERS = ("volume", "opacity", "random")
+
+
+def select_splats(opacity_logit, scales_log, k, order="volume", order_seed=0):
+    """Keep the k most important Gaussians. order "volume" (the default, the exporter's own): score =
+    sigmoid(opacity) * prod(exp(scale)) (visible volume). "opacity": sigmoid(opacity) alone. "random": a seeded random
+    subset (the do-nothing order). Returns the kept indices, ascending."""
     o = torch.sigmoid(torch.as_tensor(opacity_logit))
-    vol = torch.exp(torch.as_tensor(scales_log).sum(-1))
-    score = o * vol
+    if order == "volume":
+        vol = torch.exp(torch.as_tensor(scales_log).sum(-1))
+        score = o * vol
+    elif order == "opacity":
+        score = o
+    elif order == "random":
+        n = len(o)
+        return np.sort(np.random.default_rng(order_seed).permutation(n)[:min(k, n)]).astype(np.int64)
+    else:
+        raise ValueError(f"unknown order {order!r}; one of {ORDERS}")
     return torch.topk(score, min(k, len(score))).indices.sort().values.numpy()
 
 
@@ -124,6 +137,8 @@ def main(argv=None):
     ap.add_argument("--run", default="runs/g0_garden")
     ap.add_argument("--out", default="runs/bundle_garden")
     ap.add_argument("--max-splats", type=int, default=1_500_000)
+    ap.add_argument("--order", choices=ORDERS, default="volume", help="which splats to keep (default: the exporter's own, volume)")
+    ap.add_argument("--order-seed", type=int, default=0, help="seed of --order random")
     a = ap.parse_args(argv)
     run, out = Path(a.run), Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -139,7 +154,7 @@ def main(argv=None):
     fn = depth_fn_from_splats(Sg, scene, train, device=dev)
     nv, sp = compute_support(S["means"].numpy(), scene.w2c[idx], scene.K[idx], scene.width, scene.height, fn, device=dev)
     del Sg
-    keep = select_splats(S["opacities"], S["scales"], a.max_splats)
+    keep = select_splats(S["opacities"], S["scales"], a.max_splats, a.order, a.order_seed)
     kt = torch.from_numpy(keep)
     ply_bytes = write_gs_ply(out / "scene.ply", S["means"][kt].numpy(), S["sh0"][kt].numpy(), S["shN"][kt].numpy(),
                              S["opacities"][kt].numpy(), S["scales"][kt].numpy(), S["quats"][kt].numpy())
@@ -159,7 +174,8 @@ def main(argv=None):
     cen = c2w[:, :3, 3]
     ext = float(np.linalg.norm(S["means"][kt].numpy() - cen.mean(0), axis=1).mean())
     meta = {
-        "splats": int(len(keep)), "splats_trained": int(N), "selection": f"top-k by sigmoid(opacity)*prod(exp(scale)), k={a.max_splats}",
+        "splats": int(len(keep)), "splats_trained": int(N), "selection": (f"top-k by sigmoid(opacity)*prod(exp(scale)), k={a.max_splats}" if a.order == "volume" else
+                      f"order {a.order} (seed {a.order_seed}), k={a.max_splats}"),
         "ply_bytes": ply_bytes, "spz_bytes": spz_bytes, "support_bytes": len(sup), "support_layout": "uint8 n_views[N] then uint8 spread_deg[N], same order as scene.ply",
         "up": up.tolist(), "up_note": "mean of -y_cam over training cameras, COLMAP world axes", "convention": "colmap: c2w, camera x right, y down, z forward",
         "image": {"width": scene.width, "height": scene.height}, "K": scene.K[idx[0]].tolist(),
