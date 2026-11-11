@@ -27,6 +27,15 @@ cannot be computed is logged with the error and replaced by the next in the orde
 replaced because a method did badly on it. Fewer than 8 scored scenes = the result is reported as
 underpowered, with no "better" verdict.
 
+**Details of the walk — written 2026-11-11, before any seed was typed and with no pool scene on this disk**
+(draft: the owner may overturn them). A scene that is replaced (download failed, or no reference cameras)
+does not count toward its dataset's 4. The replacement is the next scene in the order after the last one
+looked at; a scene passed over earlier because its dataset was full is not revisited. If the order runs out
+before 10, the run has the scenes it has. A method failing on a scene is never a reason to replace the
+scene: the method is scored as the floor there (§4). In the sealed run every scene is named `set/scene`:
+the pool's `mipnerf360_extra/flowers` and VAL's `nerfbusters/flowers` are two different scenes. The report
+of a run is written into that run's folder, so a rerun can never overwrite an earlier report.
+
 ## 2. Training and test images
 All lists come from `afterframe.eval.splits.canonical_split` (seed 0); nobody builds a list by hand.
 
@@ -136,6 +145,21 @@ keep the sector, so no list used so far has changed (garden: 161 train / 24 test
   refusing can lift a render that is worse than the floor up to the floor and never past it.
 - **Failing cannot help**: a method that produces no model for a scene, or exceeds 60 minutes of GPU time
   on it, is scored on that scene as the mean-colour floor. Scenes are never dropped per method.
+  - **"Produces no model" — written 2026-11-11, when no method had failed on any scene** (draft: the owner
+    may overturn it). Exactly one of: (a) the method's own camera estimation for the scene and arm places
+    fewer than 3 training photos (`a1.MIN_REGISTERED`); (b) its camera estimation ran to its end and
+    returned no reconstruction at all, in two separate runs; (c) its training failed in two different queue
+    jobs. A job still waiting, a missing file, a scoring failure or a crash of the evaluator is NOT a
+    failure of the method: that scene is "pending" and its comparison "incomplete" (§13). The floor is
+    written only by `afterframe.eval.floor_dev`, from that recorded evidence — never from a typed flag,
+    never over a real score.
+  - **The 60 minutes** (same date, same status; no method's time had been read when this was written): the
+    wall time, from `runs/ledger.jsonl`, of the queue job(s) in which the method estimates cameras on the
+    card and trains, per scene and arm; the worse arm counts. Where the same job also scores, its whole
+    time counts (that can only push a method over the line). The evaluator's own jobs — reference geometry,
+    masks, do-nothing baselines, scoring in a job of its own — are not the method's time. A time over the
+    line is measured once more with nothing else of this project running; the second time counts and both
+    are printed.
 - **Unobserved pixels** are never credited as reconstruction. Reported separately: abstain rate (share not
   claimed), invention error (PSNR against the photo where content is shown), false-claim rate (share claimed
   with opacity ≥ 0.5).
@@ -279,6 +303,22 @@ entrant's label stands.
 A candidate arm that has not run is "pending", and a comparison in which any scene is pending for either
 method prints "incomplete: n of m scenes" and no label — a label over only the scenes a candidate happened
 to finish would drop scenes per method (§4).
+
+**Unknowns, ties and how the four conditions are read — written 2026-11-11, when no candidate had a score
+on any test image, no frame rate and no training time read** (draft: the owner may overturn it).
+- A condition whose value does not exist yet (no frame-rate measurement, a scene still pending) is neither
+  met nor failed: the choice reads "undecided: <candidate> needs <what>", and no candidate ranked below it
+  is chosen until the value exists.
+- Two entrants whose lower bounds are equal to two decimals of a dB: the one with fewer GPU minutes on its
+  worst scene (§4) is chosen; still equal, the lower number in the name (A2 before A3 before A5).
+- "Finish on every scene": no scene of the set scored as the floor for that candidate.
+- "60 minutes": as measured in §4, worst scene.
+- "60 frames per second": the viewer's frame rate on the candidate's bundle at the budget slot S9 picks
+  (§19), measured by the S9 instrument. A measurement taken while another process uses the card is void —
+  neither met nor failed.
+- "Commercially usable": read from the licence text shipped with each package and each checkpoint on the
+  path that is actually run — not from a paper, and not from a sibling repository that is not on the path.
+  It is a reading, not a legal opinion; the report prints the row with its source.
 
 ## 14. Is the "not filmed" layer telling the truth (VAL)
 Per 16×16-pixel block of the OFF-PATH test images: the viewer's support value against the method's mean
