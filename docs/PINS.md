@@ -98,3 +98,9 @@ Own trainer `afterframe/recon/train_gsplat.py` on gsplat 1.5.3; garden images_4,
 `tools/gpuq.py` (stdlib only) installed as `systemd --user` unit `afterframe-gpuq`
 (`~/.config/systemd/user/afterframe-gpuq.service`, enabled + started). Queue: `runs/queue/`, ledger: `runs/ledger.jsonl`.
 Gate: a `needs_gpu` job waits while a non-queue process holds > 4096 MiB (BLOCKED logged once per episode).
+
+## 2026-11-11 — viewer spike (step 10)
+npm (registry, installed in `viewer/`, lockfile committed): `@sparkjsdev/spark` 2.4.0 (MIT; peer `three>=0.180`), `three` 0.180.0,
+`@types/three` 0.180.0, `vite` 8.3.8, `typescript` 7.0.2, `@playcanvas/splat-transform` 3.11.1 (PLY -> SPZ; SPZ keeps splat order, SOG reorders).
+Measurement browser: Playwright-core 1.65.0 driving `~/.cache/ms-playwright/chromium-1243` headed in the agent screen
+(the chrome-devtools MCP could not find `/opt/google/chrome/chrome`). Dev server: `~/.local/bin/dev-server.sh afterframe start|stop` (port 5391; registry line added there).

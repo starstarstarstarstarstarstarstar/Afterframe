@@ -8,3 +8,7 @@ __pycache__/
 node_modules/
 dist/
 .pq/
+
+# viewer
+viewer/public/bundle
+viewer/dist/

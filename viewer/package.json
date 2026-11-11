@@ -1,0 +1,20 @@
+{
+  "name": "afterframe-viewer",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5391 --strictPort",
+    "build": "tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "@sparkjsdev/spark": "^2.4.0",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "@playcanvas/splat-transform": "^3.11.1",
+    "@types/three": "^0.180.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8"
+  }
+}
