@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-11 12:25 — G0 passed (garden 25.94 dB); Stage 1 in progress via prompt queue `pq-20261111-stages`.
+**Last updated:** 2026-11-11 12:38 — Stage 1 mid-flight (steps 02/08/10/13 running); resume via prompt queue `pq-20261111-stages`.
 
 ## What it is
 A research build answering one brief ("Braindance"): turn **ordinary phone footage of a place** into
@@ -11,7 +11,34 @@ instead of inventing it, and a benchmark ("OffPath") plus a written report of wh
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
 
-## Current state (2026-11-11 12:25 — G0 passed, Stage 1 running from a prompt queue)
+## Current state (2026-11-11 12:38 — Stage 1 mid-flight: four executors running, data split fixed)
+- **Resume with `/prompt-queue --resume pq-20261111-stages`.** `.pq/pq-20261111-stages/HANDOFF.md` is the freshest
+  record; `STATE.json` says which steps are done; `QUEUE.md` is the step table (01–15 so far).
+- **Running at 12:38** (sonnet executors): 02 calibration (garden 30k-step job in the GPU queue), 08 frame alignment
+  + methods interface, 10 export + browser viewer spike, 13 camera estimation from training images only.
+  Their files are uncommitted in the tree until each one reports — do not touch `afterframe/{methods,export,poses}/`,
+  `afterframe/eval/align.py`, `viewer/` by hand.
+- **Done since the last block:** `canonical_split` (commit `75b371f`) — the only source of split lists; "sector"
+  holds out one arc of camera directions whose start is a hash of the scene name (garden: 161 train / 24 test in
+  both kinds, zero training cameras inside the held-out arc). Step 06 (commit `d2c0ec6`): `docs/DATA_SPLIT.md`,
+  `tools/fetch_data.py`, ETH3D courtyard (DEV) + delivery_area, electro (VAL) on disk with laser scans.
+- **Sets today:** DEV = 7 Mip-NeRF 360 + courtyard · VAL = 2 scenes · TEST pool = 23 names, none on disk.
+- **Queued, briefs written:** 07 (observed mask + novelty angle; starts when 02 reports), 09 (nulls + first
+  off-path table; needs 07 + 08), 11 (second depth source), 15 (Nerfbusters DEV/VAL scenes by byte range so no
+  pool image touches the disk, + Tanks and Temples DEV/VAL image sets). **Not written:** 14 (pipeline on its own
+  cameras, scored beside reference-camera stock), 12 (DEV table + `docs/PREREG.md` → gate G1).
+- **Still true:** no off-path number exists, no null baseline scored, no PREREG, no viewer verified by eye.
+- **Waiting on the owner (nothing here blocks the queue):** the permission rule for cloned-repo builds (below);
+  DyCheck needs the owner's Google Drive via rclone; Tanks and Temples laser ground truth is behind a sign-in;
+  ~20 candidate 360° clips need watching to confirm 16 walkthroughs for the user test.
+
+### Next (in order) — supersedes the list in the block below
+1. Record each running step when it reports (check `steps/NN.report.md` has a non-empty "Verification"); dispatch
+   07 after 02, 15 into the next free slot, 11 once 07 has submitted its oracle job, 09 after 07 + 08.
+2. Write and dispatch 14 (own cameras end to end) and 12 (DEV table over all DEV scenes + frozen PREREG = G1).
+3. Stage 2 bake-off briefs (A2 upward), then G2. An independent review of the evaluation code before the freeze.
+
+## Earlier state (2026-11-11 12:25 — G0 passed, Stage 1 running from a prompt queue)
 - **Work is driven by a prompt queue**: run dir `.pq/pq-20261111-stages/` (git-ignored). `QUEUE.md` = the step
   table, `STATE.json` = which steps are done, `HANDOFF.md` = what each step left for the next (APIs, commands,
   numbers), `prompts/NN.txt` = the briefs, `steps/NN.report.md` = each step's evidence. Resume with
