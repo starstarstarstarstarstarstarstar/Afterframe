@@ -93,3 +93,8 @@ Rules for downloaded data: each archive gets its own directory; any Python that 
 
 ## 2026-11-11 — step 01 (G0)
 Own trainer `afterframe/recon/train_gsplat.py` on gsplat 1.5.3; garden images_4, 7000 steps, every8, seed 0: PSNR 25.94, SSIM 0.805, LPIPS-alex 0.153, LPIPS-vgg 0.236, 3.64M Gaussians, 124 s, 5.85 GiB. LPIPS backbone weights downloaded from download.pytorch.org to ~/.cache/torch/hub.
+
+## 2026-11-11 — GPU job queue (step 04)
+`tools/gpuq.py` (stdlib only) installed as `systemd --user` unit `afterframe-gpuq`
+(`~/.config/systemd/user/afterframe-gpuq.service`, enabled + started). Queue: `runs/queue/`, ledger: `runs/ledger.jsonl`.
+Gate: a `needs_gpu` job waits while a non-queue process holds > 4096 MiB (BLOCKED logged once per episode).
