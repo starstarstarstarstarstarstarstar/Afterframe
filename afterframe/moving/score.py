@@ -66,7 +66,7 @@ def predictions(method: str, scene: str, rd: MethodReader, name: str, mean_rgb):
     raise ValueError(method)
 
 
-def run(scene: str, methods: list[str], every: int = 1, limit: int | None = None, known: bool = False) -> dict:
+def run(scene: str, methods: list[str], every: int = 1, limit: int | None = None, known: bool = False, out_suffix: str | None = None) -> dict:
     ev = EvalReader(scene)
     rd = MethodReader(scene)
     bgs = {c: np.load(LANE / scene / f"bg_cam{c}.npy", allow_pickle=False) for c in (1, 2)}
@@ -87,15 +87,18 @@ def run(scene: str, methods: list[str], every: int = 1, limit: int | None = None
             sc["cam"], sc["time_id"], sc["n_pixels"] = f.cam, f.time_id, int(cov.size)
             rows[f.name] = sc
         res["methods"][m] = rows
+        if out_suffix is not None:  # written as soon as a method finishes (a timed-out job keeps what it finished)
+            part = {k: v for k, v in res.items() if k != "methods"} | {"methods": {m: rows}}
+            (LANE / scene / f"scores_{m}{out_suffix}.json").write_text(json.dumps(part))
         print(f"[{LABEL}] {scene} {m}: {len(rows)} frames in {time.time() - t0:.0f}s", flush=True)
     if known:
-        res["known"] = known_answers(ev, bgs, mean_rgb, sel)
+        res["known"] = known_answers(ev, bgs, mean_rgb, sel[::10])
     return res
 
 
 def known_answers(ev: EvalReader, bgs, mean_rgb, sel) -> dict:
     """Real test frame -> the cap; the OTHER fixed camera's frame at the same instant -> far lower; all holes (the mean colour
-    everywhere) -> exactly the mean-colour floor. Mean PSNR (all counted pixels) over the frames that have both cameras."""
+    everywhere) -> exactly the mean-colour floor. Mean PSNR (all counted pixels) over the frames that have both cameras (the caller passes every 10th scored frame)."""
     tests = {(f.cam, f.time_id): f for f in ev.test_frames()}
     out = {"real_frame": [], "other_camera": [], "all_holes": [], "floor_constant_image": []}
     for f in sel:
@@ -132,9 +135,14 @@ def scene_table(scene: str) -> str:
     lines = [f"#### {scene}  ({LABEL}; T = {MK.T_MOVING}; counted = covisible)", ""]
     have = {}
     for m in METHODS:
-        p = LANE / scene / f"scores_{m}.json"
-        if p.exists():
-            have[m] = json.loads(p.read_text())
+        for suf in ("", "_every8"):  # the full-resolution file wins over the CPU subsample
+            p = LANE / scene / f"scores_{m}{suf}.json"
+            if p.exists():
+                have[m] = json.loads(p.read_text())
+                break
+    for m, d in have.items():
+        lines.append(f"- {names[m]}: {d['n_scored']} of the scene's test frames scored (every {d['every']}).")
+    lines.append("")
     for cam in (1, 2):
         c = prep["cams"][str(cam)]
         lines += [f"Fixed camera {cam}: {c['n_frames']} frames, counted share {c['counted_share_mean']:.3f}, moving share of counted {c['moving_share_of_counted_mean']:.3f}, "
@@ -186,16 +194,17 @@ def main():
     ap.add_argument("--limit", type=int)
     ap.add_argument("--known", action="store_true")
     ap.add_argument("--tables", action="store_true")
+    ap.add_argument("--suffix", default="", help="file-name suffix for the scores json (e.g. _every8)")
     a = ap.parse_args()
     if a.tables:
         print(write_tables())
         return
     methods = a.methods.split(",")
-    res = run(a.scene, methods, a.every, a.limit, a.known)
+    res = run(a.scene, methods, a.every, a.limit, a.known, a.suffix)
     for m in methods:
         part = {k: v for k, v in res.items() if k != "methods"} | {"methods": {m: res["methods"][m]}}
-        (LANE / a.scene / f"scores_{m}.json").write_text(json.dumps(part))
-    print("wrote", [f"scores_{m}.json" for m in methods])
+        (LANE / a.scene / f"scores_{m}{a.suffix}.json").write_text(json.dumps(part))
+    print("wrote", [f"scores_{m}{a.suffix}.json" for m in methods])
 
 
 if __name__ == "__main__":
