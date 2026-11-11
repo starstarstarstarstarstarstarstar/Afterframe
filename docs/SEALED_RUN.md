@@ -111,3 +111,18 @@ for A1, plus each candidate that looks better on seed 0. 10 scenes: roughly 20-4
 candidate. Disk: DEV scenes today: garden 2.9 GB data, courtyard 1.4 GB, Nerfbusters 7.5 GB for 5 scenes (the byte-range fetch), and
 `runs/dev` 5.0 GB + `runs/a1` 1.8 GB for the DEV chains so far: about 4-6 GB per scene, 40-60 GB for ten, more if the whole Nerfbusters
 or 360-extra archive is taken. The GPU queue is shared and has about 15-20 h pending today.
+
+## Part 2a: the TEST door (step 44)
+
+`afterframe/sealed/context.py`. `SealedContext.from_env()` reads one variable, `AFTERFRAME_SEALED_RUN` = a run folder
+`<origin>/runs/sealed/<run>`. `require("dataset/scene")` re-reads files on every call and passes only if (a) the code's repo
+passes G1-G3 (FROZEN line, PREREG sha256 = the freeze record in the origin ledger, HEAD = frozen tag, clean tracked tree),
+(b) the origin ledger holds this run's `sealed_start` and a `sealed_draw`/`sealed_replace` naming the scene, (c) the id is a
+qualified pool pair in the frozen `docs/DATA_SPLIT.md`. Else one line `REFUSED TEST door (a|b|c): ...`. No flag, no force.
+- TEST rows live only in `<run>/test_rows.json` (written by the driver at draw/replace); `registry.row("dataset/scene")` reads
+  them only through the door; plain names and no-environment behaviour are byte-for-byte as before.
+- Folders: data `<run>/data/<dataset>/<scene>`, ingest `<run>/ingest/<dataset>/<scene>`, work folders `<run>/<sfm|a1|refgeom>/<dataset>__<scene>`.
+- Rows 1-7 and 9 of the table above are done (registry, normalise, run_dev, sfm_dev, refgeom_scene, scene_splits via registry,
+  fetch_data `check_allowed` + `data_root`). Row 8 (`dev_table`) deliberately untouched. NOT done: the recipe commands, the
+  shell chains (`a1_dev_chain.sh`, `refgeom_scene_chain.sh` refuse a qualified id with exit 3 until step 52), the 360-extra
+  loader (layout never read: `scene_dir` raises), the driver's stub `data_dir` still points at `<origin>/data` (rehearsal only).

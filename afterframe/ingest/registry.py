@@ -80,8 +80,64 @@ def registration_usable(name: str):
     return ok, "" if ok else "an ingest check FAIL"
 
 
+# ------------------------------------------------------------------------------------------ the sealed TEST door
+# TEST rows exist in NO tracked file. The driver writes them at draw time into <run folder>/test_rows.json; this module
+# reads them only for a qualified id 'dataset/scene' and only through afterframe.sealed.context (gates G1-G3 + this run's
+# draw + pool). With no sealed run in the environment every path below is skipped and behaviour is as before.
+_KIND = {"eth3d": ("one-pass", True), "nerfbusters": ("two-pass", False), "tanksandtemples": ("one-pass", True),
+         "mipnerf360_extra": ("one-pass", False)}
+
+
+def sealed_row_template(dataset: str, scene: str) -> dict:
+    """The row the driver writes for a drawn scene. It is not evidence of anything: the door decides whether it is read."""
+    kind, laser = _KIND[dataset]
+    poses = "evaluator registration" if dataset == "tanksandtemples" else True
+    return dict(name=scene, id=f"{dataset}/{scene}", dataset=dataset, set="TEST", kind=kind, src=f"{dataset}/{scene}",
+                has_laser=laser, folder=None, poses=poses, usable=poses is not None, usable_note="")
+
+
+def _ctx(name):
+    from afterframe.sealed.context import SealedContext
+    ctx = SealedContext.from_env()
+    ctx.require(name)
+    return ctx
+
+
+def is_sealed_id(name) -> bool:
+    from afterframe.sealed.context import active
+    return active(name)
+
+
+def folder_key(name: str) -> str:
+    """Folder leaf of a scene: the name for DEV/VAL (unchanged), 'dataset__scene' for a TEST id."""
+    if isinstance(name, str) and "/" in name:
+        from afterframe.sealed.context import folder_key as fk
+        return fk(name)
+    return name
+
+
+def sealed_subdir(name: str, kind: str) -> Path:
+    """<run folder>/<kind>/<dataset>__<scene>, only through the door."""
+    return _ctx(name).subdir(name, kind)
+
+
+def _sealed_row(name: str, dataset: str | None) -> dict:
+    ctx = _ctx(name)
+    r = ctx.overlay_row(name)
+    if dataset is not None and r["dataset"] != dataset:
+        raise KeyError(f"{name!r} is not a {dataset} scene")
+    if r["dataset"] == "tanksandtemples":
+        g = ctx.subdir(name, "sfm_all") / "gate.json"
+        import json
+        ok = g.exists() and bool(json.loads(g.read_text()).get("gate_95", False))
+        r["usable"], r["usable_note"] = ok, "" if ok else "registration gate not passed / not run"
+    return r
+
+
 def row(name: str, dataset: str | None = None) -> dict:
     """The registry row of a DEV/VAL scene. A pool name (or an unknown one) raises."""
+    if is_sealed_id(name):
+        return _sealed_row(name, dataset)
     _refuse_pool(name, dataset)
     if name not in _T:
         raise KeyError(f"{name!r} is not a registered DEV/VAL scene")
@@ -101,6 +157,8 @@ def scenes(set: str | None = None, dataset: str | None = None, usable_only: bool
 
 def source_dir(name: str) -> Path:
     """Where the downloaded source of a scene lives (data/...)."""
+    if is_sealed_id(name):
+        return _ctx(name).data_dir(name)
     return DATA / row(name)["src"]
 
 
@@ -111,6 +169,13 @@ def scene_dir(name: str, dataset: str | None = None) -> tuple[Path, str]:
     r = row(name, dataset)
     if r["poses"] is None:
         raise ValueError(f"{name}: no reference cameras yet (a later step registers them)")
+    if r["set"] == "TEST":                       # only reachable through the door (row() passed it)
+        if r["dataset"] == "mipnerf360_extra":
+            raise ValueError(f"{name}: the 360-extra layout was never read; wired in the sealed recipe (step 52)")
+        d = _ctx(name).ingest_dir(name)
+        if not (d / "sparse" / "0" / "images.bin").exists():
+            raise FileNotFoundError(f"{name}: not normalised yet (run folder ingest {d})")
+        return d, "images_r"
     if r["dataset"] == "mipnerf360":
         return DATA / r["src"], r["folder"]
     d = INGEST / name

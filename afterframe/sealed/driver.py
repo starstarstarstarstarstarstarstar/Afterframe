@@ -24,6 +24,7 @@ import sys
 import time
 from pathlib import Path
 
+from afterframe.sealed import context as C
 from afterframe.sealed import draw as D
 from afterframe.sealed import gates as G
 from afterframe.sealed import manifest as M
@@ -66,6 +67,12 @@ STUB_RECIPE = {"methods": ["A1", "A2"],
                "cameras": ["{py}", "stub.py", "cameras", "{scene_dir}", "{scene}"],
                "chain": ["{py}", "stub.py", "chain", "{scene_dir}", "{scene}", "{method}"],
                "score": ["{py}", "stub.py", "score", "{scene_dir}", "{methods}"]}
+
+
+def write_test_rows(run_dir, pairs):
+    """The overlay of TEST rows (registry.sealed_row_template) inside the run folder; read only through the door."""
+    from afterframe.ingest import registry
+    C.write_overlay(run_dir, [tuple(p) for p in pairs if p[0] in registry._KIND], registry.sealed_row_template)
 
 
 def say(msg):
@@ -198,6 +205,7 @@ class Run:
             st = {"seed": self.seed, "rehearsal": self.rehearsal, "initial": first, "active": [list(p) for p in first],
                   "failed": {}, "replacements": [], "method_failed": {}}
             self.save_state(st)
+            write_test_rows(self.run, first)
             G.ledger_append(self.origin, {"kind": "sealed_draw", "run": self.run.name, "seed": self.seed, "scenes": first})
             say(f"draw seed {self.seed}: " + ", ".join(f"{a}/{b}" for a, b in first))
         else:
@@ -220,6 +228,8 @@ class Run:
             if repl:
                 st["active"].append(list(repl))
             self.save_state(st)
+            if repl:
+                write_test_rows(self.run, [repl])
             G.ledger_append(self.origin, {"kind": "sealed_replace", "run": self.run.name, "failed": list(pair), "reason": why,
                                           "replacement": list(repl) if repl else None})
             say(f"REPLACED {pair[0]}/{pair[1]} ({why}) by " + (f"{repl[0]}/{repl[1]}" if repl else "nothing (order used up)"))

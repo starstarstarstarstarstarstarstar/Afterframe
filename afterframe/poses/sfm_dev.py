@@ -30,11 +30,17 @@ def refuse_unless_dev(name: str) -> dict:
     """The registry row of a usable DEV scene, else ValueError with one line (raised before any scene file is read)."""
     from afterframe.ingest import registry
     row = registry.row(name)                      # a pool / unknown name raises here
-    if row["set"] != "DEV":
+    if row["set"] != "DEV" and not (row["set"] == "TEST" and registry.is_sealed_id(name)):   # a TEST row only came through the door
         raise ValueError(f"{name}: registry set is {row['set']}, not DEV - refused")
     if not row["usable"]:
         raise ValueError(f"{name}: DEV scene is not usable ({row['usable_note']}) - refused")
     return row
+
+
+def _root(name, root, kind):
+    """A TEST id works inside its run folder (runs/sealed/<run>/<kind>/<dataset>__<scene>), never under `root`."""
+    from afterframe.ingest import registry
+    return str(registry.sealed_subdir(name, kind).parent) if registry.is_sealed_id(name) else root
 
 
 def own_dir(name: str, arm: str, seed: int = 0, root: str = SFM_ROOT) -> Path:
@@ -50,7 +56,7 @@ def own_dir(name: str, arm: str, seed: int = 0, root: str = SFM_ROOT) -> Path:
     leaf = ONE_PASS_FOLDER[arm] if kind == "one-pass" else TWO_PASS_FOLDER
     if seed:
         leaf += f"_s{int(seed)}"
-    return Path(root) / name / leaf
+    return Path(_root(name, root, "sfm")) / registry.folder_key(name) / leaf
 
 
 A1_ROOT = "runs/a1"
@@ -63,7 +69,7 @@ def a1_dir(name: str, arm: str, seed: int = 0, root: str = A1_ROOT) -> Path:
     if arm not in ARMS:
         raise ValueError(f"arm must be one of {ARMS}, got {arm!r}")
     leaf = ONE_PASS_FOLDER[arm] if registry.capture_kind(name) == "one-pass" else arm
-    return Path(root) / name / leaf / f"seed{int(seed)}"
+    return Path(_root(name, root, "a1")) / registry.folder_key(name) / leaf / f"seed{int(seed)}"
 
 
 def a1_model_dir(name: str, arm: str, seed: int = 0, root: str = A1_ROOT) -> Path:
@@ -72,7 +78,7 @@ def a1_model_dir(name: str, arm: str, seed: int = 0, root: str = A1_ROOT) -> Pat
     from afterframe.ingest import registry
     if registry.capture_kind(name) == "one-pass":
         return a1_dir(name, arm, seed, root) / "model"
-    return Path(root) / name / TWO_PASS_FOLDER / f"seed{int(seed)}" / "model"
+    return Path(_root(name, root, "a1")) / registry.folder_key(name) / TWO_PASS_FOLDER / f"seed{int(seed)}" / "model"
 
 
 def train_list(name: str, arm: str) -> list[str]:

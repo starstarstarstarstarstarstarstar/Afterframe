@@ -262,6 +262,8 @@ def load_raw(name: str) -> RawScene:
     if row["dataset"] == "nerfbusters":
         from afterframe.ingest.nerfstudio_scene import load_nerfbusters
         return load_nerfbusters(name, registry.source_dir(name))
+    if row["dataset"] == "mipnerf360_extra":
+        raise ValueError(f"{name}: the 360-extra layout was never read; not wired (sealed recipe, step 52)")
     raise ValueError(f"unknown dataset {row['dataset']}")
 
 
@@ -278,9 +280,11 @@ def plan(raw: RawScene):
 
 
 def normalise(name: str, out_root: Path = INGEST_DIR, threads: int = 8, verbose: bool = True) -> dict:
+    from afterframe.ingest import registry
     raw = load_raw(name)
     rects, used, pre, f = plan(raw)
-    out = out_root / name
+    # a TEST id ('dataset/scene', through the door) is written under its run folder, keyed by dataset AND scene
+    out = registry._ctx(name).ingest_dir(name) if registry.is_sealed_id(name) else out_root / name
     img_dir = out / IMAGES_R
     img_dir.mkdir(parents=True, exist_ok=True)
     out_wh = rects[used[0]].out_wh

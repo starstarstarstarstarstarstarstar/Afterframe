@@ -51,10 +51,35 @@ def read_roles(doc: Path = SPLIT_DOC) -> dict[tuple[str, str], tuple[str, str]]:
     return roles
 
 
+def _sealed_pass(dset: str, scene: str) -> bool:
+    """True only if the TEST door (gates G1-G3, this run's draw, the pool) passes for dset/scene. No env var alone opens it."""
+    import os
+    sys.path.insert(0, str(ROOT))
+    from afterframe.sealed import context as C
+    if not os.environ.get(C.ENV):
+        return False
+    try:
+        C.SealedContext.from_env().require(f"{dset}/{scene}")
+    except C.SealedRefusal as e:
+        print(str(e), file=sys.stderr)
+        return False
+    return True
+
+
+def data_root(dset: str, scenes) -> Path:
+    """data/<dset> for DEV/VAL; <run folder>/data/<dset> when every scene went through the door."""
+    if scenes and all(read_roles().get((dset, s), ("", ""))[0] == "TEST pool" and _sealed_pass(dset, s) for s in scenes):
+        from afterframe.sealed import context as C
+        return C.SealedContext.from_env().run_dir / "data" / dset
+    return ROOT / "data" / dset
+
+
 def check_allowed(dset: str, scene: str, roles) -> None:
     if (dset, scene) not in roles:
         raise SystemExit(f"REFUSED {dset}/{scene}: not listed in {SPLIT_DOC.name}")
     role, status = roles[(dset, scene)]
+    if role == "TEST pool" and _sealed_pass(dset, scene):
+        return                                   # drawn in THIS sealed run, after the freeze (see afterframe.sealed.context)
     if role not in ALLOWED_ROLES:
         raise SystemExit(f"REFUSED {dset}/{scene}: role is '{role}' (never downloaded in a builder step)")
     if status != "fetch":
@@ -117,7 +142,7 @@ NERFBUSTERS_WRAPPER = "nerfbusters-dataset"
 NERFBUSTERS_ALL = ("aloe", "art", "car", "century", "flowers", "garbage", "picnic", "pikachu", "pipe", "plant", "roses", "table")
 
 
-def fetch_nerfbusters(scenes: list[str], roles, max_gb: float, dry_run: bool = False) -> dict:
+def fetch_nerfbusters(scenes: list[str], roles, max_gb: float, dry_run: bool = False, out=None) -> dict:
     """Gate every scene through check_allowed, then fetch only those scenes' byte spans."""
     for s in scenes:
         check_allowed("nerfbusters", s, roles)
@@ -127,7 +152,7 @@ def fetch_nerfbusters(scenes: list[str], roles, max_gb: float, dry_run: bool = F
     pz = importlib.util.module_from_spec(spec)
     sys.modules["fetch_partial_zip"] = pz
     spec.loader.exec_module(pz)
-    out = ROOT / "data" / "nerfbusters"
+    out = Path(out) if out else ROOT / "data" / "nerfbusters"
     prefixes = [f"{NERFBUSTERS_WRAPPER}/{s}/" for s in scenes]
     reader = pz.HttpReader(NERFBUSTERS_URL)
     sparse = ROOT / "runs" / "fetch" / "nerfbusters.sparse"
@@ -178,9 +203,9 @@ def main() -> None:
     if a.check_only:
         print("allowed:", *a.scenes)
         return
-    out = ROOT / "data" / a.dataset
+    out = data_root(a.dataset, a.scenes)
     if a.dataset == "nerfbusters":
-        print(json.dumps(fetch_nerfbusters(a.scenes, roles, a.max_gb, dry_run=a.dry_run), indent=1))
+        print(json.dumps(fetch_nerfbusters(a.scenes, roles, a.max_gb, dry_run=a.dry_run, out=out), indent=1))
         return
     for s in a.scenes:
         for url in sources(a.dataset, s):

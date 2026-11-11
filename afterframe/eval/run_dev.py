@@ -41,7 +41,7 @@ def refuse_unless_dev(name: str) -> dict:
     except (ValueError, KeyError) as e:       # pool names and unknown names raise inside the registry
         print(f"REFUSED: {e}", file=sys.stderr)
         raise DevRefusal(str(e))
-    if r["set"] != "DEV":
+    if r["set"] != "DEV" and not (r["set"] == "TEST" and registry.is_sealed_id(name)):   # a TEST row only came through the door
         msg = f"{name!r} is in the {r['set']} set: run_dev scores DEV scenes only"
         print(f"REFUSED: {msg}", file=sys.stderr)
         raise DevRefusal(msg)

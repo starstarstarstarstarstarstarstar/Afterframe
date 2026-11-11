@@ -29,7 +29,7 @@ ARM_LISTS = ("on_path_train", "on_path_test", "off_path_train", "off_path_test")
 def arm_dirs(name: str, root="runs/refgeom") -> dict:
     """Names the two arm directories of a scene (creates nothing)."""
     from afterframe.ingest import registry
-    base = Path(root) / name
+    base = (registry.sealed_subdir(name, "refgeom") if registry.is_sealed_id(name) else Path(root) / name)
     if registry.capture_kind(name) == "two-pass":
         return {"on_path": base / "on_path", "off_path": base / "off_path"}
     return {"on_path": base / "every8", "off_path": base / "sector"}
@@ -183,7 +183,7 @@ def main(argv=None):
     scene = load_colmap_scene(d, images=folder)
     arms = scene_splits.arms(name)
     dirs = arm_dirs(name, a.root)
-    base = Path(a.root) / name
+    base = registry.sealed_subdir(name, "refgeom") if registry.is_sealed_id(name) else Path(a.root) / name
     ddir = base / f"depth_{depth}"
     names = sorted({n for arm in ("on_path", "off_path") for part in arms[arm] for n in part})
     if depth == "laser":

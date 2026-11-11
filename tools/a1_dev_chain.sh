@@ -14,6 +14,7 @@ STEPS=30000
 refuse() { echo "REFUSED $NAME $ARM $SEED: $1"; exit 3; }
 dev() { PYTHONPATH=${A1DEV_PYPATH:-$REPO} $PY -m afterframe.poses.sfm_dev --name "$NAME" --arm "$ARM" --seed "$SEED" "$@"; }
 
+case "$NAME" in */*) refuse "a TEST id (dataset/scene) is not run by this DEV chain; the sealed recipe does it (step 52, not wired)";; esac
 case "$ARM" in on_path|off_path) ;; *) refuse "arm must be on_path or off_path";; esac
 case "$SEED" in ''|*[!0-9]*) refuse "seed must be a non-negative integer";; esac
 # 1 scene must be DEV (refused by the registry before any scene file is opened)
