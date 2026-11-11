@@ -233,7 +233,11 @@ No threshold above is changed after a number has been seen.
 VAL and TEST: seeds 0, 1, 2 for A1 on every scene, and for any candidate that looks better than A1 on
 seed 0. The seed drives camera estimation and training alike.
 DEV: seed 0 everywhere; seeds 1 and 2 only for A1's OFF-PATH arm on a fixed subset — the first 4 DEV scenes
-on disk at the freeze in ASCII order of `set/scene`. Reason: cost (one 30,000-step run of garden took
+usable at the freeze in ASCII order of `dataset/scene` (the registry's dataset folder, then the scene name;
+with today's registry: eth3d/courtyard, mipnerf360/bicycle, mipnerf360/bonsai, mipnerf360/counter — computed
+by `afterframe.poses.sfm_dev.seed_scenes`, never typed into a script). The earlier wording said `set/scene`;
+"set" meant the dataset folder, and the wording was corrected on 2026-11-11 before any A1 score existed on
+any scene. Reason: cost (one 30,000-step run of garden took
 1,271 s on this GPU, `runs/calib_garden_30k/metrics.json`), decided before any off-path number existed.
 Seed noise σ = the standard deviation over seeds of A1's primary metric, averaged over those 4 scenes. It
 is fixed at the freeze (§19, S4) and used unchanged on VAL and TEST.
