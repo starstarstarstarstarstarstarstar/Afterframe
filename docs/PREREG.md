@@ -372,3 +372,14 @@ one of its depth pictures had been looked at, and its two numbers (5%, a 9×9 ne
 by the step that measured the problem. They were fixed on a synthetic two-wall test before the masks were
 rebuilt, and the rebuild moved courtyard's unknown share by 0.2 points. No method had been scored on
 courtyard, and no VAL or TEST laser scene had been opened, when the rule was fixed.
+
+## 21. Moving scenes (Stage 4) — measured, never claimed
+- This lane is outside the sealed TEST and outside the verdict of section 10. Every moving-scene number is DEV,
+  descriptive and labelled so. No method is chosen by it and no sentence says a method "works" on moving scenes.
+- Before the first moving-scene number is computed, this section is extended with: the data source actually used
+  (the authors' release of the planned set needs a sign-in; a third-party copy is used only if its file list shows
+  the fixed test cameras, and it is named as a copy), the scene list, which cameras train and which test, which
+  pixels count (only those the training clip could have seen), how the moving region is separated from the still
+  background, and the two do-nothing baselines (a still reconstruction that ignores motion; the training frame
+  nearest in time). A number computed before that text exists is not reported.
+- A scene where the camera in effect circles a frozen subject is listed and not counted as evidence.
