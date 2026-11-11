@@ -88,6 +88,13 @@ keep the sector, so no list used so far has changed (garden: 161 train / 24 test
 - An image counts for a mask only if the mask covers at least 2% of **all** its pixels.
 - Check on DEV: masks recomputed from a second depth source. If the ranking of methods on the primary
   metric changes, the masks are not trusted and the fallback in §18 applies.
+- The 1% tolerance was written before any mask existed and is not moved. Masks at 0.5%, 2% and 5% are
+  computed as a sensitivity table and printed beside the headline, never used for a verdict. First reading
+  (garden, oracle depth, sector split, 24 test photos): share of pixels observed 0.899 / 0.946 / 0.969 /
+  0.982 at 0.5 / 1 / 2 / 5%; photos counting in the 15–30° band 23 / 22 / 22 / 21; in the 30–60° band
+  21 / 12 / 7 / 5. A looser tolerance lets more training frames count as having seen a point, so the
+  smallest angle shrinks: the 30–60° band depends strongly on the tolerance, the primary mask (≥ 15°) much
+  less. No method score existed when this was read.
 
 ## 4. Scores
 - **Masked PSNR**: mean squared error over the masked pixels and three channels, range 1.0. Per image, then
@@ -134,7 +141,20 @@ diagnostic, not the baseline: reference cameras were computed with the test imag
 ## 8. Image size
 Mip-NeRF 360: `images_4` for bicycle, garden, stump; `images_2` for bonsai, counter, kitchen, room. Every
 other set: reduced once by the smallest whole factor that brings the longer side to 1600 px or less, by
-the evaluator's ingest, the same files for every method.
+the evaluator's ingest, the same files for every method (area averaging; a remainder on the right or bottom
+edge is cropped first).
+
+Lens: a source that comes with lens-distortion coefficients (Nerfbusters) is undistorted by the ingest
+**before** the reduction, with the dataset's own coefficients (OpenCV, `alpha = 0`, cropped to the valid
+rectangle, so every output pixel comes from inside the source photo). Methods and the evaluator both work on
+these undistorted, reduced files; no method is scored on a distorted photo. A lens model the ingest cannot
+undistort exactly is refused, not approximated.
+
+Several cameras: where a scene's images come from more than one camera or size (the three ETH3D scenes),
+each image keeps its own intrinsics and all are cropped from the top-left to the common size — a crop that
+moves no principal point. Methods get no intrinsics; they estimate their own.
+
+Owner footage has no calibrated lens. How its frames are prepared is slot S8 (§19).
 
 ## 9. Do-nothing baselines and the ceiling (scored beside every method)
 - **floor**: a flat image of the training images' mean colour.
@@ -217,9 +237,18 @@ labelled "unmasked — includes never-filmed pixels", and the masked numbers are
 - S3 second-depth-source check: agreement numbers and the trusted / not trusted outcome: _open_
 - S4 seed noise σ (dB): _open_
 - S5 the DEV and VAL scene lists on disk: _open_
-- S6 how the two passes are told apart in Nerfbusters: _open_
+- S6 how the two passes are told apart in Nerfbusters: **filled 2026-11-11 from the dataset's documentation,
+  before any Nerfbusters scene was trained or scored.** `frame_NNNNN` = pass A (training capture);
+  `frame_1_NNNNN` = pass B (evaluation capture). Sources: the authors' experiment instructions
+  (`ethanweber/nerfbusters`, `README_NERF_EXPERIMENTS.md`: "--eval-mode eval-frame-index
+  --train-frame-indices 0 --eval-frame-indices 1"), their `README.md` ("two videos where one is for training
+  and the -eval one is for evaluation"), and the nerfstudio `nerfbusters-changes` data parser (frame index
+  read from the file name). URLs in `docs/PINS_DATA.md`. It rests on code and a README, not on a per-scene
+  table from the authors.
 - S7 per band, the number of DEV scenes with at least one counting image (a band with fewer than 3 is
   reported as "too few scenes"; the edges stay): _open_
+- S8 owner footage: how frames are chosen from the video and whether and how they are undistorted before
+  methods and the evaluator see them: _open_
 
 ## 20. Weaknesses stated up front
 The builder also wrote the evaluator. Refinement and colour fit read the test photo. Reference cameras
@@ -230,3 +259,12 @@ remove it.
 The off-path threshold of §2 (1.5 camera spacings) was set after looking at the camera positions of the 8
 DEV scenes; it has not been checked on any walk-through capture, only on synthetic ones. Garden clears it
 by 0.18.
+The learning rate of the test-camera nudge (0.001) was chosen on garden alone, by a test that knocks a
+camera off by a known amount and measures how much is recovered — no method comparison enters it. On
+reference cameras, where there is nothing to recover, the nudge still adds 0.131 dB to the stock model;
+that is why it is applied to every method alike and the un-nudged score is always printed beside it.
+A rule above was broken once: on 2026-11-11 the ingest step's report printed three VAL check statistics
+(electro: laser coverage 0.581 against a bar of 0.60, and 0.26 for one image; century: the control shares of
+the axis check, about 0.02) where only PASS/FAIL was allowed. No VAL image was viewed and nothing was
+trained, rendered or scored; the numbers are outputs of ingest self-checks, not of any method. They are
+listed here so a reader can weigh it.
