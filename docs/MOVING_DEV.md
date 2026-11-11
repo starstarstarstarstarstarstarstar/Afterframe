@@ -70,7 +70,45 @@ over all that camera's frames, and a pixel is "moving" at an instant when its RG
 
 ## 5. Tables
 <!-- TABLES BEGIN -->
-(not filled in yet)
+#### paper-windmill  (DEV, descriptive, 2 scenes; T = 0.18; counted = covisible)
+
+- N-time (nearest moment, as is): 53 of the scene's test frames scored (every 8).
+
+Fixed camera 1: 219 frames, counted share 0.971, moving share of counted 0.028, viewing-angle gap median 19.4 deg (range 0.3-49.4).
+
+| method | PSNR all | PSNR still | PSNR moving | LPIPS all | SSIM all | holes (share of counted) | frames |
+|---|---|---|---|---|---|---|---|
+| N-time (nearest moment, as is) | 12.16 | 12.27 | 9.57 | 0.60 | 0.14 | 0.000 | 28 |
+
+Fixed camera 2: 200 frames, counted share 0.982, moving share of counted 0.031, viewing-angle gap median 25.6 deg (range 7.3-45.5).
+
+| method | PSNR all | PSNR still | PSNR moving | LPIPS all | SSIM all | holes (share of counted) | frames |
+|---|---|---|---|---|---|---|---|
+| N-time (nearest moment, as is) | 12.30 | 12.46 | 9.05 | 0.59 | 0.14 | 0.000 | 25 |
+
+One line per fixed camera: viewing-angle gap (median, deg) -> PSNR on all counted pixels:
+
+- camera 1, 19.4 deg -> ntime 12.16 dB
+- camera 2, 25.6 deg -> ntime 12.30 dB
+
+#### block  (DEV, descriptive, 2 scenes; T = 0.18; counted = covisible)
+
+
+Fixed camera 1: 386 frames, counted share 0.766, moving share of counted 0.229, viewing-angle gap median 24.3 deg (range 4.4-38.4).
+
+| method | PSNR all | PSNR still | PSNR moving | LPIPS all | SSIM all | holes (share of counted) | frames |
+|---|---|---|---|---|---|---|---|
+
+Fixed camera 2: 281 frames, counted share 0.713, moving share of counted 0.157, viewing-angle gap median 11.3 deg (range 1.4-38.9).
+
+| method | PSNR all | PSNR still | PSNR moving | LPIPS all | SSIM all | holes (share of counted) | frames |
+|---|---|---|---|---|---|---|---|
+
+One line per fixed camera: viewing-angle gap (median, deg) -> PSNR on all counted pixels:
+
+- camera 1, 24.3 deg -> 
+- camera 2, 11.3 deg -> 
+
 <!-- TABLES END -->
 
 ## 6. What is queued, and the commands that fill it in
