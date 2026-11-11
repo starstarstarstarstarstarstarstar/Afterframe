@@ -246,7 +246,7 @@ is fixed at the freeze (§19, S4) and used unchanged on VAL and TEST.
 On the OFF-PATH test images: counting outward from 0–5°, the widest band up to which, in every band so
 far, method − best null (best of floor, N0, N1, N1x4) has a bootstrap 95% lower bound above 0 over scenes.
 For a single scene it is printed as a description, not a tested claim.
-A band counts only scenes that have at least one counting image in it (section 5: the 2% rule) for the method and
+A band counts only scenes that have at least one counting image in it (section 3: the 2% rule) for the method and
 for at least one null. A band behind fewer than 3 such scenes, or with no data, ENDS the walk: the range is the last
 band before it, and the table prints the number of scenes behind every band beside the range. Three is the fewest
 scenes for which resampling scenes can give anything but the scenes themselves; the rule can only make the range
