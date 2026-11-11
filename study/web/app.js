@@ -231,12 +231,75 @@ async function askOne(st) {
   if (res.status !== 200) throw new Error(res.body.error || "the answer was refused");
 }
 
+// ---- items (step 46): seen before, three opinion statements, the final ranking. Wording comes from the server only. ----
+const postItem = (payload) => api("/api/item", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+
+async function lockedScreen(st) {
+  bar.textContent = `Sitting ${st.sitting} of ${st.sitting_total}`;
+  setScreen("locked", `<h2>Not today</h2><p id="lockmsg"></p><button id="again">Check again</button>`);
+  $("#lockmsg").textContent = st.message;
+  screen.dataset.ready = "1";
+  await new Promise((res) => $("#again").addEventListener("click", res));
+}
+
+async function itemScreen(st) {
+  const { status, body } = await api("/api/item");
+  if (status !== 200) throw new Error(body.error || "no item");
+  const it = body.item;
+  if (st.place_index) header(st); else bar.textContent = `Sitting ${st.sitting} of ${st.sitting_total}`;
+  let payload;
+  if (it.kind === "seen_before") {
+    setScreen("seen-before", `<h2 id="itemprompt"></h2><button data-a="yes">Yes</button> <button data-a="no">No</button>`);
+    $("#itemprompt").textContent = it.prompt;
+    screen.dataset.ready = "1";
+    const a = await new Promise((res) => screen.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => res(b.dataset.a))));
+    payload = { id: it.id, answer: a };
+  } else if (it.kind === "opinion") {
+    setScreen("opinion", `<p class="keys">Statement ${it.index} of ${it.total}</p><h2 id="itemprompt"></h2><div class="scale"></div><div class="keys" id="anch"></div>`);
+    $("#itemprompt").textContent = it.prompt;
+    $("#anch").textContent = `${it.anchors[0]}, ${it.anchors[1]}. Keys 1 to 7 work.`;
+    const box = $(".scale");
+    for (let n = it.scale[0]; n <= it.scale[1]; n++) box.insertAdjacentHTML("beforeend", `<button data-v="${n}">${n}</button> `);
+    screen.dataset.ready = "1";
+    const v = await new Promise((res) => {
+      const off = onKeys((e) => { if (/^[1-7]$/.test(e.key)) { off(); res(+e.key); return true; } return false; });
+      box.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { off(); res(+b.dataset.v); }));
+    });
+    payload = { id: it.id, value: v };
+  } else {
+    setScreen("ranking", `<h2 id="itemprompt"></h2><p class="keys">Click the arms in order, best first.</p><ol id="picked"></ol><div id="opts"></div>`);
+    $("#itemprompt").textContent = it.prompt;
+    const order = [];
+    await new Promise((res) => {
+      const opts = $("#opts");
+      it.arms.forEach((x) => {
+        const b = document.createElement("button"); b.textContent = x.label; b.dataset.arm = x.arm; opts.append(b, " ");
+        b.addEventListener("click", () => {
+          b.disabled = true; order.push(x.arm);
+          const li = document.createElement("li"); li.textContent = x.label; $("#picked").appendChild(li);
+          if (order.length === it.arms.length) res();
+        });
+      });
+      screen.dataset.ready = "1";
+    });
+    payload = { id: it.id, order };
+  }
+  const r = await postItem(payload);
+  if (r.status !== 200 && r.status !== 409) throw new Error(r.body.error || "the answer was refused");
+}
+
 async function run() {
   for (;;) {
     const sr = await api("/api/state" + (FAST ? "?fast=1" : ""));
     if (sr.status !== 200) { setScreen("error", `<p class="err">${sr.body.error || "server error"}</p>`); return; }
     const st = sr.body;
     if (st.done) { bar.textContent = ""; setScreen("done", `<h2>All done</h2><p>Thank you. Nothing more to do.</p>`); screen.dataset.ready = "1"; return; }
+    if (st.locked) { await lockedScreen(st); continue; }
+    if (["seen", "opinion", "ranking"].includes(st.phase)) {
+      try { await itemScreen(st); }
+      catch (e) { setScreen("error", `<p class="err">${e.message}</p><button id="retry">Try again</button>`); await new Promise((r) => $("#retry").addEventListener("click", r)); }
+      continue;
+    }
     if (st.sitting_break) await sittingBreak(st);
     if (st.phase === "explore" && exploredPlace !== st.place) await explore(st);
     header(st);

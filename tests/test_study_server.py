@@ -49,10 +49,55 @@ def make_manifest(tmp, n_places=8, n=14, arms=("V", "A")):
     return tmp / "manifest.json", m
 
 
+class Clock:
+    """The injectable clock of the sitting lock (constructor only): a fixed local date that a test moves by hand."""
+    def __init__(self, day=(2026, 11, 20), hour=10):
+        from datetime import datetime, timedelta, timezone
+        self.t = datetime(*day, hour, 0, tzinfo=timezone.utc)
+        self._td = timedelta
+
+    def __call__(self):
+        return self.t
+
+    def next_day(self):
+        self.t = self.t + self._td(days=1)
+
+
+def finish_items(study, seen="no"):
+    """Answers the items due after a place (seen before, three opinions), and the ranking when it is the last thing."""
+    while True:
+        try:
+            it = study.item()["item"]
+        except server.Refused:
+            return
+        if it["kind"] == "seen_before":
+            study.item_answer({"id": it["id"], "answer": seen})
+        elif it["kind"] == "opinion":
+            study.item_answer({"id": it["id"], "value": 4})
+        else:
+            study.item_answer({"id": it["id"], "order": [a["arm"] for a in it["arms"]]})
+
+
+def run_everything(study, clock, answer=None):
+    """Every place, every item; the clock moves one day at each locked screen. Returns the number of days used."""
+    days = 1
+    while not study.state()["done"]:
+        st = study.state()
+        if st.get("locked"):
+            clock.next_day()
+            days += 1
+        elif st["phase"] in ("explore", "questions"):
+            (answer or answer_next)(study)
+        else:
+            finish_items(study)
+    return days
+
+
 @pytest.fixture
 def study(tmp_path):
     mp, _ = make_manifest(tmp_path)
-    return server.Study(manifest.load(mp), tmp_path / "answers.jsonl", tmp_path / "private", demo=True, key="k1")
+    return server.Study(manifest.load(mp), tmp_path / "answers.jsonl", tmp_path / "private", demo=True, key="k1",
+                        clock=Clock())
 
 
 def truth_answer(study, qv):
@@ -102,12 +147,16 @@ def test_manifest_ok(tmp_path):
 # ---- what reaches the browser ----------------------------------------------------------------------------------
 def test_question_view_has_no_truth_and_no_names(study):
     seen = 0
-    while not study.state()["done"]:
-        qv, _ = answer_next(study)
-        view = json.dumps(study.qbyid[qv["id"]] and qv)
+    clock = study.clock
+
+    def one(s):
+        nonlocal seen
+        qv, _ = answer_next(s)
+        view = json.dumps(s.qbyid[qv["id"]] and qv)
         assert "truth" not in view and "category" not in view
         assert not re.search(r"IMG_|OTH_|never|filmed", view)
         seen += 1
+    run_everything(study, clock, one)
     assert seen == sum(len(r["questions"]) for r in study.q.values())
 
 
@@ -200,8 +249,13 @@ def test_sitting_break_and_done(study):
     flags = []
     while not study.state()["done"]:
         st = study.state()
-        flags.append((st["sitting"], st.get("sitting_break", False)))
-        answer_next(study)
+        if st.get("locked"):
+            study.clock.next_day()
+        elif st["phase"] in ("explore", "questions"):
+            flags.append((st["sitting"], st.get("sitting_break", False)))
+            answer_next(study)
+        else:
+            finish_items(study)
     assert study.state()["done"]
     breaks = [s for s, b in dict.fromkeys(flags) if b]
     assert first == 1 and breaks == [2, 3]

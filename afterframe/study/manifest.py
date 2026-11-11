@@ -23,6 +23,21 @@ def _names(v, field, min_len=0):
     return v
 
 
+def _sittings(v, ids, n_arms):
+    """None (the design's own three sittings), an int = places per sitting (a multiple of the number of arms, so no
+    block is split), or a list of lists of place ids that together hold every place once."""
+    if v is None:
+        return None
+    if isinstance(v, int) and not isinstance(v, bool):
+        _need(v >= n_arms and v % n_arms == 0, "sittings", f"a size must be a multiple of the {n_arms} arms")
+        return v
+    _need(isinstance(v, list) and v and all(isinstance(g, list) and g for g in v), "sittings",
+          "needs a size or a list of non-empty lists of place ids")
+    flat = [x for g in v for x in g]
+    _need(sorted(flat) == sorted(ids), "sittings", "must hold every place id exactly once")
+    return [list(g) for g in v]
+
+
 def validate(m: dict, base: Path) -> dict:
     """Returns a normalised copy: relative paths resolved against `base`, cameras loaded from their file."""
     _need(isinstance(m, dict), "(root)", "needs an object")
@@ -72,11 +87,17 @@ def validate(m: dict, base: Path) -> dict:
             for n in r["other_place"]:
                 _need((od / n).is_file(), f"{k}.recognition.other_place", f"{n} not in other_photos_dir")
         ex = p["explore"]
-        _need(isinstance(ex, dict) and set(ex) >= set(arms), f"{k}.explore", f"needs a URL for every arm {arms}")
+        nts = p.get("nothing_to_show", [])          # arms for which the frozen pipeline produced nothing (PREREG section 16)
+        _need(isinstance(nts, list) and all(a in arms for a in nts) and len(set(nts)) == len(nts), f"{k}.nothing_to_show",
+              f"needs a list of distinct arms from {arms}")
+        _need(isinstance(ex, dict) and set(ex) >= set(arms) - set(nts), f"{k}.explore", f"needs a URL for every arm {arms}")
         for a in arms:
-            _need(isinstance(ex[a], str) and ex[a], f"{k}.explore.{a}", "needs a URL string")
+            if a in nts:
+                continue
+            _need(isinstance(ex.get(a), str) and ex[a], f"{k}.explore.{a}", "needs a URL string")
         out.append({"id": p["id"], "photos_dir": pd, "other_photos_dir": od, "names": cj["names"],
-                    "c2w": cj["c2w"], "recognition": r, "explore": {a: ex[a] for a in arms},
+                    "c2w": cj["c2w"], "recognition": r, "explore": {a: ex[a] for a in arms if a not in nts},
+                    "nothing_to_show": list(nts),
                     "explore_photos": _names(p.get("explore_photos", r["filmed"]), f"{k}.explore_photos")})
         for n in out[-1]["explore_photos"]:
             _need((pd / n).is_file(), f"{k}.explore_photos", f"{n} not in photos_dir")
@@ -91,7 +112,8 @@ def validate(m: dict, base: Path) -> dict:
             _need(pth.is_file(), f"{k}.{r}", f"{pth} is not a file")
         _need(t["id"] not in {b["id"] for b in blind}, f"{k}.id", "duplicate trial id")
         blind.append({"id": t["id"], **paths})
-    return {"participant": m["participant"], "seed": m["seed"], "arms": list(arms), "places": out, "blind": blind}
+    return {"participant": m["participant"], "seed": m["seed"], "arms": list(arms), "places": out, "blind": blind,
+            "sittings": _sittings(m.get("sittings"), [p["id"] for p in out], len(arms))}
 
 
 def load(path) -> dict:

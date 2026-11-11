@@ -124,13 +124,59 @@ def _by_place(rows, kind):
     return d
 
 
-def analyse(log_rows, design) -> dict:
+def flagged_places(items) -> dict:
+    """Places the result is also given without: seen before = yes, and places whose exploring started before a stop
+    ("partly seen"). `items` = log.read_items rows."""
+    seen = sorted({i["place"] for i in items if i["type"] == "seen_before" and i["answer"] == "yes"})
+    partly = sorted({i["place"] for i in items if i["type"] == "problem" and i["partly_seen"]})
+    return {"seen_before": seen, "partly_seen": partly, "all": sorted(set(seen) | set(partly))}
+
+
+def opinion_block(items, design) -> dict:
+    """Presence and preference answers, reported as opinion: means and counts, never a test, never in an accuracy table."""
+    arm_of = {d["place"]: d["arm"] for d in design}
+    by = defaultdict(lambda: defaultdict(list))
+    for i in items:
+        if i["type"] == "opinion" and i["place"] in arm_of:
+            by[arm_of[i["place"]]][i["item"]].append(i["value"])
+    presence = {a: {str(n): {"mean": float(np.mean(v)), "n": len(v)} for n, v in sorted(d.items())} for a, d in sorted(by.items())}
+    rank = [i["order"] for i in items if i["type"] == "ranking"]
+    return {"heading": "Opinion — not accuracy", "presence_1_to_7": presence, "ranking_best_first": rank[-1] if rank else None,
+            "note": "one person; reported as opinion; no test is given on these numbers"}
+
+
+def analyse(log_rows, design, items=None) -> dict:
     """log_rows: answers with `truth` joined in (log.join_truth). design: rows of design.assign (the arm of a
-    place comes from here, not from the log). One participant per call."""
+    place comes from here, not from the log). One participant per call. `items` (log.read_items rows, optional): the
+    seen-before answers, problem lines, opinion answers and ranking of the same sitting series.
+
+    The top-level keys are the result on ALL places (as before). `variants` holds it twice: "all places" and
+    "without flagged places"; an arm below MIN_PER_ARM places in a variant is "not testable" there."""
     rows = list(log_rows)
     parts = {r["participant"] for r in rows}
     if len(parts) > 1:
         raise ValueError(f"analyse one participant at a time; found {sorted(parts)}")
+    items = list(items or [])
+    arm_of = {d["place"]: d["arm"] for d in design}
+    flagged = flagged_places(items)
+    out = _accuracy(rows, design)
+    keep = [r for r in rows if r["place"] not in set(flagged["all"])]
+    out["variants"] = {"all places": out_view(out), "without flagged places": out_view(_accuracy(keep, design))}
+    out["flagged_places"] = flagged
+    lines = [i for i in items if i["type"] == "problem"]
+    out["problem_lines_by_arm"] = {a: sum(1 for i in lines if i["arm"] == a) for a in sorted(set(arm_of.values()))}
+    out["opinion"] = opinion_block(items, design)
+    return out
+
+
+_VIEW = ("primary", "secondary", "pointing_by_arm", "sentence", "map_error_by_arm", "distance_accuracy_by_arm", "recognition")
+
+
+def out_view(res):
+    return {k: res[k] for k in _VIEW}
+
+
+def _accuracy(rows, design) -> dict:
     arm_of = {d["place"]: d["arm"] for d in design}
     arms = sorted(set(arm_of.values()))
     pts = _by_place(rows, "pointing")
@@ -171,3 +217,49 @@ def analyse(log_rows, design) -> dict:
     rec = [r for r in rows if r["kind"] == "recognition"]
     out["recognition"] = recognition_scores(rec) if rec else {}
     return out
+
+
+def report_text(res) -> str:
+    """Plain text: each accuracy variant on its own, then the opinion block under its own heading."""
+    lines = []
+    for name, v in res["variants"].items():
+        lines.append(f"== Accuracy, {name} ==")
+        p = v["primary"]
+        lines.append(f"A against V: {p['status']}" + (f", p = {p['p']:.4f}, effect {p['effect_deg']:.2f} degrees" if p["status"] == "ok"
+                                                    else f" ({p['reason']}; places A {p['n_A']}, V {p['n_V']})"))
+        for k, o in v["secondary"].items():
+            lines.append(f"{k}: {o['status']}" + (f", p = {o['p']:.4f}, effect {o['effect_deg']:.2f}" if o["status"] == "ok" else ""))
+        lines.append("")
+    f = res["flagged_places"]
+    lines.append(f"Flagged places: seen before = {len(f['seen_before'])}, partly seen = {len(f['partly_seen'])}")
+    lines.append("Problem lines by arm: " + ", ".join(f"{a} {n}" for a, n in res["problem_lines_by_arm"].items()))
+    lines.append("")
+    o = res["opinion"]
+    lines.append(f"== {o['heading']} ==")
+    for a, d in o["presence_1_to_7"].items():
+        lines.append(f"{a}: " + "; ".join(f"statement {n} mean {x['mean']:.2f} (n={x['n']})" for n, x in d.items()))
+    lines.append("Ranking, best first: " + (" > ".join(o["ranking_best_first"]) if o["ranking_best_first"] else "not given"))
+    lines.append(o["note"])
+    return "\n".join(lines)
+
+
+def main(argv=None):
+    import argparse
+    import json
+    from pathlib import Path
+
+    from . import log
+    ap = argparse.ArgumentParser(description="Analyse one sitting series from its answer log and private folder.")
+    ap.add_argument("--log", required=True)
+    ap.add_argument("--private", required=True)
+    a = ap.parse_args(argv)
+    priv = Path(a.private)
+    qs = [q for r in json.loads((priv / "questions.json").read_text()).values() for q in r["questions"]]
+    lp = Path(a.log)
+    rows = log.join_truth(log.read(lp), qs)
+    items = log.read_items(lp.with_name(lp.stem + ".items.jsonl"))
+    print(report_text(analyse(rows, json.loads((priv / "design.json").read_text()), items)))
+
+
+if __name__ == "__main__":
+    main()

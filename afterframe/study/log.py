@@ -70,3 +70,67 @@ def join_truth(log_rows, questions) -> list[dict]:
             raise ValueError(f"field kind: {r['kind']!r} differs from the question's {q['kind']!r}")
         out.append({**r, "truth": q["truth"]})
     return out
+
+
+# ---- items beside the answers: seen-before, opinion, ranking, problem lines (step 46) --------------------------
+# One file, `<log stem>.items.jsonl`, one JSON line each. The accuracy log above is never given a new kind.
+ITEM_TYPES = ("seen_before", "opinion", "ranking", "problem")
+OPINION_ITEMS = (1, 2, 3)
+OPINION_MAX = 7
+
+
+def _wall(row):
+    w = row.get("wall_time")
+    if isinstance(w, bool) or not (isinstance(w, str) and w or isinstance(w, (int, float)) and math.isfinite(w)):
+        raise ValueError("field wall_time: needs an ISO string or epoch seconds")
+
+
+def validate_item(row: dict) -> dict:
+    t = row.get("type")
+    if t not in ITEM_TYPES:
+        raise ValueError(f"field type: {t!r} not in {ITEM_TYPES}")
+    if "truth" in row:
+        raise ValueError("field truth: the truth is never written to the items log")
+    need = {"seen_before": ("participant", "place", "arm", "sitting", "answer", "wall_time"),
+            "opinion": ("participant", "place", "arm", "sitting", "item", "value", "wall_time"),
+            "ranking": ("participant", "order", "wall_time"),
+            "problem": ("place", "arm", "sitting", "reason", "partly_seen", "wall_time")}[t]
+    for f in need:
+        if f not in row or row[f] is None:
+            raise ValueError(f"missing field: {f}")
+    extra = set(row) - set(need) - {"type"}
+    if extra:
+        raise ValueError(f"field {sorted(extra)[0]}: not allowed in a {t} line")
+    _wall(row)
+    if "arm" in row and row["arm"] not in ARMS:
+        raise ValueError(f"field arm: {row['arm']!r} not in {ARMS}")
+    if "sitting" in row and (isinstance(row["sitting"], bool) or not isinstance(row["sitting"], int) or row["sitting"] < 1):
+        raise ValueError("field sitting: needs an integer >= 1")
+    if t == "seen_before" and row["answer"] not in ("yes", "no"):
+        raise ValueError("field answer: seen_before needs yes or no")
+    if t == "opinion":
+        if row["item"] not in OPINION_ITEMS or isinstance(row["item"], bool):
+            raise ValueError(f"field item: needs one of {OPINION_ITEMS}")
+        v = row["value"]
+        if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= OPINION_MAX:
+            raise ValueError(f"field value: needs an integer 1..{OPINION_MAX}")
+    if t == "ranking":
+        o = row["order"]
+        if not (isinstance(o, list) and o and len(set(o)) == len(o) and all(a in ARMS for a in o)):
+            raise ValueError("field order: needs a list of distinct arm names")
+    if t == "problem" and (not isinstance(row["reason"], str) or not isinstance(row["partly_seen"], bool)):
+        raise ValueError("field reason / partly_seen: needs a string and a boolean")
+    return row
+
+
+def append_item(path, row: dict) -> None:
+    validate_item(row)
+    with open(path, "a") as f:
+        f.write(json.dumps(row, sort_keys=True) + "\n")
+
+
+def read_items(path) -> list[dict]:
+    p = Path(path)
+    if not p.exists():
+        return []
+    return [validate_item(json.loads(x)) for x in p.read_text().splitlines() if x.strip()]

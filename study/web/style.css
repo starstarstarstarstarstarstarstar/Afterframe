@@ -25,3 +25,5 @@ svg#dial { width:300px; height:300px; touch-action:none; cursor:crosshair; }
 .conf { margin-top:12px; } .conf button { margin-right:6px; min-width:64px; }
 .err { color:#ff8a8a; margin-top:8px; }
 .keys { color:var(--dim); font-size:13px; margin-top:8px; }
+.scale button { min-width:48px; margin:0 4px 4px 0; }
+#picked { margin:8px 0; }

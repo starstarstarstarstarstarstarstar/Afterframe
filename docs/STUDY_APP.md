@@ -50,3 +50,24 @@ preparation tool, the presence items and the preference ranking, a "sitting fini
 participant from skipping the explore phase by calling the answer route directly (it is a measuring instrument for one
 honest person). An existing viewer for arm X is published on npm as `@playcanvas/supersplat-viewer` 1.43.1, MIT (seen
 2026-11-11; not installed).
+
+## Items added in step 46
+(The "NOT built" list above predates this: the presence items, the preference ranking and the sitting lock now exist.)
+- **Seen before**: after the last question of a place, "Had you seen this place before today?" yes / no. Once only (second POST 409);
+  the next place is served only after it; a reload shows it again. Then three 1-7 statements (`server.OPINION_STATEMENTS`, the
+  ONE wording constant; the page holds no wording), then the next place. After the last place: one ranking of the arms shown.
+- **Records** live in `<log>.items.jsonl` (the accuracy log is untouched): `seen_before`, `opinion`, `ranking`, `problem`
+  (place, arm, sitting, reason, `partly_seen`). The page's item ids are opaque; item and lock screens carry no place name.
+- **Problem lines**: one per attempt, written when the place now due reports `problem`; `partly_seen` when an `explore_ready`
+  came since the last `offer`. The arm is always the design's. Gap: `study/web/explore.html` `problem()` returns when state is
+  not "loading" (line ~26), so the page cannot send a stop after ready; the server side is proven by scripted POSTs.
+- **Manifest**: `sittings` = a size (multiple of the arm count) or lists of place ids covering every place once; per place
+  `nothing_to_show` = arms with nothing to explore (questions still asked, answers count).
+- **Lock**: sitting k+1 only on a later local calendar date than the last record of sitting k; the same sitting resumes on its
+  date. No switch anywhere; `Study(..., clock=)` is the only way to move the clock (tests). The demo `?fast=1` path is unrelated.
+- **Pre-check**: `python -m afterframe.study.precheck --manifest M [--log REAL_LOG] [--port 5395]` (browser half
+  `tools/study_precheck.mjs`). Runs a scratch copy of the study; hashes the real answer / session / items / blind logs before and
+  after (change = exit 3); writes `runs/study/precheck.jsonl`; exit 0 only if every try is ready within 30 s.
+- **Analysis**: `analysis.analyse(rows, design, items)` keeps its old keys (all places) and adds `variants` ("all places",
+  "without flagged places"), `flagged_places`, `problem_lines_by_arm`, `opinion` ("Opinion — not accuracy", no test).
+  `python -m afterframe.study.analysis --log L --private P` prints it. Proof: `tests/test_study_items.py`.

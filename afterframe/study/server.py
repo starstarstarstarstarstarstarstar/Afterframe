@@ -16,6 +16,7 @@ import os
 import re
 import threading
 import zlib
+from collections import defaultdict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -38,6 +39,18 @@ PREFLIGHT_FIELDS = ("browser", "dropped", "total", "dropped_pct", "f_right_way",
 STATIC = {"/preflight": "preflight.html", "/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css",
           "/convert.js": "convert.js"}
 MAX_BODY = 200_000
+
+# ---- the items of step 46: ONE place for every word the person reads in them ---------------------------------------
+SEEN_PROMPT = "Had you seen this place before today?"
+OPINION_STATEMENTS = (
+    "It felt like being in the place, not like looking at pictures of it.",
+    "I knew where things were around me.",
+    "I felt I could have gone somewhere the footage itself did not go.",
+)
+OPINION_ANCHORS = ("1 = strongly disagree", "7 = strongly agree")
+RANKING_PROMPT = "Which would you use to go back to a place you care about? Put the best first."
+ARM_LABELS = {"V": "Ordinary video", "P": "360 video", "X": "Splat viewer (stock)", "A": "Afterframe viewer"}
+ITEMS_SUFFIX = ".items.jsonl"
 
 
 BLIND_FIELDS = ("participant", "trial_id", "choice", "response_ms", "wall_time")
@@ -73,7 +86,10 @@ def _jdump(o):
 
 class Study:
     def __init__(self, man: dict, log_path, private_dir, demo=False, key: str | None = None, clip_dirs=(),
-                 preflight_path=None):
+                 preflight_path=None, clock=None):
+        """`clock` is for tests only: a function returning the current datetime. No request, no command-line option
+        and no manifest field reaches it; the sitting lock reads the local date from it and from nothing else."""
+        self.clock = clock or (lambda: datetime.now().astimezone())
         self.m = man
         self.clip_dirs = [Path(c) for c in clip_dirs]
         self.preflight_path = Path(preflight_path) if preflight_path else ROOT / "runs" / "study" / "preflight.jsonl"
@@ -89,7 +105,7 @@ class Study:
                 kf.write_text(os.urandom(16).hex())
             key = kf.read_text().strip()
         self.key = key.encode()
-        self.design = design.assign([p["id"] for p in man["places"]], tuple(man["arms"]), man["seed"])
+        self.design = self._sittings(design.assign([p["id"] for p in man["places"]], tuple(man["arms"]), man["seed"]))
         self.q = {}
         for p in man["places"]:
             c2w = np.asarray(p["c2w"], float)
@@ -103,8 +119,34 @@ class Study:
         self.reg = {}          # opaque id -> path
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         self.log_path.touch()
+        self.items_path = self.log_path.with_name(self.log_path.stem + ITEMS_SUFFIX)
+        self.items_path.touch()
+        self.item_ids = {}
+        for p in man["places"]:
+            self.item_ids[self.photo_id("i", p["id"], "seen")] = ("seen_before", p["id"], 0)
+            for n in log.OPINION_ITEMS:
+                self.item_ids[self.photo_id("i", p["id"], f"op{n}")] = ("opinion", p["id"], n)
+        self.item_ids[self.photo_id("i", "-", "ranking")] = ("ranking", None, 0)
         self._event({"event": "start", "demo": demo, "participant": man["participant"], "seed": man["seed"]})
         log.read(self.log_path)          # refuses a damaged log at start, naming the field
+        log.read_items(self.items_path)
+
+    def _sittings(self, rows):
+        """The manifest's own `sittings` (a size or lists of place ids) replaces the design's sitting numbers; the
+        order of serving stays the design's, stably sorted by sitting."""
+        sit = self.m.get("sittings")
+        if sit is None:
+            return rows
+        rows = [dict(r) for r in rows]
+        if isinstance(sit, int):
+            for i, r in enumerate(rows):
+                r["sitting"] = i // sit + 1
+        else:
+            of = {pid: k + 1 for k, g in enumerate(sit) for pid in g}
+            for r in rows:
+                r["sitting"] = of[r["place"]]
+            rows.sort(key=lambda r: r["sitting"])
+        return rows
 
     # ---- method-blind block: (real photo, render 1, render 2), left/right drawn by the seed ----------------------
     def _build_blind(self):
@@ -147,7 +189,7 @@ class Study:
             if st["done"] or st["trial"]["id"] != tid:
                 raise Refused(400, "this is not the trial now due")
             row = {"participant": self.m["participant"], "trial_id": tid, "choice": body.get("choice"),
-                   "response_ms": body.get("response_ms"), "wall_time": datetime.now(timezone.utc).isoformat()}
+                   "response_ms": body.get("response_ms"), "wall_time": self.clock().isoformat()}
             try:
                 validate_blind(row)
             except ValueError as e:
@@ -179,7 +221,7 @@ class Study:
             f.write_text(new)
 
     def _event(self, d):
-        d = {**d, "wall_time": datetime.now(timezone.utc).isoformat()}
+        d = {**d, "wall_time": self.clock().isoformat()}
         with open(self.log_path.with_name(self.log_path.stem + ".session.jsonl"), "a") as f:
             f.write(_jdump(d) + "\n")
 
@@ -207,24 +249,58 @@ class Study:
         """Only the place now due is answered, and the arm comes from the design (never from the browser)."""
         if place not in self.places:
             raise Refused(404, "no such place")
+        arm = next(d["arm"] for d in self.design if d["place"] == place)
+        if arm in self.places[place]["nothing_to_show"]:
+            raise Refused(400, "nothing to show for this place")
         if self.demo:                          # a demo server answers for any place, so one picture per arm can be taken
-            return {"player": self.places[place]["explore"][next(d["arm"] for d in self.design if d["place"] == place)]}
-        st = self.state()
-        if st["done"] or st["place"] != place or st["phase"] != "explore":
-            raise Refused(400, "this is not the place now due for exploring")
-        return {"player": st["explore_url"]}
+            self._event({"event": "offer", "place": place, "arm": arm})
+            return {"player": self.places[place]["explore"][arm]}
+        with self.lock:
+            cur = self._cur()
+            if cur is None or cur.get("_place") != place or cur["phase"] != "explore":
+                raise Refused(400, "this is not the place now due for exploring")
+            self._event({"event": "offer", "place": place, "arm": arm})      # one attempt starts here
+            return {"player": cur["explore_url"]}
+
+    def _attempt_events(self, place):
+        """Session-log events of this place since its last `offer` (the current attempt), oldest first."""
+        out = []
+        for x in reversed(self._session_events()):
+            if x.get("place") != place:
+                continue
+            if x.get("event") == "offer":
+                break
+            out.append(x)
+        return out[::-1]
+
+    def _session_events(self):
+        f = self.log_path.with_name(self.log_path.stem + ".session.jsonl")
+        return [json.loads(x) for x in f.read_text().splitlines() if x.strip()]
 
     def explore_event(self, body) -> dict:
         """One line in the session log per event: (place, arm, reason). A problem never marks the place seen: the
-        phase is derived from answers, and there are none."""
+        phase is derived from answers, and there are none. A problem on the place now due also writes ONE problem line
+        per attempt to the items file, flagged `partly_seen` when this attempt's clock had already started."""
         if not isinstance(body, dict) or body.get("event") not in EXPLORE_EVENTS:
             raise Refused(400, f"event needs one of {EXPLORE_EVENTS}")
         place = body.get("place")
         if place not in self.places:
             raise Refused(400, "unknown place")
-        arm = next(d["arm"] for d in self.design if d["place"] == place)
+        arm = next(d["arm"] for d in self.design if d["place"] == place)       # the assigned arm; the request has no say
         reason = str(body.get("reason", ""))[:200]
-        self._event({"event": "explore_" + body["event"], "place": place, "arm": arm, "reason": reason})
+        with self.lock:
+            line = None
+            if body["event"] == "problem":
+                cur = self._cur()
+                att = self._attempt_events(place)
+                if (cur is not None and cur.get("_place") == place and cur["phase"] == "explore"
+                        and not any(x["event"] == "explore_problem" for x in att)):
+                    line = {"type": "problem", "place": place, "arm": arm, "sitting": cur["sitting"], "reason": reason,
+                            "partly_seen": any(x["event"] == "explore_ready" for x in att),
+                            "wall_time": self.clock().isoformat()}
+            self._event({"event": "explore_" + body["event"], "place": place, "arm": arm, "reason": reason})
+            if line:
+                log.append_item(self.items_path, line)
         return {"ok": True}
 
     def preflight_write(self, body) -> dict:
@@ -235,7 +311,7 @@ class Study:
             raise Refused(400, f"field {sorted(extra)[0]}: not allowed")
         self.preflight_path.parent.mkdir(parents=True, exist_ok=True)
         with open(self.preflight_path, "a") as f:
-            f.write(_jdump({**body, "wall_time": datetime.now(timezone.utc).isoformat()}) + "\n")
+            f.write(_jdump({**body, "wall_time": self.clock().isoformat()}) + "\n")
         return {"ok": True}
 
     def clip_path(self, name: str):
@@ -251,41 +327,103 @@ class Study:
     def _rows(self):
         return log.read(self.log_path)
 
-    def state(self, fast=False) -> dict:
-        rows = self._rows()
+    def _local_date(self, w, ref):
+        """Calendar date of a stored wall time in the clock's own zone (a naive clock = naive times)."""
+        if isinstance(w, (int, float)):
+            w = datetime.fromtimestamp(w, ref.tzinfo)
+        else:
+            w = datetime.fromisoformat(w)
+        if w.tzinfo is not None and ref.tzinfo is not None:
+            w = w.astimezone(ref.tzinfo)
+        return w.date()
+
+    def _lock_message(self, sitting, rows, items):
+        """None, or the words shown while sitting k+1 may not start: it opens only on a calendar date later than the
+        date of the last answer of sitting k. Nothing but the clock object enters here."""
+        if sitting <= 1:
+            return None
+        now = self.clock()
+        prev = [r["wall_time"] for r in rows if r["sitting"] == sitting - 1]
+        prev += [i["wall_time"] for i in items if i["type"] in ("seen_before", "opinion") and i["sitting"] == sitting - 1]
+        if not prev:
+            return None
+        last = max(self._local_date(w, now) for w in prev)
+        if now.date() > last:
+            return None
+        return (f"Sitting {sitting} is for a later day. Sitting {sitting - 1} was last answered on {last.isoformat()}; "
+                f"come back on any later date. Nothing more can be done today.")
+
+    def _cur(self, fast=False):
+        """The one thing due now, with private keys (_place, _arm, _d). None when everything is done."""
+        rows, items = self._rows(), log.read_items(self.items_path)
         answered = {r["question_id"] for r in rows}
-        arm_of = {d["place"]: d for d in self.design}
+        seen = {i["place"] for i in items if i["type"] == "seen_before"}
+        ops = defaultdict(set)
+        for i in items:
+            if i["type"] == "opinion":
+                ops[i["place"]].add(i["item"])
         total = len(self.design)
         sit_total = max(d["sitting"] for d in self.design)
         for i, d in enumerate(self.design):
-            qs = [q["id"] for q in self.q[d["place"]]["questions"]]
+            pid = d["place"]
+            qs = [q["id"] for q in self.q[pid]["questions"]]
             left = [q for q in qs if q not in answered]
-            if not left:
+            if not left and pid in seen and len(ops[pid]) == len(log.OPINION_ITEMS):
                 continue
-            p = self.places[d["place"]]
+            p = self.places[pid]
+            base = {"done": False, "participant": self.m["participant"], "place_index": i + 1, "place_total": total,
+                    "sitting": d["sitting"], "sitting_total": sit_total, "_place": pid, "_arm": d["arm"]}
+            msg = self._lock_message(d["sitting"], rows, items)
+            if msg:
+                return {**base, "locked": True, "message": msg, "phase": "locked"}
             n_done = len(qs) - len(left)
-            st = {"done": False, "participant": self.m["participant"], "place": d["place"], "place_index": i + 1,
-                  "place_total": total, "sitting": d["sitting"], "sitting_total": sit_total,
-                  "phase": "explore" if n_done == 0 else "questions", "question_index": n_done + 1,
-                  "question_total": len(qs), "next_question_id": left[0]}
             if rows and max(r["sitting"] for r in rows) < d["sitting"]:
-                st["sitting_break"] = True
-            if st["phase"] == "explore":
-                st["explore_url"] = p["explore"][d["arm"]]
-                if fast:
-                    if not self.demo:
-                        raise Refused(400, "the fast switch is refused outside a demo server")
-                    st["explore_seconds"] = 3
-                    self._event({"event": "explore_fast", "place": d["place"], "seconds": 3})
-                else:
-                    st["explore_seconds"] = manifest.EXPLORE_SECONDS
-            return st
-        return {"done": True, "participant": self.m["participant"], "place_total": total, "answers": len(rows)}
+                base["sitting_break"] = True
+            if left:
+                nts = d["arm"] in p["nothing_to_show"]          # nothing to explore: the questions are asked, the answers count
+                st = {**base, "phase": "explore" if n_done == 0 and not nts else "questions", "question_index": n_done + 1,
+                      "question_total": len(qs), "next_question_id": left[0]}
+                if nts:
+                    st["nothing_to_show"] = True
+                if st["phase"] == "explore":
+                    st["explore_url"] = p["explore"][d["arm"]]
+                    if fast:
+                        if not self.demo:
+                            raise Refused(400, "the fast switch is refused outside a demo server")
+                        st["explore_seconds"] = 3
+                        self._event({"event": "explore_fast", "place": pid, "seconds": 3})
+                    else:
+                        st["explore_seconds"] = manifest.EXPLORE_SECONDS
+                return st
+            if pid not in seen:
+                return {**base, "phase": "seen"}
+            nxt = next(n for n in log.OPINION_ITEMS if n not in ops[pid])
+            return {**base, "phase": "opinion", "opinion_item": nxt, "opinion_total": len(log.OPINION_ITEMS)}
+        shown = [a for a in self.m["arms"] if any(d["arm"] == a and a not in self.places[d["place"]]["nothing_to_show"]
+                                                  for d in self.design)]
+        if len(shown) >= 2 and not any(i["type"] == "ranking" for i in items):
+            return {"done": False, "participant": self.m["participant"], "place_total": total, "sitting": sit_total,
+                    "sitting_total": sit_total, "phase": "ranking", "_shown": shown}
+        return None
+
+    def state(self, fast=False) -> dict:
+        cur = self._cur(fast)
+        if cur is None:
+            return {"done": True, "participant": self.m["participant"], "place_total": len(self.design),
+                    "answers": len(self._rows())}
+        st = {k: v for k, v in cur.items() if not k.startswith("_")}
+        if cur["phase"] in ("explore", "questions"):
+            st["place"] = cur["_place"]
+        return st                 # item and lock screens carry no place name
 
     def question(self) -> dict:
-        st = self.state()
-        if st["done"]:
+        st = self._cur()
+        if st is None:
             raise Refused(404, "no more questions")
+        if st["phase"] == "locked":
+            raise Refused(403, st["message"])
+        if st["phase"] not in ("explore", "questions"):
+            raise Refused(400, "no question is due now: an item comes first")
         q = self.qbyid[st["next_question_id"]]
         v = questions.public_view(q)
         v["shown"] = self.shown_ids(q)
@@ -302,17 +440,79 @@ class Study:
             rows = self._rows()
             if any(r["question_id"] == qid for r in rows):
                 raise Refused(409, "this question already has an answer; the log is unchanged")
-            st = self.state()
-            if st["done"] or st["next_question_id"] != qid:
+            st = self._cur()
+            if st is None or st.get("next_question_id") != qid:
                 raise Refused(400, "this is not the question now due")
             d = next(x for x in self.design if x["place"] == q["place"])
             ans = self._clean_answer(q, body.get("answer"))
             row = {"participant": self.m["participant"], "place": q["place"], "arm": d["arm"],
                    "sitting": d["sitting"], "question_id": qid, "kind": q["kind"], "answer": ans,
                    "confidence": body.get("confidence"), "response_ms": body.get("response_ms"),
-                   "wall_time": datetime.now(timezone.utc).isoformat()}
+                   "wall_time": self.clock().isoformat()}
             try:
                 log.append(self.log_path, row)
+            except ValueError as e:
+                raise Refused(400, str(e)) from None
+            return {"ok": True}
+
+    # ---- items: seen before, opinion, ranking ---------------------------------------------------------------------
+    def item(self) -> dict:
+        """The item now due. Its id is opaque and says nothing about the place; the page carries no place name, no truth
+        value and no picture. A reload gets the same item again; it is stored once."""
+        cur = self._cur()
+        if cur is None or cur["phase"] not in ("seen", "opinion", "ranking"):
+            raise Refused(404, "no item is due")
+        ph = cur["phase"]
+        if ph == "seen":
+            return {"item": {"id": self.photo_id("i", cur["_place"], "seen"), "kind": "seen_before", "prompt": SEEN_PROMPT,
+                             "choices": ["yes", "no"]}}
+        if ph == "opinion":
+            n = cur["opinion_item"]
+            return {"item": {"id": self.photo_id("i", cur["_place"], f"op{n}"), "kind": "opinion",
+                             "prompt": OPINION_STATEMENTS[n - 1], "scale": [1, log.OPINION_MAX], "anchors": list(OPINION_ANCHORS),
+                             "index": n, "total": len(log.OPINION_ITEMS)}}
+        return {"item": {"id": self.photo_id("i", "-", "ranking"), "kind": "ranking", "prompt": RANKING_PROMPT,
+                         "arms": [{"arm": a, "label": ARM_LABELS[a]} for a in cur["_shown"]]}}
+
+    def item_answer(self, body) -> dict:
+        with self.lock:
+            if not isinstance(body, dict):
+                raise Refused(400, "body needs an object")
+            ref = self.item_ids.get(body.get("id"))
+            if ref is None:
+                raise Refused(400, "unknown item id")
+            kind, pid, n = ref
+            items = log.read_items(self.items_path)
+            if any(i["type"] == kind and i.get("place") == pid and i.get("item", 0) == n for i in items):
+                raise Refused(409, "this item already has an answer; the file is unchanged")
+            cur = self._cur()
+            due = None
+            if cur is not None and cur["phase"] in ("seen", "opinion", "ranking"):
+                due = {"seen": ("seen_before", cur.get("_place"), 0), "ranking": ("ranking", None, 0),
+                       "opinion": ("opinion", cur.get("_place"), cur.get("opinion_item"))}[cur["phase"]]
+            if due != ref:
+                raise Refused(400, "this item is not due now")
+            now = self.clock().isoformat()
+            if kind == "ranking":
+                o = body.get("order")
+                if not (isinstance(o, list) and sorted(o, key=str) == sorted(cur["_shown"])):
+                    raise Refused(400, "ranking needs every arm that was shown, once each, best first")
+                row = {"type": "ranking", "participant": self.m["participant"], "order": o, "wall_time": now}
+            else:
+                d = next(x for x in self.design if x["place"] == pid)
+                base = {"participant": self.m["participant"], "place": pid, "arm": d["arm"], "sitting": d["sitting"],
+                        "wall_time": now}
+                if kind == "seen_before":
+                    if body.get("answer") not in ("yes", "no"):
+                        raise Refused(400, "seen before needs yes or no")
+                    row = {"type": kind, **base, "answer": body["answer"]}
+                else:
+                    v = body.get("value")
+                    if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= log.OPINION_MAX:
+                        raise Refused(400, f"opinion needs a whole number 1 to {log.OPINION_MAX}")
+                    row = {"type": kind, **base, "item": n, "value": v}
+            try:
+                log.append_item(self.items_path, row)
             except ValueError as e:
                 raise Refused(400, str(e)) from None
             return {"ok": True}
@@ -438,6 +638,8 @@ def make_handler(study: Study):
                     return self._json(200, study.blind_question())
                 if u.path == "/api/question":
                     return self._json(200, study.question())
+                if u.path == "/api/item":
+                    return self._json(200, study.item())
                 if u.path.startswith("/photo/"):
                     pid = u.path.split("/", 2)[2]
                     path = study.reg.get(pid)
@@ -452,7 +654,7 @@ def make_handler(study: Study):
         def do_POST(self):
             try:
                 path = urlparse(self.path).path
-                if path not in ("/api/answer", "/api/blind/answer", "/api/explore_event", "/api/preflight"):
+                if path not in ("/api/answer", "/api/blind/answer", "/api/explore_event", "/api/preflight", "/api/item"):
                     raise Refused(404, "not found")
                 n = int(self.headers.get("Content-Length", 0))
                 if n > MAX_BODY:
@@ -462,7 +664,7 @@ def make_handler(study: Study):
                 except json.JSONDecodeError:
                     raise Refused(400, "body is not JSON") from None
                 fn = {"/api/blind/answer": study.blind_answer, "/api/explore_event": study.explore_event,
-                      "/api/preflight": study.preflight_write}.get(path, study.answer)
+                      "/api/preflight": study.preflight_write, "/api/item": study.item_answer}.get(path, study.answer)
                 self._json(200, fn(body))
             except Refused as e:
                 self._json(e.status, {"error": e.msg})
