@@ -110,3 +110,20 @@ The sealed run can use the same tool (`tools/fetch_data.py` / `tools/fetch_parti
 scenes from the one archive by byte range, so the other pool scenes never touch the disk; the 12 scene folders sit under one wrapper
 folder `nerfbusters-dataset/` (prefix `nerfbusters-dataset/<scene>/`).
 VAL has only 2 scenes on disk (ETH3D delivery_area, electro); the DEV set has 7 + 1 = 8 on disk.
+
+## Addendum 2026-11-11 15:25 — DyCheck iPhone without a sign-in (page and header checks only; nothing downloaded)
+A read-only web check (no account, no token, no archive fetched) looked for a copy that needs no Google sign-in.
+- **Found, ungated, contents NOT verified:** Hugging Face dataset `sibicatleychandar/iphonedataset-shapeofmotion`
+  (tagged Apache-2.0; one zip per scene: block 49.9 GB, creeper 35.0, haru-sit 6.2, mochi-high-five 6.8, paper-windmill 6.6,
+  pillow 47.1, sriracha-tree 10.2, teddy about 86; 248 GB in all; an anonymous HEAD on `paper-windmill.zip` answered
+  with a redirect to a public file of 6,613,218,608 bytes) and `JiaHWang/dycheck_eval` (no licence stated, no dataset
+  card; `dycheck.tar.gz` 3.2 GB). Neither page says what is inside: whether the two fixed test cameras' frames, their
+  poses, depth and co-visibility masks are there is UNKNOWN. A third-party re-upload is not the authors' release.
+- **Gated or empty (not usable):** `SRPLB1/benchmarks-dycheck` (manual gate), `liyzzz/SoM_DyCheck_2x` (empty), the
+  Shape of Motion and official DyCheck folders (Google Drive).
+- **Fallback with a verified anonymous file:** HyperNeRF `vrig_*` on its GitHub release (`vrig_broom.zip`
+  1,501,159,623 bytes; 3dprinter 0.88 GB, chicken 0.87, peel-banana 1.17). Its data licence and whether its held-out
+  camera really sits off the moving camera's path were NOT verified.
+- **Before any download:** read ONE zip's file list by byte range (the method used for Nerfbusters) and check that the
+  test-camera frames, poses and masks exist. No test cameras = not usable for the moving-scene lane.
+The line "needs owner" above still stands for the authors' own release.
