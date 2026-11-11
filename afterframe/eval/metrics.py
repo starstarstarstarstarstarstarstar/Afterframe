@@ -18,6 +18,10 @@ from torchmetrics.functional.image import (
 BAND_EDGES = (0.0, 5.0, 15.0, 30.0, 60.0, float("inf"))
 BAND_NAMES = ("0-5", "5-15", "15-30", "30-60", "60+")
 MIN_BAND_FRAC = 0.02  # frozen — docs/PREREG.md
+# A per-image PSNR above this is recorded as this (docs/PREREG.md section 4). Rounding a perfect image
+# to 8 bits already costs 10*log10(12*255^2) = 58.92 dB, so nothing honest sits above 60; without a cap
+# one duplicated frame (PSNR = inf) would make a whole scene mean infinite.
+PSNR_CAP_DB = 60.0    # frozen — docs/PREREG.md
 
 
 def check_image(x: torch.Tensor, name: str = "image") -> None:
@@ -25,6 +29,8 @@ def check_image(x: torch.Tensor, name: str = "image") -> None:
         raise ValueError(f"{name}: need a (H,W,3) tensor, got {getattr(x, 'shape', type(x))}")
     if not x.dtype.is_floating_point:
         raise ValueError(f"{name}: need a float tensor in [0,1], got dtype {x.dtype}")
+    if x.numel() and not bool(torch.isfinite(x).all()):
+        raise ValueError(f"{name}: contains NaN or infinite values")
     if x.numel() and (float(x.min()) < 0.0 or float(x.max()) > 1.0):
         raise ValueError(f"{name}: values outside [0,1] (min {float(x.min()):.3f}, max {float(x.max()):.3f})")
 
@@ -45,6 +51,8 @@ def load_image(path, background=None) -> torch.Tensor:
 
     RGBA files need an explicit `background` (r,g,b in [0,1]) — raises otherwise.
     16-bit PNGs are scaled by 65535, 8-bit by 255; anything else raises.
+    EXIF orientation is NOT applied: pixels come back as stored in the file (cv2.IMREAD_UNCHANGED).
+    A loader that does rotate by EXIF would disagree with this one on such a file.
     """
     import cv2
 
@@ -87,16 +95,26 @@ def _prep(pred, gt, mask):
 def masked_psnr(pred, gt, mask) -> tuple[float, int]:
     """torchmetrics PSNR (data_range 1.0) over masked pixels only. Returns (psnr_db, n_pixels).
 
-    Empty mask -> (nan, 0). Identical pixels -> inf (torchmetrics behaviour); callers cap if needed.
+    Empty mask -> (nan, 0). Identical pixels -> inf (torchmetrics behaviour); pass the value through
+    `cap_psnr` before it enters a scene mean. Computed in float64 (a float32 sum over megapixels drifts).
     """
     _prep(pred, gt, mask)
     n = int(mask.sum())
     if n == 0:
         return float("nan"), 0
-    p = pred[mask].reshape(-1)
-    g = gt[mask].reshape(-1)
+    p = pred[mask].reshape(-1).double()
+    g = gt[mask].reshape(-1).double()
     v = peak_signal_noise_ratio(p, g, data_range=1.0)
     return float(v), n
+
+
+def cap_psnr(value: float) -> float:
+    """min(value, PSNR_CAP_DB). Apply per IMAGE, before the scene mean. NaN (an empty mask) raises:
+    an image that does not count must be left out by the caller, never averaged in."""
+    v = float(value)
+    if math.isnan(v):
+        raise ValueError("cap_psnr got NaN: leave non-counting images out before averaging")
+    return min(v, PSNR_CAP_DB)
 
 
 def masked_ssim(pred, gt, mask) -> tuple[float, int]:
@@ -147,7 +165,8 @@ def masked_lpips(pred, gt, mask, net: str = "vgg", device: str | None = None) ->
 
 
 def apply_refusal(pred, refuse_mask, train_mean_rgb) -> torch.Tensor:
-    """Refused pixels become the training images' mean colour (refusing cannot gain score)."""
+    """Refused pixels become the training images' mean colour: a refused pixel scores exactly what
+    the mean-colour floor scores there, so refusing can never beat the floor."""
     check_image(pred, "pred")
     _check_mask(refuse_mask, pred)
     c = torch.as_tensor(train_mean_rgb, dtype=pred.dtype).reshape(3)
@@ -166,6 +185,22 @@ def band_of(novelty_deg: float) -> int:
         if BAND_EDGES[i] <= novelty_deg < BAND_EDGES[i + 1]:
             return i
     raise ValueError(f"bad novelty angle {novelty_deg}")
+
+
+def band_index(novelty_deg: torch.Tensor) -> torch.Tensor:
+    """Band index per pixel for a novelty map in degrees: 0..4 as `band_of`, and -1 where the map is NaN
+    (unobserved / unknown pixels). The only vectorised way to band a map — nobody re-types the edges.
+    Negative or infinite angles raise."""
+    x = torch.as_tensor(novelty_deg)
+    if not x.dtype.is_floating_point:
+        raise ValueError("novelty map must be a float tensor (NaN marks pixels with no angle)")
+    nan = torch.isnan(x)
+    good = x[~nan]
+    if good.numel() and (bool((good < 0).any()) or bool(torch.isinf(good).any())):
+        raise ValueError("novelty map has negative or infinite angles")
+    edges = torch.tensor(BAND_EDGES[1:-1], dtype=x.dtype, device=x.device)
+    idx = torch.bucketize(torch.where(nan, torch.zeros_like(x), x), edges, right=True)
+    return torch.where(nan, torch.full_like(idx, -1), idx)
 
 
 def image_counts_in_band(mask_band, min_frac: float = MIN_BAND_FRAC) -> bool:

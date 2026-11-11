@@ -27,10 +27,47 @@ All lists come from `afterframe.eval.splits.canonical_split` (seed 0); nobody bu
 
 | Kind of capture | Model trained on | ON-PATH test images | OFF-PATH test images |
 |---|---|---|---|
-| one pass (Mip-NeRF 360, ETH3D, Tanks and Temples) | arm I: `every8` train list · arm O: `sector` train list (same count) | arm I: every 8th image | arm O: one contiguous arc of camera directions, start angle = hash of the scene name |
+| one pass (Mip-NeRF 360, ETH3D, Tanks and Temples) | arm I: `every8` train list · arm O: `sector` train list (same count) | arm I: every 8th image | arm O: the off-path hold-out below (same count as arm I) |
 | two passes (Nerfbusters, owner footage) | pass A minus every 8th image — one model | the held-out pass A images | pass B (if over 200 images: every k-th by sorted name, k = ceil(n/200)) |
 
 Methods receive training images only and estimate their own cameras from them.
+
+**The off-path hold-out of a one-pass capture** (`splits.offpath_split`; `canonical_split("sector", …)`
+returns its lists). Two candidate hold-outs, each fixed by a hash of the scene name and nothing else:
+- **sector** — one contiguous arc of camera **positions** (not viewing directions) around the centroid of
+  all cameras, measured about the cameras' mean up direction; start angle = `sector_start_deg(scene, 0)`.
+- **ball** — the cameras nearest in position to one anchor camera, `ball_anchor(scene, names, 0)`.
+
+**Off-path ratio** of a test list = (median distance from a test camera to its nearest *training* camera)
+÷ (median distance from any camera to its nearest other camera). It is about 1 when test cameras sit
+between their neighbours and grows as they move away from every training camera; rotating, shifting or
+scaling the world does not change it.
+
+Rule: the sector if its ratio is ≥ **1.5** (`OFFPATH_MIN_RATIO`); otherwise the ball if its ratio is ≥ 1.5;
+otherwise whichever ratio is larger, and the scene is marked **"no off-path arm"**. A marked scene is kept
+and scored like any other — which pixels count is still decided per pixel by the novelty angle (§3), not
+by this ratio. Every results table prints, per scene, the rule used and the ratio. A pose set with a
+mirrored or scaled rotation, or a NaN, is refused.
+
+Why a fallback: on a straight walk the "arc" is a scatter of frames along the path — an every-8th split
+under another name (ratio 0.97–1.16 on 12 synthetic walks, where the ball gives 4.2–4.8).
+Why 1.5: measured on the 8 DEV scenes from camera positions alone — no image, render or score enters the
+ratio:
+
+| DEV scene | images / test | every 8th | sector | ball | rule |
+|---|---|---|---|---|---|
+| bicycle | 194 / 25 | 1.01 | 3.08 | 2.86 | sector |
+| bonsai | 292 / 37 | 0.94 | 5.80 | 3.11 | sector |
+| counter | 240 / 30 | 1.02 | 7.60 | 2.76 | sector |
+| garden | 185 / 24 | 1.03 | 1.68 | 1.67 | sector |
+| kitchen | 279 / 35 | 1.00 | 7.11 | 2.51 | sector |
+| room | 311 / 39 | 1.03 | 3.06 | 3.05 | sector |
+| stump | 125 / 16 | 0.87 | 2.53 | 3.59 | sector |
+| ETH3D courtyard | 38 / 5 | 0.81 | 3.32 | 1.13 | sector |
+
+1.5 lies between the largest every-8th ratio (1.03) and the smallest sector ratio (1.68). Garden is the
+closest call: its off-path arm is only 1.68 camera spacings from the training path. All eight DEV scenes
+keep the sector, so no list used so far has changed (garden: 161 train / 24 test, unchanged).
 
 ## 3. Reference geometry (evaluator only — no method sees it)
 - Reference cameras: the dataset's own, where it registered all images together; otherwise the evaluator's
@@ -52,10 +89,17 @@ Methods receive training images only and estimate their own cameras from them.
 - **Masked PSNR**: mean squared error over the masked pixels and three channels, range 1.0. Per image, then
   the mean over counting images = the scene value. A scene with no counting image is absent from that
   number and listed.
+- **PSNR cap**: a per-image PSNR above **60 dB** is recorded as 60 dB (`metrics.PSNR_CAP_DB`) before the
+  scene mean. Reason: a render identical to the photo has infinite PSNR and one such image would make a
+  scene mean infinite; rounding a perfect image to 8 bits already costs 58.92 dB, so no honest score sits
+  above the cap.
+- **No number is computed around a hole**: a NaN or infinite value in an image, a scene score, the seed
+  noise or the LPIPS difference stops the computation with an error.
 - **Masked LPIPS (VGG) and SSIM**: always on a composite — the method's pixels inside the mask, the real
   photo outside. Reason: measured leak of 30–58% from outside the mask with any other fill.
 - **Refusing cannot help**: where a method does not claim an observed pixel, that pixel is scored as the
-  training images' mean colour.
+  training images' mean colour — a refused pixel scores exactly what the floor (§9) scores there, so
+  refusing can lift a render that is worse than the floor up to the floor and never past it.
 - **Failing cannot help**: a method that produces no model for a scene, or exceeds 60 minutes of GPU time
   on it, is scored on that scene as the mean-colour floor. Scenes are never dropped per method.
 - **Unobserved pixels** are never credited as reconstruction. Reported separately: abstain rate (share not
@@ -102,13 +146,18 @@ candidate − baseline on the primary metric. The label is the first row that ap
 
 | # | Condition | Label |
 |---|---|---|
-| 1 | the mean gain is inside 2 × the seed noise (§11) | no difference |
+| 1 | \|mean gain\| ≤ 2 × the seed noise σ (§11) — in either direction | no difference |
 | 2 | interval lower bound > 0 and mean gain ≥ 0.5 dB, and the on-path guard is not more than 0.5 dB worse, and scene-mean masked LPIPS on the primary mask is not higher than the baseline's | **better** |
-| 3 | interval lower bound > 0 and mean gain ≥ 0.5 dB, but the on-path guard or the LPIPS guard fails | mixed (say which guard) |
+| 3 | interval lower bound > 0 and mean gain ≥ 0.5 dB, but the on-path guard or the LPIPS guard fails | `mixed (on-path guard)`, `mixed (LPIPS guard)` or `mixed (on-path guard, LPIPS guard)` |
 | 4 | interval upper bound < 0 | worse |
 | 5 | anything else (the interval contains 0, or the gain is real but under 0.5 dB) | no difference |
 
-With fewer than 8 scenes every label is printed as "underpowered: …" and "better" is not claimed.
+Edges: a gain of exactly 0.5 dB, an on-path change of exactly −0.5 dB and an equal LPIPS all pass their
+check; a gain of exactly 2σ is inside the noise.
+The seed noise σ is required: without it no label is given (`verdict` refuses to run).
+With fewer than 8 scenes behind the primary number **or** behind the on-path guard, the label is printed
+as `underpowered: <label>`, and row 2 reads `underpowered: candidate ahead` — the word "better" is not
+printed.
 No threshold above is changed after a number has been seen.
 
 ## 11. Seeds
@@ -174,3 +223,6 @@ come from a registration that included test images. Oracle depth is the weakest 
 most DEV scenes have. Seals: this file, the owner's seed, TEST scenes absent from disk, a different-vendor
 audit of the evaluation code, and a sealed run the owner launches. They reduce the problem; they do not
 remove it.
+The off-path threshold of §2 (1.5 camera spacings) was set after looking at the camera positions of the 8
+DEV scenes; it has not been checked on any walk-through capture, only on synthetic ones. Garden clears it
+by 0.18.
