@@ -1,19 +1,20 @@
 import * as THREE from "three";
 import { SparkRenderer, SplatMesh, dyno } from "@sparkjsdev/spark";
 
-// ---- honest-mode thresholds: PLACEHOLDERS for the spike, not calibrated. Stage 3 replaces them with
-// thresholds chosen on VAL (docs/PLAN.md "Honesty-layer validity check"). ----
-const MIN_VIEWS = 3;      // fade when fewer training cameras saw the splat
-const MIN_SPREAD_DEG = 5; // ...or when their viewing directions span less than this
-const FADE_OPACITY = 0.35; // opacity multiplier for faded splats
+// ---- honest-mode thresholds: PLACEHOLDERS, not calibrated (Stage 3 chooses them on VAL, docs/PLAN.md "Honesty-layer validity check").
+// They live in scene.json `honest: {min_views, min_spread_deg}`; a bundle without the field gets these defaults. ----
+const DEFAULT_MIN_VIEWS = 3;      // "not filmed" when fewer training cameras saw the splat
+const DEFAULT_MIN_SPREAD_DEG = 5; // ...or when their viewing directions span less than this
+const SNAP_ANGLE_DEG_PER_SPACING = 10; // F snaps to argmin( distance / spacing + angle between look directions[deg] / 10 ): 10 deg of turning costs one camera spacing
 // ---- walking / snapping constants: PLACEHOLDERS (the step 17 report lists them) ----
 const EXPLORE_FOV = 60;           // vertical degrees while exploring; snap animates to the photo's own fov
 const BODY_RADIUS_SPACINGS = 0.4; // collision radius, in median camera spacings
 const WALK_SPACINGS_PER_S = 3;    // walking speed, shift = x3
 const STEP_FRAC = 0.35;           // the column starts this fraction of the eye height above the ground: lower things (grass, kerbs) are stepped over
 const SNAP_S = 0.6, FADE_S = 0.4; // snap animation, photo cross-fade
-const EXPLORABLE_RANGE: number | null = null; // no soft boundary yet: the explorable-range curve does not exist (step 09/12)
-const NOT_FILMED_RGB: [number, number, number] = [0.5, 0.5, 0.52]; // neutral grey
+// Honest treatment: a splat that is not supported becomes ONE flat neutral colour at its full opacity (no photo colour, no texture),
+// so a region nobody filmed reads as a flat grey surface, not as a slightly greyer photo.
+const NOT_FILMED_RGB: [number, number, number] = [0.5, 0.5, 0.5];
 
 const hud = document.getElementById("hud")!;
 const A: { fps: number; splats: number; mode: string; fadedShare: number; [k: string]: unknown } =
@@ -22,14 +23,18 @@ const A: { fps: number; splats: number; mode: string; fadedShare: number; [k: st
 
 async function main() {
   const q = new URLSearchParams(location.search);
-  const dir = "/bundle/";
+  const dir = "/" + (q.get("bundle") || "bundle") + "/";
   const scene = await (await fetch(dir + "scene.json")).json();
+  let minViews: number = scene.honest?.min_views ?? DEFAULT_MIN_VIEWS;
+  let minSpread: number = scene.honest?.min_spread_deg ?? DEFAULT_MIN_SPREAD_DEG;
+  A.minViews = minViews; A.minSpread = minSpread;
   const sup = new Uint8Array(await (await fetch(dir + "support.bin")).arrayBuffer());
   const N: number = scene.splats;
   if (sup.length !== 2 * N) throw new Error(`support.bin ${sup.length} != 2*${N}`);
 
   const renderer = new THREE.WebGLRenderer({ antialias: false });
-  renderer.setPixelRatio(1);
+  const pixelRatio = Number(q.get("pr") || 1);
+  renderer.setPixelRatio(pixelRatio);
   renderer.setSize(innerWidth, innerHeight);
   document.body.appendChild(renderer.domElement);
   const spark = new SparkRenderer({ renderer });
@@ -50,6 +55,10 @@ async function main() {
   supportTex.needsUpdate = true;
 
   const honest = dyno.dynoFloat(0, "honest");
+  const minViewsU = dyno.dynoFloat(minViews, "minViews");
+  const minSpreadU = dyno.dynoFloat(minSpread, "minSpread");
+  // debug render modes (API only): 0 none, 1 weak splats magenta + rest unchanged, 2 only weak splats drawn, 3 classify: weak red / strong blue
+  const debugU = dyno.dynoFloat(0, "debugMode");
   const sampler = new dyno.DynoUsampler2D({ key: "supportTex", value: supportTex });
   const F = (x: number) => dyno.dynoConst("float", x);
   const modifier = dyno.dynoBlock({ gsplat: dyno.Gsplat }, { gsplat: dyno.Gsplat }, ({ gsplat }) => {
@@ -61,11 +70,18 @@ async function main() {
     const sp4 = dyno.split(s);
     const nv = dyno.float(sp4.outputs.x);
     const sd = dyno.float(sp4.outputs.y);
-    const weak = dyno.or(dyno.lessThan(nv, F(MIN_VIEWS)), dyno.lessThan(sd, F(MIN_SPREAD_DEG)));
-    const fade = dyno.mul(dyno.select(weak, F(1), F(0)), honest); // 1 for weak splats in honest mode, else 0
+    const weak = dyno.or(dyno.lessThan(nv, minViewsU), dyno.lessThan(sd, minSpreadU));
+    const weakF = dyno.select(weak, F(1), F(0));
+    const fade = dyno.mul(weakF, honest); // 1 for weak splats in honest mode, else 0
     const grey = dyno.dynoConst("vec3", new THREE.Vector3(...NOT_FILMED_RGB));
-    const rgb = dyno.mix(parts.outputs.rgb, grey, fade);
-    const opacity = dyno.mul(parts.outputs.opacity, dyno.mix(F(1), F(FADE_OPACITY), fade));
+    const isDbg = (k: number) => dyno.select(dyno.lessThan(dyno.abs(dyno.sub(debugU, F(k))), F(0.5)), F(1), F(0));
+    const c = (x: number, y: number, z: number) => dyno.dynoConst("vec3", new THREE.Vector3(x, y, z));
+    let rgb = dyno.mix(parts.outputs.rgb, grey, fade);
+    rgb = dyno.mix(rgb, parts.outputs.rgb, isDbg(2));                       // mode 2: natural colours
+    rgb = dyno.mix(rgb, dyno.mix(parts.outputs.rgb, c(1, 0, 1), weakF), isDbg(1)); // mode 1: weak -> magenta
+    rgb = dyno.mix(rgb, dyno.mix(c(0, 0, 1), c(1, 0, 0), weakF), isDbg(3));        // mode 3: weak red, strong blue
+    const keep = dyno.mix(F(1), dyno.sub(F(1), weakF), isDbg(2));           // mode 2: strong splats get opacity 0
+    const opacity = dyno.mul(parts.outputs.opacity, keep);
     return { gsplat: dyno.combineGsplat({ gsplat: gsplat!, rgb, opacity }) };
   });
 
@@ -77,8 +93,8 @@ async function main() {
   A.splats = mesh.numSplats;
   A.nBundle = N;
   let faded = 0;
-  for (let i = 0; i < N; i++) if (sup[i] < MIN_VIEWS || sup[N + i] < MIN_SPREAD_DEG) faded++;
-  A.fadedShare = faded / N;
+  const countWeak = () => { let n = 0; for (let i = 0; i < N; i++) if (sup[i] < minViews || sup[N + i] < minSpread) n++; return n / N; };
+  A.fadedShare = countWeak();
 
   // order check: Spark's splat i must be the PLY record i (support.bin is in PLY order)
   const head = new Uint8Array(await (await fetch(dir + "scene.ply", { headers: { Range: "bytes=0-4095" } })).arrayBuffer());
@@ -217,8 +233,21 @@ async function main() {
     if (instant) { anim = null; done(); photoAlpha = 0; return; }
     anim = { t: 0, dur: SNAP_S, p0: camera.position.clone(), q0: camera.quaternion.clone(), f0: camera.fov, p1: camPos[i].clone(), q1: camQuat[i].clone(), f1: fovPhoto, then: () => showPhoto(i) };
   };
-  const snap = (i?: number, instant = false) => { const k = i ?? nearest(camera.position).i; startAnim(k, instant); return k; };
-  const step = (d: number) => { const k = THREE.MathUtils.clamp((snapped ? snapIdx : nearest(camera.position).i) + d, 0, camPos.length - 1); startAnim(k, false); return k; };
+  // "nearest filmed camera" for F: one formula, position AND viewing direction:
+  //   cost(i) = |p - c_i| / median_spacing + angle(look, look_i)[deg] / 10 (SNAP_ANGLE_DEG_PER_SPACING) ; F picks the argmin.
+  const camFwd = camQuat.map((qq) => new THREE.Vector3(0, 0, -1).applyQuaternion(qq));
+  const nearestFilmed = (p: THREE.Vector3, look: THREE.Vector3) => {
+    let b = 0, bc = 1e30;
+    for (let i = 0; i < camPos.length; i++) {
+      const ang = Math.acos(THREE.MathUtils.clamp(look.dot(camFwd[i]), -1, 1)) * 180 / Math.PI;
+      const cost = camPos[i].distanceTo(p) / spacing + ang / SNAP_ANGLE_DEG_PER_SPACING;
+      if (cost < bc) { bc = cost; b = i; }
+    }
+    return { i: b, cost: bc };
+  };
+  const lookDir = () => new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+  const snap = (i?: number, instant = false) => { const k = i ?? nearestFilmed(camera.position, lookDir()).i; startAnim(k, instant); return k; };
+  const step = (d: number) => { const k = THREE.MathUtils.clamp((snapped ? snapIdx : nearestFilmed(camera.position, lookDir()).i) + d, 0, camPos.length - 1); startAnim(k, false); return k; };
   const unsnap = () => {
     if (!snapped) return;
     snapped = false; anim = null; photoTarget = 0;
@@ -235,6 +264,8 @@ async function main() {
   const MOVE_KEYS = ["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
   const keys = new Set<string>();
   const setMode = (m: string) => { A.mode = m; honest.value = m === "honest" ? 1 : 0; mesh.updateGenerator(); };
+  const setDebug = (k: number) => { debugU.value = k; mesh.updateGenerator(); };
+  const setRule = (mv: number, ms: number) => { minViews = mv; minSpread = ms; minViewsU.value = mv; minSpreadU.value = ms; A.fadedShare = countWeak(); mesh.updateGenerator(); };
   addEventListener("keydown", (e) => {
     keys.add(e.code);
     if (e.code === "KeyH") setMode(A.mode === "raw" ? "honest" : "raw");
@@ -286,7 +317,31 @@ async function main() {
   };
   const pathCentroid = camPos.reduce((s, p) => s.add(p), new THREE.Vector3()).divideScalar(camPos.length);
   (window as any).__afterframeApi = {
-    setMode, setModeMove, snap, step, teleport, state: stateOf,
+    setMode, setModeMove, snap, step, teleport, state: stateOf, setDebug, setRule, nearestFilmed: (p: number[], look: number[]) => nearestFilmed(new THREE.Vector3(...(p as [number, number, number])), new THREE.Vector3(...(look as [number, number, number])).normalize()),
+    lookDir: () => lookDir().toArray(),
+    resize: (w: number, h: number) => { renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); },
+    drawDirect: () => { ypr.apply(); renderer.render(threeScene, camera); }, // test hook: draw now, from the current pose
+    /** Finished-frame timing: n renders in a tight loop (no requestAnimationFrame, so no vsync), each followed by a 1-pixel readPixels that
+     *  forces the GPU to complete it. The camera turns 0.2 deg per frame so the sort keeps working. Returns ms per frame. */
+    bench: (n: number) => {
+      const gl = renderer.getContext(); const px = new Uint8Array(4); const y0 = ypr.yaw; const t = performance.now();
+      for (let k = 0; k < n; k++) { ypr.yaw = y0 + k * 0.0035; ypr.apply(); renderer.render(threeScene, camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
+      ypr.yaw = y0; ypr.apply();
+      return (performance.now() - t) / n;
+    },
+    setSplatCount: (k: number) => { const pk = mesh.packedSplats as any; pk.numSplats = k; (mesh as any).numSplats && 0; mesh.updateGenerator(); return mesh.numSplats; },
+    pause: (b: boolean) => { A.paused = b; },
+    setPathLine: (on: boolean) => { line.visible = on; }, // the yellow filmed-path line must be off for any pixel measurement
+    /** Classify mode (debug 3) must be on and the background black. Draws now and reads the whole canvas: R = weight of weak splats, B = weight of strong ones.
+     *  A pixel is "weak" when the splats cover it (R+B >= 0.5) and weak splats give at least half of that (R >= 0.5 (R+B)); "strong" when they give at most 5%. */
+    measure: () => {
+      ypr.apply(); renderer.render(threeScene, camera);
+      const gl = renderer.getContext(); const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight; const px = new Uint8Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      let weak = 0, strong = 0, covered = 0;
+      for (let i = 0; i < px.length; i += 4) { const r = px[i], b = px[i + 2], t = r + b; if (t >= 127.5) { covered++; if (r >= 0.5 * t) weak++; else if (r <= 0.05 * t) strong++; } }
+      return { weakShare: weak / (w * h), strongShare: strong / (w * h), coveredShare: covered / (w * h) };
+    },
     setPhotoAlpha: (a: number | null) => { photoForce = a; }, // test hook: pin the overlay (0 = render only, 1 = photo)
     sim: (heldKeys: string[], seconds: number, dt = 1 / 60, every = 30) => { // fixed-dt simulated time, no real clock
       const held = new Set(heldKeys); const out: number[][] = []; let ever = false; const n = Math.round(seconds / dt);
@@ -324,13 +379,13 @@ async function main() {
     update(dt, keys, wall);
     const pa = photoForce ?? photoAlpha;
     photo.style.opacity = String(pa); photo.style.display = pa > 0.001 ? "block" : "none";
-    renderer.render(threeScene, camera);
+    if (!A.paused) renderer.render(threeScene, camera);
     if (q.get("sync") === "1") renderer.getContext().finish(); // block until the GPU is done, so fps is not just rAF rate
     stamps.push(now); while (stamps.length > 1 && now - stamps[0] > 2000) stamps.shift();
     A.fps = stamps.length > 1 ? ((stamps.length - 1) * 1000) / (now - stamps[0]) : 0;
     const showing = snapped && pa > 0.5;
     hud.textContent = `fps ${A.fps.toFixed(1)}   splats ${A.splats.toLocaleString()}   view ${A.mode}${A.mode === "honest" ? ` (faded ${(A.fadedShare * 100).toFixed(1)}%)` : ""}   move ${moveMode}` +
-      (showing ? `   real photo ${String(snapIdx).padStart(4, "0")}` : "") + `\n` + (EXPLORABLE_RANGE === null ? "range: not measured yet" : `range: ${EXPLORABLE_RANGE}`) +
+      (showing ? `   real photo ${String(snapIdx).padStart(4, "0")}` : "") + `\n` + (scene.range ? `range: ${scene.range.band_deg} deg off the filmed path (${scene.range.source})` : "range: not measured yet") +
       `\nH raw/honest · M walk/fly · F snap to real photo · [ ] prev/next filmed frame · drag look · WASD move · shift fast` + (moveMode === "fly" ? " · QE down/up" : "");
   });
   if (q.get("mode") === "honest") setMode("honest");
