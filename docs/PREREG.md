@@ -86,6 +86,21 @@ keep the sector, so no list used so far has changed (garden: 161 train / 24 test
   metric is printed from both (the check below). Written 2026-11-11, when masks existed for garden only
   (oracle depth) and for no scene with a laser scan. Cost, known in advance: on courtyard (DEV) the laser
   covers 0.660 of the pixels, so about a third of each photo is unknown there and enters no masked number.
+- **Laser depth** is the scan's points drawn into the image at its written size: the nearest point in a
+  pixel wins, nothing is widened and no hole is filled. A far point can show through the gap between two
+  near points, and that pixel then carries the depth of a surface the camera cannot see. One fixed rule
+  removes this, **on every laser scene alike**: a pixel whose depth is more than 5% beyond the median depth
+  of the covered pixels in its 9×9 neighbourhood becomes unknown
+  (`afterframe/eval/refgeom_scene.py: see_through_mask`). The rule can only remove a depth, never add one,
+  and reads no photo and no method output. Known-answer test (a sparse near wall in front of a dense far
+  wall): 7.8% of pixels returned the hidden wall without the rule, 0.0% with it, and no other pixel was
+  removed; with the near wall taken away the far wall was returned everywhere, so the test can see it.
+  On courtyard (DEV) the rule removes 0.42% of covered pixels over its 38 images (2.11% in the worst
+  image). It is always on, not switched by a measured share, because for VAL and TEST scenes that share
+  may not be printed (§1). Courtyard's masks, built with the rule: on-path arm observed 0.735 / unobserved
+  0.002 / unknown 0.263; off-path arm 0.580 / 0.110 / 0.310 (without the rule: unknown 0.261 and 0.309).
+  Control — each training frame given the depth map of the frame 5 places on: observed falls to 0.007 and
+  0.009, so the depth test is what decides "observed".
 - A pixel of a test image is **observed** if its surface point projects inside at least 2 training frames
   and the reference depth seen from each of those frames agrees with the point's depth within 1%.
   **Unobserved**: reference depth exists and the test fails. **Unknown**: no reference depth; excluded from
@@ -352,3 +367,8 @@ failed. Under it art and century pass and **electro (VAL) fails** — on our fil
 own images with the dataset's own cameras — so electro is out of VAL. Why it fails is not known: VAL
 statistics are withheld and the scene was not looked at. VAL is therefore 4 scenes with cameras
 (delivery_area, car, century, flowers) plus Church if its cameras can be computed.
+The see-through rule for laser depth (§3) was written after courtyard's (DEV) unfiltered laser masks and
+one of its depth pictures had been looked at, and its two numbers (5%, a 9×9 neighbourhood) were proposed
+by the step that measured the problem. They were fixed on a synthetic two-wall test before the masks were
+rebuilt, and the rebuild moved courtyard's unknown share by 0.2 points. No method had been scored on
+courtyard, and no VAL or TEST laser scene had been opened, when the rule was fixed.

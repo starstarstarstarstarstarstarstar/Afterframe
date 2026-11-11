@@ -168,7 +168,9 @@ def main(argv=None):
     ap.add_argument("--root", default="runs/refgeom")
     ap.add_argument("--only-first", type=int, default=0)
     ap.add_argument("--device", default=None, help="default: cuda for oracle depth, cpu for laser (GPU only via the queue)")
-    ap.add_argument("--laser-drop-see-through", action="store_true")
+    # PREREG section 3: the see-through rule is ON for every laser scene. The off switch exists only to
+    # print the unfiltered diagnostic; masks made with it must never go under runs/refgeom/.
+    ap.add_argument("--laser-drop-see-through", action=argparse.BooleanOptionalAction, default=True)
     ap.add_argument("--shift-control", type=int, default=0, help="also run the control with depth maps shifted by N frames")
     a = ap.parse_args(argv)
     torch.set_num_threads(8)
@@ -198,7 +200,9 @@ def main(argv=None):
         res = run_arm(scene, ddir, train, test, (TOL_SAVED,) + TOL_PRINTED, dev, name, out_dir)
         tabs = [table(res[t], f"{name}/{out_dir.name} tol={t:g} depth={depth}") for t in res]
         (out_dir / "summary.json").write_text(json.dumps(
-            {"depth_source": depth, "arm": arm, "rule": arms["info"].get("rule"), "tables": tabs}, indent=1))
+            {"depth_source": depth, "arm": arm, "rule": arms["info"].get("rule"),
+             "laser_see_through_rule": bool(a.laser_drop_see_through) if depth == "laser" else None,
+             "tables": tabs}, indent=1))
         summaries[arm] = tabs[0]
         if a.shift_control:
             c = run_arm(scene, ddir, train, test, (TOL_SAVED,), dev, name, None, shift=a.shift_control)
