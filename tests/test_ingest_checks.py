@@ -185,7 +185,7 @@ def test_usable_table_matches_saved_records():
 
 
 def test_usable_only_filter_and_fixed_rows():
-    assert "Barn" not in registry.scenes(usable_only=True) and registry.row("Barn")["usable"] is False
+    assert "Caterpillar" not in registry.scenes(usable_only=True) and registry.row("Caterpillar")["usable"] is False
     assert set(registry.scenes(usable_only=True)) <= set(registry.scenes())
     assert registry.row("garden")["usable"] is True
     assert "usable_note" in registry.row("electro")

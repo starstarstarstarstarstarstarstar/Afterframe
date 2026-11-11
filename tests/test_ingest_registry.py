@@ -59,14 +59,15 @@ def test_mipnerf_folders_and_queries():
     assert registry.capture_kind("aloe") == "two-pass" and registry.capture_kind("courtyard") == "one-pass"
 
 
-def test_tanks_and_temples_have_no_poses():
+def test_tanks_and_temples_cameras_come_from_the_registration():
     for n in ("Barn", "Church"):
-        assert registry.row(n)["poses"] is None
-        with pytest.raises(ValueError, match="no reference cameras yet"):
-            registry.scene_dir(n)
+        assert registry.row(n)["poses"] == "evaluator registration"
+    assert registry.row("Caterpillar")["poses"] is None
+    with pytest.raises(ValueError, match="no reference cameras yet"):
+        registry.scene_dir("Caterpillar")
     from afterframe.ingest.normalise import load_raw
     with pytest.raises(ValueError, match="no reference cameras yet"):
-        load_raw("Barn")
+        load_raw("Caterpillar")
 
 
 def test_unknown_name_raises_keyerror():

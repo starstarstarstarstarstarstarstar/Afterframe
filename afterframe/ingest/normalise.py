@@ -250,7 +250,10 @@ def load_raw(name: str) -> RawScene:
     from afterframe.ingest import registry
     row = registry.row(name)
     if row["dataset"] == "tanksandtemples":
-        raise ValueError(f"{name}: no reference cameras yet (Tanks and Temples ships no poses; a later step registers them)")
+        if row["poses"] is None:
+            raise ValueError(f"{name}: no reference cameras yet (Tanks and Temples ships no poses; a later step registers them)")
+        from afterframe.ingest.tnt_scene import load_tnt
+        return load_tnt(name, registry.source_dir(name))
     if row["dataset"] == "mipnerf360":
         raise ValueError(f"{name}: Mip-NeRF 360 scenes are not copied; use registry.scene_dir()")
     if row["dataset"] == "eth3d":

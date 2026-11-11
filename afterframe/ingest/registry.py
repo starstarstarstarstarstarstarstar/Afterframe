@@ -39,9 +39,11 @@ for _n in ("car", "century", "flowers"):
 # Verdicts of step 19 (rule: checks 1, 3, 5 and 2R pass; tests/test_ingest_checks.py pins them to runs/ingest/*/checks.json).
 _T["electro"].update(usable=False, usable_note="check 2R FAIL on the ingest and on the source images with the dataset's own "
                      "cameras (the scene's reference cameras or texture, not the ingest); laser coverage also below the ingest bar")
-_add("Barn", "tanksandtemples", "DEV", "one-pass", "tanksandtemples/Barn", True, poses=None)
+# Tanks and Temples ships no cameras: Barn / Church get theirs from the evaluator's own registration (step 20,
+# afterframe/poses/register_all.py). Their `usable` is computed in row() from the saved records, never typed.
+_add("Barn", "tanksandtemples", "DEV", "one-pass", "tanksandtemples/Barn", True, poses="evaluator registration")
 _add("Caterpillar", "tanksandtemples", "VAL", "one-pass", "tanksandtemples/Caterpillar", True, poses=None)
-_add("Church", "tanksandtemples", "VAL", "one-pass", "tanksandtemples/Church", True, poses=None)
+_add("Church", "tanksandtemples", "VAL", "one-pass", "tanksandtemples/Church", True, poses="evaluator registration")
 
 # The sealed TEST pool: names only, (dataset, name). Never on this disk before the freeze.
 POOL = frozenset(
@@ -59,6 +61,25 @@ def _refuse_pool(name, dataset=None):
         raise ValueError(f"{name!r} is in the TEST pool ({hits[0]}): sealed until the freeze")
 
 
+SFM_ALL = ROOT / "runs" / "sfm_all"
+
+
+def registration_usable(name: str):
+    """(usable, note) for a scene whose cameras come from the evaluator's registration: the 95% registration gate
+    (runs/sfm_all/NAME/gate.json, field gate_95) AND the saved ingest checks (runs/ingest/NAME/checks.json, field
+    usable). Only booleans are read, so a VAL scene leaks nothing."""
+    import json
+    g, c = SFM_ALL / name / "gate.json", INGEST / name / "checks.json"
+    if not g.exists():
+        return False, "registration not run yet"
+    if not json.loads(g.read_text()).get("gate_95", False):
+        return False, "registration gate (95% of the images registered) FAIL"
+    if not c.exists():
+        return False, "ingest checks not run yet"
+    ok = bool(json.loads(c.read_text()).get("usable", False))
+    return ok, "" if ok else "an ingest check FAIL"
+
+
 def row(name: str, dataset: str | None = None) -> dict:
     """The registry row of a DEV/VAL scene. A pool name (or an unknown one) raises."""
     _refuse_pool(name, dataset)
@@ -67,12 +88,15 @@ def row(name: str, dataset: str | None = None) -> dict:
     r = _T[name]
     if dataset is not None and r["dataset"] != dataset:
         raise KeyError(f"{name!r} is not a {dataset} scene")
-    return dict(r)
+    r = dict(r)
+    if r["dataset"] == "tanksandtemples" and r["poses"] == "evaluator registration":
+        r["usable"], r["usable_note"] = registration_usable(name)
+    return r
 
 
 def scenes(set: str | None = None, dataset: str | None = None, usable_only: bool = False) -> list[str]:  # noqa: A002
     return [n for n, r in _T.items() if (set is None or r["set"] == set) and (dataset is None or r["dataset"] == dataset)
-            and (r["usable"] or not usable_only)]
+            and (not usable_only or row(n)["usable"])]
 
 
 def source_dir(name: str) -> Path:
@@ -83,7 +107,7 @@ def source_dir(name: str) -> Path:
 def scene_dir(name: str, dataset: str | None = None) -> tuple[Path, str]:
     """(directory, images folder) for `load_colmap_scene`. Mip-NeRF 360: the dataset in place. ETH3D /
     Nerfbusters: `runs/ingest/NAME` (run `python -I -m afterframe.ingest.normalise --scene NAME` first).
-    Tanks and Temples has no reference cameras yet."""
+    Tanks and Temples: cameras from the evaluator's registration (runs/sfm_all/NAME), then normalise."""
     r = row(name, dataset)
     if r["poses"] is None:
         raise ValueError(f"{name}: no reference cameras yet (a later step registers them)")
