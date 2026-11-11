@@ -301,7 +301,23 @@ labelled "unmasked — includes never-filmed pixels", and the masked numbers are
 - S7 per band, the number of DEV scenes with at least one counting image (a band with fewer than 3 is
   reported as "too few scenes"; the edges stay): _open_
 - S8 owner footage: how frames are chosen from the video and whether and how they are undistorted before
-  methods and the evaluator see them: _open_
+  methods and the evaluator see them: **filled 2026-11-11** (code: `afterframe/ingest/video.py`, record:
+  docs/VIDEO_INGEST.md). The clip is cut into at most 150 equal time windows by presentation timestamp; the
+  sharpest frame of each window (variance of the Laplacian) is kept, turned upright, and reduced once by the
+  smallest whole factor that brings the longer side to 1600 px or less. HLG / PQ video is first converted
+  to 8-bit BT.709 (zscale + mobius); no other colour change. Cameras are estimated on those frames with ONE
+  shared camera with two radial terms (COLMAP RADIAL, lens centre fixed at the image centre); every
+  registered frame is undistorted with the estimated terms (valid rectangle, no black border) before any
+  method or the evaluator sees it. Frames that do not register are listed and dropped. The same code
+  prepares pass A and pass B.
+  What the one check showed (a clip built from the DEV scene Nerfbusters aloe, pass A, 150 frames): 150 of
+  150 registered; camera centres within 0.32% of the path length of the dataset's cameras (median 0.16%;
+  control with the dataset cameras shifted by 10 places: 2.4% median). Camera directions differ from the
+  dataset's by a median of 1.36 degrees after the centres-only fit — **above the 1 degree line the check
+  was given** (control: 7.6). A fit that also uses the directions leaves 0.35 degrees, which points to a
+  near-constant tilt, but the cause is not established; the dataset's off-centre lens centre accounts for
+  0.28 degrees at most. Nothing was changed after seeing this. Not tested at all: a real phone clip, HEVC,
+  a stabilised clip, rolling shutter.
 
 ## 20. Weaknesses stated up front
 The builder also wrote the evaluator. Refinement and colour fit read the test photo. Reference cameras
