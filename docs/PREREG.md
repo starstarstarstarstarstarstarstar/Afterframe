@@ -251,9 +251,27 @@ of §7 only (no fitting of geometry to the scan); camera-path error. Owner foota
 odd-numbered ones set the scale, the even-numbered ones are the check.
 
 ## 16. User test
-As in `docs/PLAN.md`, Stage 5c. Primary comparison: pointing error, Afterframe against ordinary video,
-randomisation test over the possible assignments, the place as the unit. One participant: the only sentence
-allowed is "for this person, on these places, pointing error changed by Δ°".
+As in `docs/PLAN.md`, Stage 5c, with the design fixed in code (`afterframe/study`, `docs/STUDY.md`; written and
+tested on 2026-11-11, before any place was chosen or reconstructed and before any answer existed).
+- **Assignment.** Places go to arms by a seeded Latin square (`design.assign`): every block of places holds every
+  arm once. The place list is written into this file at the freeze; the assignment seed and the question seed are
+  the owner-typed seed `S` of section 1, so the builder picks neither.
+- **Questions** come from a fixed seeded rule over reference camera positions and photo names (`questions.generate`),
+  before any bundle of that place exists. A question kind a place cannot support is left out and recorded, never
+  padded. The truth is never written to the answer log.
+- **Primary comparison:** A (Afterframe) against V (ordinary video) on the place mean of pointing error; the place
+  is the unit; exact two-sided randomisation test over all relabelings (`analysis.randomisation_test`); effect =
+  mean(A) − mean(V) with a percentile bootstrap interval over places — crude at 4 places per arm, read as a rough
+  width. Fewer than 4 places in either arm: the primary result is "not testable" and no p-value is given.
+- The smallest reachable p with 4 + 4 places is 2/70 = 0.0286, reached only if every A place beats every V place.
+- Other arm pairs are secondary and uncorrected. P (360 video) shows more than the other arms by construction; A
+  against P is reported, not claimed as like for like.
+- **Method-blind block** (the only blinded part): at least 60 trials, exact two-sided binomial test against 0.5.
+- **Recognition:** accuracy on filmed areas, and the confident-wrong rate (confidence 4 or 5) on never-filmed areas.
+- One participant: the only sentence allowed is "for this person, on these places, pointing error changed by Δ°".
+  Presence and preference answers are reported as opinion.
+- The test's ability to say "no" was checked by simulation (300 seeds): no arm effect gives p ≤ 0.05 in 3.7% of
+  runs, a large effect is found in 100%, shuffled labels 3.0% (`tests/test_study_analysis.py`).
 
 ## 17. Pictures
 Showcase camera path of a scene = its OFF-PATH test cameras in name order, interpolated. Report strips per
