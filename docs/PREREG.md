@@ -8,8 +8,12 @@ results only, and records the sha256 of this file in `runs/ledger.jsonl`, the se
 After the freeze nothing here is edited in place. A change is an **amendment** appended at the bottom with a
 date and a reason; every result says which version it was computed under.
 
-Who may look at what: DEV — freely. VAL — nothing is trained or scored before the freeze (loading checks
-only: image counts and sizes). TEST — not on this disk until the owner launches the sealed run.
+Who may look at what: DEV — freely. VAL — nothing is trained, rendered or scored before the freeze. Allowed
+before the freeze: the evaluator's mechanical ingest (§8: undistort, resize, write the cameras in the common
+layout) and its pass/fail self-checks, reported as image counts, sizes and PASS/FAIL only — no VAL image is
+viewed, no VAL camera statistic, off-path ratio or split size is printed. (Reason: an ingest crash found after
+the freeze would force a code change after the freeze.) TEST — not on this disk until the owner launches the
+sealed run.
 
 ## 1. Scene sets
 `docs/DATA_SPLIT.md` at the freeze commit is the list. DEV and VAL are the rows with that role that are on
