@@ -74,3 +74,67 @@ def two_pass(names_a, names_b):
     if not a or not b:
         raise ValueError("both passes must be non-empty")
     return sorted(a), sorted(b)
+
+
+# --- the one place every step gets its lists from -------------------------------------------------
+
+def sector_start_deg(scene: str, seed: int = 0) -> int:
+    """FROZEN rule for where the held-out sector starts: a hash of the scene name and the split seed.
+
+    Nobody picks the sector by looking at the scene. Whole degrees, 0..359.
+    """
+    import hashlib
+
+    return int(hashlib.sha256(f"{scene}:{seed}".encode()).hexdigest()[:8], 16) % 360
+
+
+def _azimuth_coords(names, w2c):
+    """Camera centres in a frame that does not depend on the world axes.
+
+    The dataset's world frame is arbitrary (COLMAP does not know which way is up), so azimuth is NOT
+    taken in the raw x,z plane. Up = mean of the cameras' own up directions (OpenCV axes: camera y
+    points down, so up = -row 1 of the world-to-camera rotation). Zero azimuth = the direction from
+    the centroid of all cameras to the first camera in sorted-name order; positive = counter-clockwise
+    seen from above. Returns dict name -> (u, 0.0, v), ready for holdout_sector.
+    """
+    import numpy as np
+
+    w2c = np.asarray(w2c, dtype=np.float64)
+    names = list(names)
+    if w2c.shape != (len(names), 4, 4):
+        raise ValueError("w2c must be (len(names), 4, 4)")
+    rot, t = w2c[:, :3, :3], w2c[:, :3, 3]
+    centres = -np.einsum("nji,nj->ni", rot, t)
+    up = -rot[:, 1, :].mean(axis=0)
+    if np.linalg.norm(up) < 0.2:
+        raise ValueError("cameras have no common up direction; a sector split is undefined")
+    up /= np.linalg.norm(up)
+    rel = centres - centres.mean(axis=0)
+    rel -= np.outer(rel @ up, up)
+    first = sorted(range(len(names)), key=lambda i: names[i])[0]
+    e1 = rel[first]
+    if np.linalg.norm(e1) < 1e-9 * (np.abs(rel).max() + 1e-30):
+        raise ValueError("first camera sits on the up axis through the centroid")
+    e1 = e1 / np.linalg.norm(e1)
+    e2 = np.cross(up, e1)
+    return {n: (float(rel[i] @ e1), 0.0, float(rel[i] @ e2)) for i, n in enumerate(names)}
+
+
+def canonical_split(kind: str, scene: str, names, w2c=None, seed: int = 0, k: int = 8):
+    """(train, test) for a scene. Every step calls this; nothing else builds a benchmark split.
+
+    kind "every8": every k-th image in sorted order (interpolation).
+    kind "sector": the SAME number of test images, but one contiguous azimuth sector around the mean
+                   camera up axis, starting at sector_start_deg(scene, seed). Needs w2c (N,4,4, world
+                   to camera, OpenCV axes, aligned with names). The result does not change if the
+                   world frame is rotated, scaled or shifted.
+    """
+    if kind == "every8":
+        return holdout_every(names, k)
+    if kind == "sector":
+        if w2c is None:
+            raise ValueError("the sector split needs camera poses")
+        n_test = len(holdout_every(names, k)[1])
+        coords = _azimuth_coords(names, w2c)
+        return holdout_sector(list(names), coords, n_test, float(sector_start_deg(scene, seed)))
+    raise ValueError(f"unknown split kind {kind!r}")
