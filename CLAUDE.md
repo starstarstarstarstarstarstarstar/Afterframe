@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-11 — Stage 0 environment + first dataset in place; gate G0 not yet passed.
+**Last updated:** 2026-11-11 12:25 — G0 passed (garden 25.94 dB); Stage 1 in progress via prompt queue `pq-20261111-stages`.
 
 ## What it is
 A research build answering one brief ("Braindance"): turn **ordinary phone footage of a place** into
@@ -11,7 +11,41 @@ instead of inventing it, and a benchmark ("OffPath") plus a written report of wh
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
 
-## Current state (2026-11-11 — Stage 0 checkpoint)
+## Current state (2026-11-11 12:25 — G0 passed, Stage 1 running from a prompt queue)
+- **Work is driven by a prompt queue**: run dir `.pq/pq-20261111-stages/` (git-ignored). `QUEUE.md` = the step
+  table, `STATE.json` = which steps are done, `HANDOFF.md` = what each step left for the next (APIs, commands,
+  numbers), `prompts/NN.txt` = the briefs, `steps/NN.report.md` = each step's evidence. Resume with
+  `/prompt-queue --resume pq-20261111-stages`. **Read `HANDOFF.md` before anything else — it is fresher than this card.**
+- **G0 PASSED** (commit `6ed04f9`): our own trainer `afterframe/recon/train_gsplat.py` on the gsplat 1.5.3
+  API + loader `afterframe/ingest/colmap_scene.py`. Garden, `images_4`, 7000 steps, every 8th image held out
+  (24 views): PSNR 25.94 dB · SSIM 0.805 · LPIPS-vgg 0.236 (`runs/g0_garden/metrics.json`).
+  This is a 7k-step run, not yet compared with a published score — that is queue step 02.
+- **Eval core** (commit `8b0378b`): `afterframe/eval/{metrics,calibrate,bootstrap,splits}.py`.
+  Finding: a masked perceptual score (LPIPS) is contaminated by pixels outside the mask (up to 58%); masked
+  PSNR is not. Decision: LPIPS/SSIM are always computed on a composite — method pixels inside the mask, the
+  real photo outside.
+- **GPU job queue** (commit `7b68176`): `tools/gpuq.py`; user unit `afterframe-gpuq` **installed, enabled,
+  active** (`~/.config/systemd/user/afterframe-gpuq.service`). All GPU work goes through it:
+  `ID=$(.venv/bin/python tools/gpuq.py submit --name X -- .venv/bin/python -m …)`, then `… gpuq.py wait $ID`.
+  It refuses to start a job while another process holds > 4 GB of VRAM (seen in tests only, not live).
+- **Dispatched 12:17–12:22, results not in yet:** step 02 (calibration vs published score, garden 30k),
+  step 05 (`docs/LANDSCAPE.md` + `docs/CAPTURE.md`), step 10 (export + browser viewer spike with Spark).
+  Briefs written and waiting: 06 (scene sets + downloads), 07 (observed mask + novelty angle), 08 (frame
+  alignment + capped test-camera refinement).
+- **Not done:** no off-path number exists. No null baseline scored. No PREREG. No viewer verified. No method
+  bake-off. Only one scene (garden) has ever been trained.
+- **Permission rule for cloned-repo builds: NOT applied.** The owner said to add it; the classifier refused
+  the edit to `~/.claude/settings.json` (2026-11-11 12:08) and it was not worked around. The owner can apply
+  it by hand (the `jq` line is in the wiki page). Until then repo-only candidates stay
+  "unsupported here — owner permission pending".
+
+### Next (in order)
+1. Collect steps 02 / 05 / 10; dispatch 07 + 08 (GPU via queue) and 06 (downloads).
+2. Write and dispatch 09 (nulls + band curves, first off-path table on garden), 11 (second depth source),
+   12 (DEV table over all DEV scenes + `docs/PREREG.md` → gate G1).
+3. Stage 2 bake-off (A1 must estimate its own cameras from training images only), then G2.
+
+## Earlier state (2026-11-11 — Stage 0 checkpoint)
 - Own git repo (`git init` inside this folder; branch `main`). One commit: the Stage 0 checkpoint.
 - **Environment works**: `.venv` (uv, Python 3.11.15), torch 2.14.1+cu130, **gsplat 1.5.3 from PyPI**
   (compiles its GPU code on first use against system `nvcc` 13.0 / gcc 15.2.1 — 71.7 s, then cached).
