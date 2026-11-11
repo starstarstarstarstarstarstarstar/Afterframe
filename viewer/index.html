@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Afterframe viewer (spike)</title>
+<title>Afterframe viewer</title>
 <style>html,body{margin:0;height:100%;background:#101214;overflow:hidden}canvas{display:block}
-#hud{position:fixed;left:12px;top:10px;font:13px/1.4 ui-monospace,monospace;color:#e8e8e8;background:#0009;padding:6px 10px;border-radius:4px;white-space:pre}</style>
-</head><body><div id="hud">loading…</div><script type="module" src="/src/main.ts"></script></body></html>
+#photo{position:fixed;top:0;display:none;pointer-events:none;z-index:1}#hud{z-index:2;position:fixed;left:12px;top:10px;font:13px/1.4 ui-monospace,monospace;color:#e8e8e8;background:#0009;padding:6px 10px;border-radius:4px;white-space:pre}</style>
+</head><body><img id="photo" alt=""><div id="hud">loading…</div><script type="module" src="/src/main.ts"></script></body></html>
