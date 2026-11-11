@@ -117,3 +117,154 @@ def test_peak_vram_sampled_from_child_tree(tmp_path):
         subprocess.Popen = orig
     end = [e for e in ledger(q) if e["event"] == "end"][-1]
     assert end["peak_vram_mib"] == 1234
+
+
+# ---------------------------------------------------------------- priority / small lane / pause
+def starts(q):
+    return [e["id"] for e in ledger(q) if e["event"] == "start"]
+
+
+def ev(q, kind, jid):
+    return [e for e in ledger(q) if e["event"] == kind and e["id"] == jid][0]
+
+
+def mkm(tmp_path, probe=lambda: [], mem=lambda: (24000, 1000)):
+    return gpuq.Queue(root=tmp_path, probe=probe, mem_probe=mem, sleep=lambda s: None, sample_s=0.1)
+
+
+def test_priority_order_normal_before_low(tmp_path):
+    q = mk(tmp_path)
+    l1 = q.submit("l1", [PY, "-c", "pass"], needs_gpu=False, cwd=tmp_path, priority="low")
+    n1 = q.submit("n1", [PY, "-c", "pass"], needs_gpu=False, cwd=tmp_path)
+    l2 = q.submit("l2", [PY, "-c", "pass"], needs_gpu=False, cwd=tmp_path, priority="low")
+    n2 = q.submit("n2", [PY, "-c", "pass"], needs_gpu=False, cwd=tmp_path)
+    st = {}
+    while q.step(st):
+        pass
+    assert starts(q) == [n1, n2, l1, l2]
+    assert [e["priority"] for e in ledger(q) if e["event"] == "start"] == ["normal", "normal", "low", "low"]
+
+
+def test_job_json_without_priority_is_normal(tmp_path):
+    q = mk(tmp_path)
+    low = q.submit("low", [PY, "-c", "pass"], needs_gpu=False, cwd=tmp_path, priority="low")
+    old = q.submit("old", [PY, "-c", "pass"], needs_gpu=False, cwd=tmp_path)
+    job = json.loads(q.path("pending", old).read_text())
+    del job["priority"], job["small"]  # what a job written by the previous version looks like
+    q.path("pending", old).write_text(json.dumps(job))
+    q.step({})
+    assert starts(q) == [old]
+    assert q.find(low)[0] == "pending"
+
+
+def test_small_runs_beside_big_second_small_waits(tmp_path):
+    q = mkm(tmp_path)
+    big = q.submit("big", [PY, "-c", "import time; time.sleep(3)"], needs_gpu=False, cwd=tmp_path)
+    s1 = q.submit("s1", [PY, "-c", "import time; time.sleep(1)"], needs_gpu=False, cwd=tmp_path, small=True)
+    s2 = q.submit("s2", [PY, "-c", "import time; time.sleep(0.3)"], needs_gpu=False, cwd=tmp_path, small=True)
+    seen = []
+    orig = q._small_tick
+
+    def spy():
+        seen.append((len(q.list("running")), [j["id"] for j in q.list("running")]))
+        orig()
+
+    q._small_tick = spy
+    assert q.step({}) is True          # runs the big job synchronously
+    q.join_small()
+    q.step({}); q.join_small()
+    assert any(big in ids and s1 in ids for _, ids in seen)    # both running at once
+    assert not any(s1 in ids and s2 in ids for _, ids in seen)  # never two small at a time
+    assert ev(q, "start", s1)["ts"] < ev(q, "end", big)["ts"]
+    assert ev(q, "start", s2)["ts"] >= ev(q, "end", s1)["ts"]
+    assert all(q.find(x)[0] == "done" for x in (big, s1, s2))
+    assert ev(q, "start", s1)["lane"] == "small" and ev(q, "start", big)["lane"] == "big"
+
+
+def test_small_waits_for_free_memory(tmp_path):
+    free = {"mib": 4095}
+    q = mkm(tmp_path, mem=lambda: (24000, 24000 - free["mib"]))
+    s = q.submit("s", [PY, "-c", "pass"], needs_gpu=True, cwd=tmp_path, small=True)
+    for _ in range(3):
+        q.step({})
+        q.join_small()
+    assert q.find(s)[0] == "pending"
+    assert not [e for e in ledger(q) if e["event"] in ("BLOCKED", "end")]
+    free["mib"] = 4096
+    q.step({})
+    q.join_small()
+    assert q.find(s)[0] == "done"
+
+
+def test_foreign_blocks_big_once_own_small_does_not(tmp_path):
+    q = None
+    foreign = []
+
+    def probe():  # the queue's own small job holds 5000 MiB; plus any foreign rows
+        return [(p, 5000) for p in q.own_pids()] + list(foreign)
+
+    q = mkm(tmp_path, probe=probe)
+    s = q.submit("s", [PY, "-c", "import time; time.sleep(1.5)"], needs_gpu=True, cwd=tmp_path, small=True)
+    b = q.submit("b", [PY, "-c", "pass"], needs_gpu=True, cwd=tmp_path)
+    st = {}
+    q._small_tick()
+    time.sleep(0.5)                    # small job is running and "holds" 5000 MiB
+    assert q.find(s)[0] == "running"
+    assert q.step(st) is True          # own small job does not trip the gate
+    assert not [e for e in ledger(q) if e["event"] == "BLOCKED"]
+    q.join_small()
+    b2 = q.submit("b2", [PY, "-c", "pass"], needs_gpu=True, cwd=tmp_path)
+    foreign.append((99999, 6400))
+    for _ in range(4):
+        assert q.step(st) is False
+    blocked = [e for e in ledger(q) if e["event"] == "BLOCKED"]
+    assert len(blocked) == 1 and blocked[0]["pid"] == 99999 and blocked[0]["id"] == b2
+
+
+def test_small_timeout_kills_group_and_fails(tmp_path):
+    bystander = subprocess.Popen([PY, "-c", "import time; time.sleep(60)"])
+    try:
+        q = mkm(tmp_path)
+        s = q.submit("s", [PY, "-c", "import time; time.sleep(60)"], needs_gpu=False, cwd=tmp_path,
+                     small=True, timeout_s=1)
+        assert q.find(s)[1]["timeout_s"] == 1
+        d = q.submit("d", [PY, "-c", "pass"], needs_gpu=False, cwd=tmp_path, small=True)
+        assert q.find(d)[1]["timeout_s"] == gpuq.SMALL_TIMEOUT_S   # default capped to 900
+        t0 = time.time()
+        q.step({})
+        q.join_small()
+        assert time.time() - t0 < 15
+        st, j = q.find(s)
+        assert st == "failed" and j["reason"] == "timeout"
+        assert ev(q, "end", s)["reason"] == "timeout"
+        assert bystander.poll() is None
+    finally:
+        bystander.kill()
+        bystander.wait()
+
+
+def test_pause_blocks_both_lanes_until_resume(tmp_path):
+    q = mkm(tmp_path)
+    b = q.submit("b", [PY, "-c", "pass"], needs_gpu=False, cwd=tmp_path)
+    s = q.submit("s", [PY, "-c", "pass"], needs_gpu=False, cwd=tmp_path, small=True)
+    q.pause_file.write_text("x")
+    assert q.paused()
+    for _ in range(3):
+        assert q.step({}) is False
+        q.join_small()
+    assert q.find(b)[0] == "pending" and q.find(s)[0] == "pending"
+    q.pause_file.unlink()
+    assert q.step({}) is True
+    q.join_small()
+    assert q.find(b)[0] == "done" and q.find(s)[0] == "done"
+
+
+def test_cli_pause_resume_status(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(gpuq, "REPO", tmp_path)
+    assert gpuq.main(["pause"]) == 0
+    assert (tmp_path / "runs/queue/PAUSE").exists()
+    capsys.readouterr()
+    gpuq.main(["status"])
+    assert capsys.readouterr().out.splitlines()[0].startswith("PAUSED")
+    assert gpuq.main(["resume"]) == 0
+    assert not (tmp_path / "runs/queue/PAUSE").exists()

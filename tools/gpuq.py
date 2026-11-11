@@ -4,10 +4,13 @@
 Layout:  runs/queue/{pending,running,done,failed}/<id>.json , runs/queue/logs/<id>.log
 Ledger:  runs/ledger.jsonl  (submit / start / end / BLOCKED lines)
 
-    gpuq.py submit --name X [--no-gpu] [--timeout S] [--cwd D] -- cmd ...   -> prints id
-    gpuq.py status | wait <id> | cancel <id> | serve
+    gpuq.py submit --name X [--no-gpu] [--timeout S] [--cwd D] [--priority normal|low] [--small] -- cmd ...
+    gpuq.py status | wait <id> | cancel <id> | serve | pause | resume
 
-`serve` runs one job at a time, oldest first. Before a needs_gpu job it refuses to start while any
+`serve` runs one big job at a time, in order (priority, submitted, id): every normal job before any low
+job, nothing pre-empted. `--small` declares < 3 GB VRAM and < 15 min: one small job may run beside the big
+one (hard timeout 900 s) once the card has >= 4096 MiB free. If <queue dir>/PAUSE exists nothing new starts
+in either lane (running jobs finish). Before a big needs_gpu job it refuses to start while any
 process that is not the queue's own child holds more than 4096 MiB of VRAM (ledger BLOCKED, once per
 episode, recheck every 30 s). It never kills, signals or renices anything it did not start.
 """
@@ -17,12 +20,16 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 GATE_MIB = 4096
+SMALL_FREE_MIB = 4096
+SMALL_TIMEOUT_S = 900
+PRIORITIES = ("normal", "low")
 STATES = ("pending", "running", "done", "failed")
 
 
@@ -43,6 +50,22 @@ def real_probe():
             except ValueError:
                 pass
     return rows
+
+
+def real_mem_probe():
+    """(total_MiB, used_MiB) of GPU 0 via nvidia-smi, or None if unavailable."""
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", "--query-gpu=memory.total,memory.used", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=20).stdout.splitlines()[0]
+        t, u = [int(float(x.strip())) for x in out.split(",")[:2]]
+        return t, u
+    except Exception:
+        return None
+
+
+def prio_rank(job):
+    return 1 if job.get("priority", "normal") == "low" else 0
 
 
 def descendants(pid):
@@ -77,11 +100,15 @@ def pid_alive(pid):
 
 
 class Queue:
-    def __init__(self, root=None, probe=real_probe, sleep=time.sleep, poll_s=30, sample_s=5):
+    def __init__(self, root=None, probe=real_probe, sleep=time.sleep, poll_s=30, sample_s=5,
+                 mem_probe=real_mem_probe):
         self.root = Path(root) if root else REPO / "runs"
         self.q = self.root / "queue"
         self.ledger = self.root / "ledger.jsonl"
         self.probe, self.sleep, self.poll_s, self.sample_s = probe, sleep, poll_s, sample_s
+        self.mem_probe = mem_probe
+        self._children = {}      # job id -> Popen of the jobs this queue started
+        self._small_thread = None
         for s in STATES + ("logs",):
             (self.q / s).mkdir(parents=True, exist_ok=True)
 
@@ -96,27 +123,57 @@ class Queue:
 
     def find(self, jid):
         for s in STATES:
-            if self.path(s, jid).exists():
+            try:
                 return s, json.loads(self.path(s, jid).read_text())
+            except (FileNotFoundError, json.JSONDecodeError):
+                continue
         return None, None
 
     def list(self, state):
-        jobs = [json.loads(p.read_text()) for p in (self.q / state).glob("*.json")]
-        return sorted(jobs, key=lambda j: (j["submitted"], j["id"]))
+        jobs = []
+        for p in (self.q / state).glob("*.json"):
+            try:                      # the small-lane thread moves files while we list
+                jobs.append(json.loads(p.read_text()))
+            except (FileNotFoundError, json.JSONDecodeError):
+                pass
+        return sorted(jobs, key=lambda j: (prio_rank(j), j["submitted"], j["id"]))
+
+    @property
+    def pause_file(self):
+        return self.q / "PAUSE"
+
+    def paused(self):
+        return self.pause_file.exists()
+
+    def own_pids(self):
+        """pids of every process tree this queue started and that is still running."""
+        out = set()
+        for proc in list(self._children.values()):
+            if proc.poll() is None:
+                out |= descendants(proc.pid)
+        return out
 
     def move(self, job, src, dst):
-        self.path(dst, job["id"]).write_text(json.dumps(job, indent=1))
+        tmp = self.q / dst / f"{job['id']}.tmp"          # atomic: readers never see half a file
+        tmp.write_text(json.dumps(job, indent=1))
+        os.replace(tmp, self.path(dst, job["id"]))
         self.path(src, job["id"]).unlink(missing_ok=True)
 
     # ---- client side
-    def submit(self, name, cmd, needs_gpu=True, timeout_s=86400, cwd=None, env=None):
+    def submit(self, name, cmd, needs_gpu=True, timeout_s=86400, cwd=None, env=None,
+               priority="normal", small=False):
+        if priority not in PRIORITIES:
+            raise ValueError(f"priority must be one of {PRIORITIES}")
+        if small:
+            timeout_s = min(int(timeout_s), SMALL_TIMEOUT_S)
         ts = time.time()
         jid = time.strftime("%Y%m%d-%H%M%S", time.gmtime(ts)) + "-" + uuid.uuid4().hex[:6]
         job = {"id": jid, "name": name, "cmd": list(cmd), "cwd": str(cwd or os.getcwd()),
                "env": env or {}, "needs_gpu": bool(needs_gpu), "timeout_s": int(timeout_s),
-               "submitted": ts}
+               "submitted": ts, "priority": priority, "small": bool(small)}
         self.path("pending", jid).write_text(json.dumps(job, indent=1))
-        self.log(event="submit", id=jid, name=name, cmd=job["cmd"], needs_gpu=job["needs_gpu"])
+        self.log(event="submit", id=jid, name=name, cmd=job["cmd"], needs_gpu=job["needs_gpu"],
+                 lane=self.lane(job), priority=priority)
         return jid
 
     def cancel(self, jid):
@@ -150,6 +207,10 @@ class Queue:
             self.move(job, "running", "failed")
             self.log(event="end", id=job["id"], exit_code=None, reason="daemon restarted")
 
+    @staticmethod
+    def lane(job):
+        return "small" if job.get("small") else "big"
+
     def blocker(self, own_pids=()):
         for pid, mib in self.probe():
             if pid not in own_pids and mib > GATE_MIB:
@@ -158,6 +219,9 @@ class Queue:
 
     def run_one(self, job):
         """Run job to completion (gate already passed). Returns exit code."""
+        lane = self.lane(job)
+        if lane == "small":
+            job["timeout_s"] = min(job["timeout_s"], SMALL_TIMEOUT_S)
         self.move(job, "pending", "running")
         logf = open(self.q / "logs" / f"{job['id']}.log", "ab")
         env = {**os.environ, **job.get("env", {})}
@@ -171,11 +235,14 @@ class Queue:
             logf.write(f"spawn failed: {e}\n".encode())
             job.update(exit_code=127, reason=f"spawn failed: {e}")
             self.move(job, "running", "failed")
-            self.log(event="end", id=job["id"], exit_code=127, wall_s=0, peak_vram_mib=0)
+            self.log(event="end", id=job["id"], exit_code=127, wall_s=0, peak_vram_mib=0, lane=lane,
+                     priority=job.get("priority", "normal"))
             return 127
         job["pid"] = proc.pid
+        self._children[job["id"]] = proc
         self.path("running", job["id"]).write_text(json.dumps(job, indent=1))
-        self.log(event="start", id=job["id"], name=job["name"], pid=proc.pid)
+        self.log(event="start", id=job["id"], name=job["name"], pid=proc.pid, lane=lane,
+                 priority=job.get("priority", "normal"))
         peak, timed_out, next_sample = 0, False, 0.0
         while proc.poll() is None:
             now = time.time()
@@ -187,8 +254,11 @@ class Queue:
                 own = descendants(proc.pid)
                 peak = max(peak, sum(m for p, m in self.probe() if p in own))
                 next_sample = now + self.sample_s
+            if lane == "big":
+                self._small_tick()   # the small lane keeps being served while a big job runs
             time.sleep(0.2)
         rc = proc.wait()
+        self._children.pop(job["id"], None)
         logf.close()
         wall = round(time.time() - t0, 2)
         job.update(exit_code=rc, wall_s=wall, peak_vram_mib=peak)
@@ -196,6 +266,7 @@ class Queue:
             job["reason"] = "timeout"
         self.move(job, "running", "done" if rc == 0 and not timed_out else "failed")
         self.log(event="end", id=job["id"], exit_code=rc, wall_s=wall, peak_vram_mib=peak,
+                 lane=lane, priority=job.get("priority", "normal"),
                  **({"reason": "timeout"} if timed_out else {}))
         return rc
 
@@ -215,19 +286,43 @@ class Queue:
         except ProcessLookupError:
             pass
 
+    def _small_tick(self):
+        """Start the next small job if the lane is free, not paused, and >= 4096 MiB are free."""
+        if self.paused() or (self._small_thread and self._small_thread.is_alive()):
+            return
+        small = [j for j in self.list("pending") if j.get("small")]
+        if not small:
+            return
+        job = small[0]
+        if job["needs_gpu"]:
+            mem = self.mem_probe()
+            if mem is None or mem[0] - mem[1] < SMALL_FREE_MIB:
+                return   # waits; never fails for lack of memory
+        self._small_thread = threading.Thread(target=self.run_one, args=(job,), daemon=True)
+        self._small_thread.start()
+
+    def join_small(self, timeout=None):
+        t = self._small_thread
+        if t:
+            t.join(timeout)
+
     def step(self, state):
-        """One scheduling decision. state is a dict carrying 'blocked_on'. Returns True if a job ran."""
-        pending = self.list("pending")
+        """One scheduling decision. state is a dict carrying 'blocked_on'. Returns True if a big job ran."""
+        if self.paused():
+            return False
+        self._small_tick()
+        pending = [j for j in self.list("pending") if not j.get("small")]
         if not pending:
             state["blocked_on"] = None
             return False
         job = pending[0]
         if job["needs_gpu"]:
-            b = self.blocker()
+            b = self.blocker(self.own_pids())
             if b:
                 if state.get("blocked_on") != (job["id"], b[0]):
                     state["blocked_on"] = (job["id"], b[0])
-                    self.log(event="BLOCKED", id=job["id"], pid=b[0], used_mib=b[1], gate_mib=GATE_MIB)
+                    self.log(event="BLOCKED", id=job["id"], pid=b[0], used_mib=b[1], gate_mib=GATE_MIB,
+                             lane="big", priority=job.get("priority", "normal"))
                 return False
         state["blocked_on"] = None
         self.run_one(job)
@@ -252,9 +347,14 @@ def main(argv=None):
     s.add_argument("--no-gpu", action="store_true")
     s.add_argument("--timeout", type=int, default=86400)
     s.add_argument("--cwd", default=None)
+    s.add_argument("--priority", choices=PRIORITIES, default="normal")
+    s.add_argument("--small", action="store_true",
+                   help="declares < 3 GB VRAM and < 15 min; runs beside a big job (timeout capped at 900 s)")
     s.add_argument("job_cmd", nargs=argparse.REMAINDER)
     sub.add_parser("status")
     sub.add_parser("serve")
+    sub.add_parser("pause")
+    sub.add_parser("resume")
     w = sub.add_parser("wait")
     w.add_argument("id")
     c = sub.add_parser("cancel")
@@ -265,11 +365,19 @@ def main(argv=None):
         cmd = a.job_cmd[1:] if a.job_cmd[:1] == ["--"] else a.job_cmd
         if not cmd:
             ap.error("no command given after --")
-        print(q.submit(a.name, cmd, needs_gpu=not a.no_gpu, timeout_s=a.timeout, cwd=a.cwd))
+        print(q.submit(a.name, cmd, needs_gpu=not a.no_gpu, timeout_s=a.timeout, cwd=a.cwd,
+                       priority=a.priority, small=a.small))
     elif a.cmd == "status":
+        if q.paused():
+            print("PAUSED (no new job starts; resume with `gpuq.py resume`)")
         for st in STATES:
             for j in q.list(st):
-                extra = f" exit={j['exit_code']}" if "exit_code" in j else ""
+                extra = ""
+                if st == "pending":
+                    extra += f" [{j.get('priority', 'normal')}]"
+                if j.get("small"):
+                    extra += " [small]"
+                extra += f" exit={j['exit_code']}" if "exit_code" in j else ""
                 extra += f" ({j['reason']})" if "reason" in j else ""
                 print(f"{st:8s} {j['id']} {j['name']}{extra}")
     elif a.cmd == "wait":
@@ -278,6 +386,12 @@ def main(argv=None):
         ok = q.cancel(a.id)
         print("cancelled" if ok else "not pending")
         return 0 if ok else 1
+    elif a.cmd == "pause":
+        q.pause_file.write_text(str(time.time()))
+        print("paused")
+    elif a.cmd == "resume":
+        q.pause_file.unlink(missing_ok=True)
+        print("resumed")
     elif a.cmd == "serve":
         q.serve()
     return 0

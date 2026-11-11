@@ -104,3 +104,10 @@ npm (registry, installed in `viewer/`, lockfile committed): `@sparkjsdev/spark` 
 `@types/three` 0.180.0, `vite` 8.3.8, `typescript` 7.0.2, `@playcanvas/splat-transform` 3.11.1 (PLY -> SPZ; SPZ keeps splat order, SOG reorders).
 Measurement browser: Playwright-core 1.65.0 driving `~/.cache/ms-playwright/chromium-1243` headed in the agent screen
 (the chrome-devtools MCP could not find `/opt/google/chrome/chrome`). Dev server: `~/.local/bin/dev-server.sh afterframe start|stop` (port 5391; registry line added there).
+
+## GPU queue lanes (2026-11-11, step 18)
+`tools/gpuq.py submit --priority {normal,low}` (normal jobs always start before low ones; nothing is pre-empted),
+`--small` (declares < 3 GB VRAM and < 15 min; one small job may run beside the big job, timeout capped at 900 s,
+starts only with >= 4096 MiB free), `gpuq.py pause` / `resume` (file `runs/queue/PAUSE`: nothing new starts in
+either lane). The foreign-process gate (> 4096 MiB, big jobs only) ignores the queue's own children. Safe unit
+restart: `pause`, wait until `runs/queue/running/` is empty, restart `afterframe-gpuq`, `resume`.
