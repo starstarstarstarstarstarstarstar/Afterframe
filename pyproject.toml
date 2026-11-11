@@ -1,0 +1,15 @@
+[project]
+name = "afterframe"
+version = "0.0.1"
+description = "Ordinary footage -> explorable place, with a benchmark of how far off the camera path the result stays true."
+requires-python = ">=3.11,<3.12"
+# The environment is built by the steps in docs/PINS.md (torch comes from the
+# PyTorch CUDA 13 index, so it is not resolvable from PyPI alone).
+# Exact versions: docs/requirements.lock.txt
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.setuptools.packages.find]
+include = ["afterframe*"]
