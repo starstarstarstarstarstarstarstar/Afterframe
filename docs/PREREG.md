@@ -153,7 +153,7 @@ keep the sector, so no list used so far has changed (garden: 161 train / 24 test
     failure of the method: that scene is "pending" and its comparison "incomplete" (§13). The floor is
     written only by `afterframe.eval.floor_dev`, from that recorded evidence — never from a typed flag,
     never over a real score.
-  - **Out of memory beside company is the machine's failure — written 2026-11-11 17:35, after ONE such
+  - **Out of memory beside company is the machine's failure — written 2026-11-11 17:31, after ONE such
     failure had been seen and before its re-run** (draft: the owner may overturn it). What was seen: the
     baseline's first off-path training on garden (DEV, queue job `20261111-194024-2bb215`) ended in a CUDA
     out-of-memory error with the training itself holding 14.45 GiB, eight other processes holding
