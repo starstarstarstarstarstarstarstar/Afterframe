@@ -4,10 +4,11 @@
 Layout:  runs/queue/{pending,running,done,failed}/<id>.json , runs/queue/logs/<id>.log
 Ledger:  runs/ledger.jsonl  (submit / start / end / BLOCKED lines)
 
-    gpuq.py submit --name X [--no-gpu] [--timeout S] [--cwd D] [--priority normal|low] [--small] -- cmd ...
+    gpuq.py submit --name X [--no-gpu] [--timeout S] [--cwd D] [--priority high|normal|low] [--small] -- cmd ...
     gpuq.py status | wait <id> | cancel <id> | serve | pause | resume
 
 `serve` runs one big job at a time, in order (priority, submitted, id): every normal job before any low
+(and every `high` job before those: `high` is for jobs of a few minutes that unblock work; its timeout is capped at 900 s)
 job, nothing pre-empted. `--small` declares < 3 GB VRAM and < 15 min: one small job may run beside the big
 one (hard timeout 900 s) once the card has >= 4096 MiB free. Both declarations are enforced on the small job
 itself: sampled every second, it is stopped (state failed, reason "small lane limit") above 3072 MiB. If <queue dir>/PAUSE exists nothing new starts
@@ -32,7 +33,8 @@ SMALL_FREE_MIB = 4096
 SMALL_TIMEOUT_S = 900
 SMALL_LIMIT_MIB = 3072     # what `--small` declares; a small job holding more is stopped (it is our own child)
 SMALL_SAMPLE_S = 1.0
-PRIORITIES = ("normal", "low")
+PRIORITIES = ("high", "normal", "low")
+HIGH_TIMEOUT_S = 900       # "high" jumps the line, so it is for short jobs only: its timeout is capped
 STATES = ("pending", "running", "done", "failed")
 
 
@@ -68,7 +70,7 @@ def real_mem_probe():
 
 
 def prio_rank(job):
-    return 1 if job.get("priority", "normal") == "low" else 0
+    return {"high": 0, "normal": 1, "low": 2}.get(job.get("priority", "normal"), 1)
 
 
 def descendants(pid):
@@ -167,6 +169,8 @@ class Queue:
                priority="normal", small=False):
         if priority not in PRIORITIES:
             raise ValueError(f"priority must be one of {PRIORITIES}")
+        if priority == "high":
+            timeout_s = min(int(timeout_s), HIGH_TIMEOUT_S)
         if small:
             timeout_s = min(int(timeout_s), SMALL_TIMEOUT_S)
         ts = time.time()

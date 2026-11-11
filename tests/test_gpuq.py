@@ -145,6 +145,19 @@ def test_priority_order_normal_before_low(tmp_path):
     assert [e["priority"] for e in ledger(q) if e["event"] == "start"] == ["normal", "normal", "low", "low"]
 
 
+def test_high_runs_before_normal_and_its_timeout_is_capped(tmp_path):
+    q = mkm(tmp_path)
+    n = q.submit("n", [PY, "-c", "pass"], needs_gpu=False, cwd=tmp_path)
+    lo = q.submit("lo", [PY, "-c", "pass"], needs_gpu=False, cwd=tmp_path, priority="low")
+    h = q.submit("h", [PY, "-c", "pass"], needs_gpu=False, cwd=tmp_path, priority="high", timeout_s=86400)
+    assert q.find(h)[1]["timeout_s"] == gpuq.HIGH_TIMEOUT_S
+    assert q.find(n)[1]["timeout_s"] == 86400          # control: a normal job keeps its own timeout
+    st = {}
+    while q.step(st):
+        pass
+    assert starts(q) == [h, n, lo]
+
+
 def test_job_json_without_priority_is_normal(tmp_path):
     q = mk(tmp_path)
     low = q.submit("low", [PY, "-c", "pass"], needs_gpu=False, cwd=tmp_path, priority="low")
