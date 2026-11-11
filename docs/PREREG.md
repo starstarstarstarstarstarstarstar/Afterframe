@@ -162,6 +162,19 @@ Several cameras: where a scene's images come from more than one camera or size (
 each image keeps its own intrinsics and all are cropped from the top-left to the common size — a crop that
 moves no principal point. Methods get no intrinsics; they estimate their own.
 
+**Accepting a scene.** A scene enters a table only if the ingest's self-checks pass on the files every method
+will be given (`afterframe/ingest/checks.py`, constants there): (1) image count, finite poses, proper rotations;
+(3) the written scene loads again through the common loader; (5) **reprojection** — the dataset's own 2-D
+observations, carried through the ingest's own pixel mapping, land within 1.0 px (median) of its 3-D points
+projected with the written cameras, while two deliberately wrong versions (an axis flip left out; each image
+given the pose of the image 10 places on) are more than 20 px off; (2R) **image content** — for image pairs
+chosen from poses alone, the share of feature matches that agree with the written cameras is at least 0.9 of
+the share reached by a geometry fitted to those matches themselves, while two wrong versions reach at most
+0.5; fewer than 6 usable pairs is a fail. No check uses a method's output. For VAL and TEST scenes only
+PASS/FAIL leaves the check. A scene that fails is not used and is not looked into before the freeze; a TEST
+scene that fails is logged and replaced by the next in the order (§1). Laser coverage is reported for DEV but
+does not decide: pixels without laser depth are "unknown" (§3), and their share is printed.
+
 Owner footage has no calibrated lens. How its frames are prepared is slot S8 (§19).
 
 ## 9. Do-nothing baselines and the ceiling (scored beside every method)
@@ -281,3 +294,13 @@ A rule above was broken once: on 2026-11-11 the ingest step's report printed thr
 the axis check, about 0.02) where only PASS/FAIL was allowed. No VAL image was viewed and nothing was
 trained, rendered or scored; the numbers are outputs of ingest self-checks, not of any method. They are
 listed here so a reader can weigh it.
+The scene-acceptance rule of §8 is a second version. The first image check failed two scenes (art, DEV;
+century, VAL) and was then found to rest on a control that cannot work: leaving out the axis flip gives the
+true geometry with the image mirrored, and for two cameras that differ by a sideways move that is the same
+geometry — shown on synthetic cameras, where the "wrong" version kept over 95% of matches. The replacement
+(checks 5 and 2R, thresholds 1.0 px / 20 px / 0.9 / 0.5) was written down before it was run on any scene and
+no threshold was changed afterwards. It was, however, written knowing which scenes the first version had
+failed. Under it art and century pass and **electro (VAL) fails** — on our files and again on the dataset's
+own images with the dataset's own cameras — so electro is out of VAL. Why it fails is not known: VAL
+statistics are withheld and the scene was not looked at. VAL is therefore 4 scenes with cameras
+(delivery_area, car, century, flowers) plus Church if its cameras can be computed.
