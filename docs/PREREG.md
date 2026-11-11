@@ -10,7 +10,8 @@ date and a reason; every result says which version it was computed under.
 
 Who may look at what: DEV — freely. VAL — nothing is trained, rendered or scored before the freeze. Allowed
 before the freeze: the evaluator's mechanical ingest (§8: undistort, resize, write the cameras in the common
-layout) and its pass/fail self-checks, reported as image counts, sizes and PASS/FAIL only — no VAL image is
+layout; for a scene that ships no cameras, the evaluator's own registration over all its images, §3) and its
+pass/fail self-checks, reported as image counts, sizes and PASS/FAIL only — no VAL image is
 viewed, no VAL camera statistic, off-path ratio or split size is printed. (Reason: an ingest crash found after
 the freeze would force a code change after the freeze.) TEST — not on this disk until the owner launches the
 sealed run.
@@ -78,6 +79,13 @@ keep the sector, so no list used so far has changed (garden: 161 train / 24 test
   registration over all images.
 - Reference depth, in order of trust: laser scan → multi-view stereo → depth rendered from a model trained
   on all images ("oracle depth", flagged as weakest).
+- **One depth source per scene, never mixed inside a scene**: the most trusted source that scene has, for the
+  test frame and for every training frame alike. A pixel that source does not cover is unknown, even where
+  a weaker source has a depth for it — mixing would turn a disagreement between two sources into
+  "unobserved". Where a scene has a second source, the masks are also built from it alone and the primary
+  metric is printed from both (the check below). Written 2026-11-11, when masks existed for garden only
+  (oracle depth) and for no scene with a laser scan. Cost, known in advance: on courtyard (DEV) the laser
+  covers 0.660 of the pixels, so about a third of each photo is unknown there and enters no masked number.
 - A pixel of a test image is **observed** if its surface point projects inside at least 2 training frames
   and the reference depth seen from each of those frames agrees with the point's depth within 1%.
   **Unobserved**: reference depth exists and the test fails. **Unknown**: no reference depth; excluded from
@@ -203,6 +211,11 @@ The candidate with the highest lower interval bound on the primary metric agains
 finish on every VAL scene · take no more than 60 minutes per scene · render at 60 frames per second or
 more at 1920×1080 on this desktop · use only commercially usable code and weights on the shipped path.
 If no candidate is "better" than A1, A1 plus the honesty layer ships and the report says so.
+VAL will hold fewer than 8 scenes (6 are on disk as this is written — two of them, century and Church, not
+yet cleared for use — and no VAL scene has been scored), so
+by §10 the VAL label can never read "better". For this choice only, `underpowered: candidate ahead` — all
+four conditions of row 2 met — is enough to be chosen. Choosing is not claiming: the word "better" can only
+come from the sealed TEST run with at least 8 scenes, and the report says which label the choice rested on.
 
 ## 14. Is the "not filmed" layer telling the truth (VAL)
 Per 16×16-pixel block of the OFF-PATH test images: the viewer's support value against the method's mean
