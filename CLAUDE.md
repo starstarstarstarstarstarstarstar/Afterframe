@@ -110,7 +110,9 @@ Rebuild steps and every version: `docs/PINS.md`.
   signatures with `help()`, not from the clone.
 - `unzip … && for s in */; do [ -d "$s/sparse/0" ] && …; done` exits 1 when the last folder fails the
   test — that is not an unzip failure. Verify with `unzip -tq`.
-- Mip-NeRF 360 `flowers` and `treehill` are not public; the zip holds 7 scenes, not 9.
+- Mip-NeRF 360: the main zip holds 7 scenes, not 9. A second archive `360_extra_scenes.zip` exists
+  (4,488,140,217 bytes, HEAD-checked 2026-11-11; `docs/LANDSCAPE.md` lists `flowers` + `treehill` inside).
+  **Those two are sealed-TEST-pool scenes: never download, list or open that zip before the freeze.**
 - Run Python that reads downloaded data with `-I`; keep our scripts out of `data/`.
 
 ## Go deeper
