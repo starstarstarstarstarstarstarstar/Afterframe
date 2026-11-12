@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-11 16:40 — six executors running; A5 built, players built, 0 usable 360 places so far; still no baseline number; resume `pq-20261111-stages`.
+**Last updated:** 2026-11-11 19:00 — first A1 number (garden on-path 28.27 dB); off-path re-running; TEST door on a branch under review; resume `pq-20261111-stages`.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -12,6 +12,79 @@ pipeline (video → scene bundle), a browser viewer that shows what was never fi
 instead of inventing it, and a benchmark ("OffPath") plus a written report of what failed.
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
+
+## Current state (2026-11-11 19:00 — first baseline number exists (on-path only); off-path training re-running; sealed-TEST door built on a branch, under review; one executor running)
+- **Resume with `/prompt-queue --resume pq-20261111-stages`.** In `.pq/pq-20261111-stages/`: `HANDOFF.md` = freshest record,
+  `API.md` = signatures and numbers of finished steps (and "orchestrator notes 18:40"), `STATE.json`, `QUEUE.md` (steps 01–52).
+- **What exists as a number:** baseline A1 on its own cameras, garden (DEV), ON-path: 28.27 dB (n=24). `docs/DEV_TABLE.md`:
+  1 of 22 arms scored. **What does not exist:** A1 OFF-path on any scene (the number the project is steered by), any
+  candidate compared, any VAL / TEST number. PREREG is still a DRAFT (not frozen).
+- **Why off-path is late:** garden's first off-path training died out of memory beside 3,694 MiB of other processes (five
+  of them this session's executors' test runs). PREREG §4 draft rule (`423bd3e`): above 3,072 MiB of listed company = the
+  machine's failure, re-run, not counted. Re-run `a1_garden_sector` (`20261111-223141-063600`) was on the card at 19:00;
+  `a1_score_sector` (`…-12d1bc`) follows. §20 (`e198e51`) discloses that the message's list undercounts (about 4,490 and
+  5,210 MiB unnamed in the two failures seen); the line is not moved. Its identity check: PASS (0.00026 dB against 0.01).
+- **Running at 19:00:** step **50** capped all-images trainer for the evaluator (sonnet, since 18:28, waits on
+  `k3_capped_gate` [high]; no verdict by 19:43 = stop it, record BLOCKED "cap: no verdict") · an opus reviewer attacking
+  branch `pq44-test-door` (read-only; answers `MERGE AS IS` / `FIX FIRST` / `REDESIGN`).
+- **Step 44, the TEST door: built, NOT merged.** Branch `pq44-test-door` `68597f0`, worktree `.pq/wt/pq44` (cut from
+  `42706cc`; tests there run with main's `.venv/bin/python`). A sealed scene opens only on evidence: frozen PREREG + tag +
+  clean tree, this run's draw record in the ledger, a real pool name. No flag. **Do not merge until the review is answered
+  AND the touched tests pass on main's tree** — the branch edits `registry.py`, `sfm_dev.py`, `refgeom_scene.py`,
+  `run_dev.py`, which ~66 queued jobs and `afterframe-sfm-fleet2` import. Sealed part 2b (step 52: recipe commands,
+  `sealed_table`, `Camera path ids:` line, report skeleton) is not written and goes on that branch. A first attempt landed
+  in a worktree of `~/Projects` (wrong repo, nothing written); `isolation: worktree` cuts from the parent repo here —
+  make the worktree by hand with `git worktree add`.
+- **Done since 16:40:** 29 sealed driver, gates G1–G6, rehearsal (`a1b691d`; real tree: `REFUSED G1`) · 35 `afterframe make`
+  (`56c7117`; walk mode goes black on a downward-looking clip) · 37 A5, 41 A3, 39 moving lane: built, jobs queued · 38 bundle
+  budget (`dcb33a4`: the shipped 1.5M rule loses 6.05 dB on garden; frame rate VOID, card shared) · 40 floor tool (`6b2b15f`) ·
+  42 360 places, second pass (`70bc34a`: **0 usable of 36** → section 16: "P: not testable", V / X / A on the 12 two-pass
+  captures after the sealed run) · 43 + 51 candidate table (`087b8b3`, `490d8b4`; every arm pending) · 45 report checker +
+  `docs/REPORT_FORMAT.md` (`6ac0f0d`, `0a1ff96`; refuses RESULTS_DEV with 482 uncited numbers, HONESTY_DEV with 82) ·
+  46 user-test items, sitting lock, scripted pre-check (`82d929d`) · 47 failures recorded as failures (`350c6ad`) ·
+  48 candidates on a second DEV scene, courtyard, by one command (`713fd0a`; 6 jobs queued, scoring goes through an
+  untested shim) · 50 capped trainer built, jobs queued (`f73b360`).
+- **Findings that are not verdicts:** `run_dev` identity on garden ON-path FAILS by 0.0018 dB over a 0.01 bar fixed
+  before the run (`5ca6315`; one same-path repeat differed by 0.0040; three repeats queued; the FAIL line is not
+  rewritten) · moving lane, two third-party-copy DyCheck scenes: showing the nearest moment's frame scores BELOW the
+  mean-colour floor on both, per-frame depth re-projection above it; "ignore motion" baseline still queued (`fef741b`).
+- **PREREG draft additions the owner may overturn** (each dated before the number it governs): §1 / §4 / §13 sealed-walk
+  details, "produces no model", commercial-use reading (`2d44a02`) · §13 one entrant per candidate (`a708d4c`) · §4
+  out-of-memory rule (`423bd3e`) · §3 capped all-images model, 6,000,000 ceiling chosen knowing both counts (`ad5982d`) ·
+  §16 user-test branches (`21f520a`) · API.md "orchestrator notes 18:40": A3's one-time gate job does not count toward a
+  scene's 60 GPU minutes; minutes compared to 2 decimals.
+- **Executor contract additions:** a step runs only its own test files (full sweep once, at queue end) · never signal a
+  test run, not even your own (the permission system refused such kills in this session and in three executors) · a run
+  that does not need the card starts with `CUDA_VISIBLE_DEVICES=` · hand-off block → `API.md`, one entry in `HANDOFF.md`.
+- **Machine at 19:00:** load 31.5 of 32 threads · GPU 19,912 MiB, 100% · `afterframe-gpuq` (CPUQuota 800%, CPUWeight 20),
+  `afterframe-sfm-fleet2`, `kervyxa-verifier-worker` active; 0 timeout / error / failed production-journal lines since
+  18:47 (one database-unreachable line at 17:18, the same message as 18 lines in the 09:00 hour) · ~66 jobs pending.
+- **Church (VAL): `result.txt` says "USABLE yes". Read only `cat runs/sfm_all/Church/result.txt`.** Same for every VAL scene.
+  `runs/study/places/`: never open (owner and this session stay blind).
+- **Waiting on the owner (none of it blocks the queue):** the permission rule for cloned-repo builds (the `jq` line is on
+  the wiki page; the classifier refused the edit, not worked around; `docs/CANDIDATES.md` section 4) · the authors' DyCheck
+  release (owner's Google Drive) · Tanks and Temples laser ground truth (sign-in; Caterpillar 403) · leftover full-suite
+  pytest runs the permission system would not let anyone here stop (check `pgrep -af "pytest tests"`) · `study/web/explore.html`
+  needs a "stop after ready" report (outside step 46's edit list) · the outside `codex` audit sends the evaluator code
+  to another vendor (approved in the plan; to be run on a scrubbed export without the card, `.pq/` or `runs/`) ·
+  one `reg afterframe … 5391` line in `~/.local/bin/dev-server.sh` · chrome-devtools MCP finds no Chrome.
+
+### Next (in order) — supersedes the lists in the blocks below
+1. Reviewer's answer on `pq44-test-door` → fixes by a new executor IN `.pq/wt/pq44`, re-test, import smoke on main's tree;
+   merge only then; then write and dispatch step 52 on that branch.
+2. When `a1_garden_sector` + `a1_score_sector` finish: read `runs/a1/garden/sector/seed0/scores.json`, LOOK at a strip,
+   rebuild the table (`CUDA_VISIBLE_DEVICES= taskset -c 0-3 nice -n 10 .venv/bin/python -m afterframe.eval.dev_table
+   --manifest runs/a1/manifest.tsv --out runs/dev_table`), commit `docs/RESULTS_DEV.md` + `docs/DEV_TABLE.md`. Then
+   `tail -1 runs/rundev_check/garden_identity_repeat{2,3,4}/on_path/noise.txt` → three numbers into `docs/RUN_DEV.md`.
+3. Step 50's report → the garden known-answer check decides whether aloe may use the capped model (PREREG §3).
+4. Step 47 / 48 follow-ups: `afterframe/poses/sfm.py:97` patch only when fleet2 is idle · a first training failure stays
+   "pending" → re-submit once · courtyard candidate logs must end `CAND DONE`; a job that exits 3 "waiting for A1" is
+   resubmitted (`bash tools/cand_scene.sh CAND courtyard ARM` through gpuq) · `failure_cause` must print the unnamed
+   memory share (PREREG §20).
+5. Later: viewer round 3 (walk mode, `explore.html` stop-after-ready) · frame-rate bench when the card is idle · bundle
+   budget on other DEV scenes → slot S9 · step 49 early `codex` audit on a scrubbed export · remaining submit lines in
+   `docs/A1_DEV.md` when fleet2 ends · full pytest sweep once at queue end · **12**: DEV table over every usable DEV
+   scene, fill S1–S5, S7, S9, outside audit, freeze = gate G1. Only then VAL.
 
 ## Current state (2026-11-11 16:40 — six executors running; A5 built, user-test players built, 0 usable 360 places so far; no baseline number yet)
 - **Resume with `/prompt-queue --resume pq-20261111-stages`.** In `.pq/pq-20261111-stages/`: `HANDOFF.md` = freshest record,
