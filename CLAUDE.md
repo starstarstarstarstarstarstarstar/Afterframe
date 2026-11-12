@@ -48,9 +48,11 @@ only tester · static places first (moving scenes = measurement-only lane).
 ### Next (in order) — supersedes every list below
 1. Hand-backs of 55, 52b, 52c: `pq_record.py --check NN`, read `steps/NN.report.md`, look at every named picture, record. 52b: the merge
    protocol above. Then write 52d (worktree) and 52e; one slot may take the camera-record patch below.
-2. Fleet2 is idle now, so the step 47 follow-up is unblocked: `afterframe/poses/sfm.py:97` writes an `sfm.json` with 0 registered images
-   before it raises, and the skip-if-exists test asks for 3 or more. It touches the floor rule's evidence (E1 / E3 in
-   `afterframe/eval/floor_dev.py`), so it is its own small brief with tests, not a hand edit.
+2. **Do NOT apply step 47's proposed `afterframe/poses/sfm.py:97` patch as written** (checked 21:20). It would write an `sfm.json` with 0
+   registered images after ONE run that found no reconstruction, and the floor rule's E1 (`afterframe/eval/floor_dev.py`; PREREG §4 draft,
+   case (a): fewer than 3 photos placed) would then accept that single run, where case (b) demands "no reconstruction … in two separate
+   runs". If a permanent record is wanted it is a SEPARATE file (one entry per failed run) that only E3 reads; design it inside 52e, where
+   the sealed run's camera stage and its retry are written. Fleet2 is idle, so nothing else blocks it.
 3. `cat runs/ref_noise/garden/result.txt` when it exists → ONE of the two sentences in `docs/REF_NOISE.md`.
 4. Standing follow-ups: candidate resubmits (`bash tools/cand_scene.sh CAND courtyard ARM`) · frame-rate bench when the card is idle ·
    bundle budget → slot S9 · uncited numbers (482 / 82) · an own-camera A1 courtyard model for the geometry instrument · `codex` audit on a
