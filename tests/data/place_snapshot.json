@@ -1,0 +1,434 @@
+{
+ "Barn": {
+  "a1": "runs/a1/Barn",
+  "data": "<ROOT>/data/tanksandtemples/Barn",
+  "dev": "runs/dev/Barn",
+  "ingest": "<ROOT>/runs/ingest/Barn",
+  "leaves": {
+   "off_path": {
+    "a1": "runs/a1/Barn/sector/seed0",
+    "model": "runs/a1/Barn/sector/seed0/model",
+    "own": "runs/sfm/Barn/sector",
+    "refgeom": "runs/refgeom/Barn/sector"
+   },
+   "on_path": {
+    "a1": "runs/a1/Barn/every8/seed0",
+    "model": "runs/a1/Barn/every8/seed0/model",
+    "own": "runs/sfm/Barn/every8",
+    "refgeom": "runs/refgeom/Barn/every8"
+   }
+  },
+  "refgeom": "runs/refgeom/Barn",
+  "scene_dir": "<ROOT>/runs/ingest/Barn",
+  "sfm": "runs/sfm/Barn",
+  "sfm_all": "<ROOT>/runs/sfm_all/Barn"
+ },
+ "Caterpillar": {
+  "a1": "runs/a1/Caterpillar",
+  "data": "<ROOT>/data/tanksandtemples/Caterpillar",
+  "dev": "runs/dev/Caterpillar",
+  "ingest": "<ROOT>/runs/ingest/Caterpillar",
+  "leaves": {
+   "off_path": {
+    "a1": "runs/a1/Caterpillar/sector/seed0",
+    "model": "runs/a1/Caterpillar/sector/seed0/model",
+    "own": "runs/sfm/Caterpillar/sector",
+    "refgeom": "runs/refgeom/Caterpillar/sector"
+   },
+   "on_path": {
+    "a1": "runs/a1/Caterpillar/every8/seed0",
+    "model": "runs/a1/Caterpillar/every8/seed0/model",
+    "own": "runs/sfm/Caterpillar/every8",
+    "refgeom": "runs/refgeom/Caterpillar/every8"
+   }
+  },
+  "refgeom": "runs/refgeom/Caterpillar",
+  "scene_dir": "<ROOT>/runs/ingest/Caterpillar",
+  "sfm": "runs/sfm/Caterpillar",
+  "sfm_all": "<ROOT>/runs/sfm_all/Caterpillar"
+ },
+ "Church": {
+  "a1": "runs/a1/Church",
+  "data": "<ROOT>/data/tanksandtemples/Church",
+  "dev": "runs/dev/Church",
+  "ingest": "<ROOT>/runs/ingest/Church",
+  "leaves": {
+   "off_path": {
+    "a1": "runs/a1/Church/sector/seed0",
+    "model": "runs/a1/Church/sector/seed0/model",
+    "own": "runs/sfm/Church/sector",
+    "refgeom": "runs/refgeom/Church/sector"
+   },
+   "on_path": {
+    "a1": "runs/a1/Church/every8/seed0",
+    "model": "runs/a1/Church/every8/seed0/model",
+    "own": "runs/sfm/Church/every8",
+    "refgeom": "runs/refgeom/Church/every8"
+   }
+  },
+  "refgeom": "runs/refgeom/Church",
+  "scene_dir": "<ROOT>/runs/ingest/Church",
+  "sfm": "runs/sfm/Church",
+  "sfm_all": "<ROOT>/runs/sfm_all/Church"
+ },
+ "aloe": {
+  "a1": "runs/a1/aloe",
+  "data": "<ROOT>/data/nerfbusters/aloe",
+  "dev": "runs/dev/aloe",
+  "ingest": "<ROOT>/runs/ingest/aloe",
+  "leaves": {
+   "off_path": {
+    "a1": "runs/a1/aloe/off_path/seed0",
+    "model": "runs/a1/aloe/pass_a/seed0/model",
+    "own": "runs/sfm/aloe/pass_a",
+    "refgeom": "runs/refgeom/aloe/off_path"
+   },
+   "on_path": {
+    "a1": "runs/a1/aloe/on_path/seed0",
+    "model": "runs/a1/aloe/pass_a/seed0/model",
+    "own": "runs/sfm/aloe/pass_a",
+    "refgeom": "runs/refgeom/aloe/on_path"
+   }
+  },
+  "refgeom": "runs/refgeom/aloe",
+  "scene_dir": "<ROOT>/runs/ingest/aloe",
+  "sfm": "runs/sfm/aloe",
+  "sfm_all": "<ROOT>/runs/sfm_all/aloe"
+ },
+ "art": {
+  "a1": "runs/a1/art",
+  "data": "<ROOT>/data/nerfbusters/art",
+  "dev": "runs/dev/art",
+  "ingest": "<ROOT>/runs/ingest/art",
+  "leaves": {
+   "off_path": {
+    "a1": "runs/a1/art/off_path/seed0",
+    "model": "runs/a1/art/pass_a/seed0/model",
+    "own": "runs/sfm/art/pass_a",
+    "refgeom": "runs/refgeom/art/off_path"
+   },
+   "on_path": {
+    "a1": "runs/a1/art/on_path/seed0",
+    "model": "runs/a1/art/pass_a/seed0/model",
+    "own": "runs/sfm/art/pass_a",
+    "refgeom": "runs/refgeom/art/on_path"
+   }
+  },
+  "refgeom": "runs/refgeom/art",
+  "scene_dir": "<ROOT>/runs/ingest/art",
+  "sfm": "runs/sfm/art",
+  "sfm_all": "<ROOT>/runs/sfm_all/art"
+ },
+ "bicycle": {
+  "a1": "runs/a1/bicycle",
+  "data": "<ROOT>/data/mipnerf360/bicycle",
+  "dev": "runs/dev/bicycle",
+  "ingest": "<ROOT>/runs/ingest/bicycle",
+  "leaves": {
+   "off_path": {
+    "a1": "runs/a1/bicycle/sector/seed0",
+    "model": "runs/a1/bicycle/sector/seed0/model",
+    "own": "runs/sfm/bicycle/sector",
+    "refgeom": "runs/refgeom/bicycle/sector"
+   },
+   "on_path": {
+    "a1": "runs/a1/bicycle/every8/seed0",
+    "model": "runs/a1/bicycle/every8/seed0/model",
+    "own": "runs/sfm/bicycle/every8",
+    "refgeom": "runs/refgeom/bicycle/every8"
+   }
+  },
+  "refgeom": "runs/refgeom/bicycle",
+  "scene_dir": "<ROOT>/data/mipnerf360/bicycle",
+  "sfm": "runs/sfm/bicycle",
+  "sfm_all": "<ROOT>/runs/sfm_all/bicycle"
+ },
+ "bonsai": {
+  "a1": "runs/a1/bonsai",
+  "data": "<ROOT>/data/mipnerf360/bonsai",
+  "dev": "runs/dev/bonsai",
+  "ingest": "<ROOT>/runs/ingest/bonsai",
+  "leaves": {
+   "off_path": {
+    "a1": "runs/a1/bonsai/sector/seed0",
+    "model": "runs/a1/bonsai/sector/seed0/model",
+    "own": "runs/sfm/bonsai/sector",
+    "refgeom": "runs/refgeom/bonsai/sector"
+   },
+   "on_path": {
+    "a1": "runs/a1/bonsai/every8/seed0",
+    "model": "runs/a1/bonsai/every8/seed0/model",
+    "own": "runs/sfm/bonsai/every8",
+    "refgeom": "runs/refgeom/bonsai/every8"
+   }
+  },
+  "refgeom": "runs/refgeom/bonsai",
+  "scene_dir": "<ROOT>/data/mipnerf360/bonsai",
+  "sfm": "runs/sfm/bonsai",
+  "sfm_all": "<ROOT>/runs/sfm_all/bonsai"
+ },
+ "car": {
+  "a1": "runs/a1/car",
+  "data": "<ROOT>/data/nerfbusters/car",
+  "dev": "runs/dev/car",
+  "ingest": "<ROOT>/runs/ingest/car",
+  "leaves": {
+   "off_path": {
+    "a1": "runs/a1/car/off_path/seed0",
+    "model": "runs/a1/car/pass_a/seed0/model",
+    "own": "runs/sfm/car/pass_a",
+    "refgeom": "runs/refgeom/car/off_path"
+   },
+   "on_path": {
+    "a1": "runs/a1/car/on_path/seed0",
+    "model": "runs/a1/car/pass_a/seed0/model",
+    "own": "runs/sfm/car/pass_a",
+    "refgeom": "runs/refgeom/car/on_path"
+   }
+  },
+  "refgeom": "runs/refgeom/car",
+  "scene_dir": "<ROOT>/runs/ingest/car",
+  "sfm": "runs/sfm/car",
+  "sfm_all": "<ROOT>/runs/sfm_all/car"
+ },
+ "century": {
+  "a1": "runs/a1/century",
+  "data": "<ROOT>/data/nerfbusters/century",
+  "dev": "runs/dev/century",
+  "ingest": "<ROOT>/runs/ingest/century",
+  "leaves": {
+   "off_path": {
+    "a1": "runs/a1/century/off_path/seed0",
+    "model": "runs/a1/century/pass_a/seed0/model",
+    "own": "runs/sfm/century/pass_a",
+    "refgeom": "runs/refgeom/century/off_path"
+   },
+   "on_path": {
+    "a1": "runs/a1/century/on_path/seed0",
+    "model": "runs/a1/century/pass_a/seed0/model",
+    "own": "runs/sfm/century/pass_a",
+    "refgeom": "runs/refgeom/century/on_path"
+   }
+  },
+  "refgeom": "runs/refgeom/century",
+  "scene_dir": "<ROOT>/runs/ingest/century",
+  "sfm": "runs/sfm/century",
+  "sfm_all": "<ROOT>/runs/sfm_all/century"
+ },
+ "counter": {
+  "a1": "runs/a1/counter",
+  "data": "<ROOT>/data/mipnerf360/counter",
+  "dev": "runs/dev/counter",
+  "ingest": "<ROOT>/runs/ingest/counter",
+  "leaves": {
+   "off_path": {
+    "a1": "runs/a1/counter/sector/seed0",
+    "model": "runs/a1/counter/sector/seed0/model",
+    "own": "runs/sfm/counter/sector",
+    "refgeom": "runs/refgeom/counter/sector"
+   },
+   "on_path": {
+    "a1": "runs/a1/counter/every8/seed0",
+    "model": "runs/a1/counter/every8/seed0/model",
+    "own": "runs/sfm/counter/every8",
+    "refgeom": "runs/refgeom/counter/every8"
+   }
+  },
+  "refgeom": "runs/refgeom/counter",
+  "scene_dir": "<ROOT>/data/mipnerf360/counter",
+  "sfm": "runs/sfm/counter",
+  "sfm_all": "<ROOT>/runs/sfm_all/counter"
+ },
+ "courtyard": {
+  "a1": "runs/a1/courtyard",
+  "data": "<ROOT>/data/eth3d/courtyard/courtyard",
+  "dev": "runs/dev/courtyard",
+  "ingest": "<ROOT>/runs/ingest/courtyard",
+  "leaves": {
+   "off_path": {
+    "a1": "runs/a1/courtyard/sector/seed0",
+    "model": "runs/a1/courtyard/sector/seed0/model",
+    "own": "runs/sfm/courtyard/sector",
+    "refgeom": "runs/refgeom/courtyard/sector"
+   },
+   "on_path": {
+    "a1": "runs/a1/courtyard/every8/seed0",
+    "model": "runs/a1/courtyard/every8/seed0/model",
+    "own": "runs/sfm/courtyard/every8",
+    "refgeom": "runs/refgeom/courtyard/every8"
+   }
+  },
+  "refgeom": "runs/refgeom/courtyard",
+  "scene_dir": "<ROOT>/runs/ingest/courtyard",
+  "sfm": "runs/sfm/courtyard",
+  "sfm_all": "<ROOT>/runs/sfm_all/courtyard"
+ },
+ "delivery_area": {
+  "a1": "runs/a1/delivery_area",
+  "data": "<ROOT>/data/eth3d/delivery_area/delivery_area",
+  "dev": "runs/dev/delivery_area",
+  "ingest": "<ROOT>/runs/ingest/delivery_area",
+  "leaves": {
+   "off_path": {
+    "a1": "runs/a1/delivery_area/sector/seed0",
+    "model": "runs/a1/delivery_area/sector/seed0/model",
+    "own": "runs/sfm/delivery_area/sector",
+    "refgeom": "runs/refgeom/delivery_area/sector"
+   },
+   "on_path": {
+    "a1": "runs/a1/delivery_area/every8/seed0",
+    "model": "runs/a1/delivery_area/every8/seed0/model",
+    "own": "runs/sfm/delivery_area/every8",
+    "refgeom": "runs/refgeom/delivery_area/every8"
+   }
+  },
+  "refgeom": "runs/refgeom/delivery_area",
+  "scene_dir": "<ROOT>/runs/ingest/delivery_area",
+  "sfm": "runs/sfm/delivery_area",
+  "sfm_all": "<ROOT>/runs/sfm_all/delivery_area"
+ },
+ "electro": {
+  "a1": "runs/a1/electro",
+  "data": "<ROOT>/data/eth3d/electro/electro",
+  "dev": "runs/dev/electro",
+  "ingest": "<ROOT>/runs/ingest/electro",
+  "leaves": {
+   "off_path": {
+    "a1": "runs/a1/electro/sector/seed0",
+    "model": "runs/a1/electro/sector/seed0/model",
+    "own": "runs/sfm/electro/sector",
+    "refgeom": "runs/refgeom/electro/sector"
+   },
+   "on_path": {
+    "a1": "runs/a1/electro/every8/seed0",
+    "model": "runs/a1/electro/every8/seed0/model",
+    "own": "runs/sfm/electro/every8",
+    "refgeom": "runs/refgeom/electro/every8"
+   }
+  },
+  "refgeom": "runs/refgeom/electro",
+  "scene_dir": "<ROOT>/runs/ingest/electro",
+  "sfm": "runs/sfm/electro",
+  "sfm_all": "<ROOT>/runs/sfm_all/electro"
+ },
+ "flowers": {
+  "a1": "runs/a1/flowers",
+  "data": "<ROOT>/data/nerfbusters/flowers",
+  "dev": "runs/dev/flowers",
+  "ingest": "<ROOT>/runs/ingest/flowers",
+  "leaves": {
+   "off_path": {
+    "a1": "runs/a1/flowers/off_path/seed0",
+    "model": "runs/a1/flowers/pass_a/seed0/model",
+    "own": "runs/sfm/flowers/pass_a",
+    "refgeom": "runs/refgeom/flowers/off_path"
+   },
+   "on_path": {
+    "a1": "runs/a1/flowers/on_path/seed0",
+    "model": "runs/a1/flowers/pass_a/seed0/model",
+    "own": "runs/sfm/flowers/pass_a",
+    "refgeom": "runs/refgeom/flowers/on_path"
+   }
+  },
+  "refgeom": "runs/refgeom/flowers",
+  "scene_dir": "<ROOT>/runs/ingest/flowers",
+  "sfm": "runs/sfm/flowers",
+  "sfm_all": "<ROOT>/runs/sfm_all/flowers"
+ },
+ "garden": {
+  "a1": "runs/a1/garden",
+  "data": "<ROOT>/data/mipnerf360/garden",
+  "dev": "runs/dev/garden",
+  "ingest": "<ROOT>/runs/ingest/garden",
+  "leaves": {
+   "off_path": {
+    "a1": "runs/a1/garden/sector/seed0",
+    "model": "runs/a1/garden/sector/seed0/model",
+    "own": "runs/sfm/garden/sector",
+    "refgeom": "runs/refgeom/garden/sector"
+   },
+   "on_path": {
+    "a1": "runs/a1/garden/every8/seed0",
+    "model": "runs/a1/garden/every8/seed0/model",
+    "own": "runs/sfm/garden/every8",
+    "refgeom": "runs/refgeom/garden/every8"
+   }
+  },
+  "refgeom": "runs/refgeom/garden",
+  "scene_dir": "<ROOT>/data/mipnerf360/garden",
+  "sfm": "runs/sfm/garden",
+  "sfm_all": "<ROOT>/runs/sfm_all/garden"
+ },
+ "kitchen": {
+  "a1": "runs/a1/kitchen",
+  "data": "<ROOT>/data/mipnerf360/kitchen",
+  "dev": "runs/dev/kitchen",
+  "ingest": "<ROOT>/runs/ingest/kitchen",
+  "leaves": {
+   "off_path": {
+    "a1": "runs/a1/kitchen/sector/seed0",
+    "model": "runs/a1/kitchen/sector/seed0/model",
+    "own": "runs/sfm/kitchen/sector",
+    "refgeom": "runs/refgeom/kitchen/sector"
+   },
+   "on_path": {
+    "a1": "runs/a1/kitchen/every8/seed0",
+    "model": "runs/a1/kitchen/every8/seed0/model",
+    "own": "runs/sfm/kitchen/every8",
+    "refgeom": "runs/refgeom/kitchen/every8"
+   }
+  },
+  "refgeom": "runs/refgeom/kitchen",
+  "scene_dir": "<ROOT>/data/mipnerf360/kitchen",
+  "sfm": "runs/sfm/kitchen",
+  "sfm_all": "<ROOT>/runs/sfm_all/kitchen"
+ },
+ "room": {
+  "a1": "runs/a1/room",
+  "data": "<ROOT>/data/mipnerf360/room",
+  "dev": "runs/dev/room",
+  "ingest": "<ROOT>/runs/ingest/room",
+  "leaves": {
+   "off_path": {
+    "a1": "runs/a1/room/sector/seed0",
+    "model": "runs/a1/room/sector/seed0/model",
+    "own": "runs/sfm/room/sector",
+    "refgeom": "runs/refgeom/room/sector"
+   },
+   "on_path": {
+    "a1": "runs/a1/room/every8/seed0",
+    "model": "runs/a1/room/every8/seed0/model",
+    "own": "runs/sfm/room/every8",
+    "refgeom": "runs/refgeom/room/every8"
+   }
+  },
+  "refgeom": "runs/refgeom/room",
+  "scene_dir": "<ROOT>/data/mipnerf360/room",
+  "sfm": "runs/sfm/room",
+  "sfm_all": "<ROOT>/runs/sfm_all/room"
+ },
+ "stump": {
+  "a1": "runs/a1/stump",
+  "data": "<ROOT>/data/mipnerf360/stump",
+  "dev": "runs/dev/stump",
+  "ingest": "<ROOT>/runs/ingest/stump",
+  "leaves": {
+   "off_path": {
+    "a1": "runs/a1/stump/sector/seed0",
+    "model": "runs/a1/stump/sector/seed0/model",
+    "own": "runs/sfm/stump/sector",
+    "refgeom": "runs/refgeom/stump/sector"
+   },
+   "on_path": {
+    "a1": "runs/a1/stump/every8/seed0",
+    "model": "runs/a1/stump/every8/seed0/model",
+    "own": "runs/sfm/stump/every8",
+    "refgeom": "runs/refgeom/stump/every8"
+   }
+  },
+  "refgeom": "runs/refgeom/stump",
+  "scene_dir": "<ROOT>/data/mipnerf360/stump",
+  "sfm": "runs/sfm/stump",
+  "sfm_all": "<ROOT>/runs/sfm_all/stump"
+ }
+}
