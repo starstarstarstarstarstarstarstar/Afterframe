@@ -5,6 +5,9 @@
 # Refuses (exit 3) a second row for the same name / arm / seed unless that job is in runs/queue/failed.
 # Test hooks: A1DEV_REPO (repo root), A1DEV_GPUQ (command used instead of `.venv/bin/python tools/gpuq.py`).
 set -u
+# DEV-only tool (step 52d): a TEST id (dataset/scene) is refused, and so is every name while a sealed run is named. Nothing is written.
+case "${1:-}" in */*) echo "REFUSED: a TEST id (dataset/scene) is not run by this DEV tool" >&2; exit 2;; esac
+[ -z "${AFTERFRAME_SEALED_RUN:-}" ] || { echo "REFUSED: a sealed run is named (AFTERFRAME_SEALED_RUN): this DEV tool refuses every name" >&2; exit 2; }
 REPO=${A1DEV_REPO:-/home/star/Projects/Afterframe}
 cd "$REPO" || exit 3
 NAME=${1:?name}; ARM=${2:?arm}; SEED=${3:?seed}; PRIO=${4:-low}

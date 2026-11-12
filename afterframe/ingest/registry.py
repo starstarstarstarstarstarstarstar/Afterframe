@@ -169,6 +169,15 @@ def refuse_bare_in_sealed(name) -> None:
         raise SealedRefusal("b", f"{name!r} is a DEV / VAL name and a sealed run does not read DEV or VAL folders")
 
 
+def dev_only(name: str, tool: str) -> None:
+    """A DEV-only tool calls this first, before any path is built or file opened (step 52d). A qualified id is a TEST id: refused
+    with the exception type `row()` raises for one when no sealed run is named (KeyError), whether or not the door would open
+    for it (an open door does not turn a DEV tool into a sealed one); then R3, so while a sealed run is named every name is refused."""
+    if isinstance(name, str) and "/" in name:
+        raise KeyError(f"{name!r} is a TEST id and {tool} is a DEV-only tool: a sealed run does not use it")
+    refuse_bare_in_sealed(name)
+
+
 def place(name: str, kind: str, root=None) -> Path:
     """THE rule: the folder of `kind` for scene `name` (a bare DEV / VAL name, or a qualified TEST id through the door)."""
     refuse_bare_in_sealed(name)

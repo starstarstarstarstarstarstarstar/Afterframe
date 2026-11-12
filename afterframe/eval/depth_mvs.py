@@ -99,6 +99,8 @@ def main():
 # ---------------------------------------------------------------------------------------------------------
 def compare(scene="garden", split="every8", tol=0.01, root="runs/refgeom", data="data/mipnerf360", images="images_4",
             n_pics=2):
+    from afterframe.ingest import registry
+    registry.dev_only(scene, "afterframe.eval.depth_mvs.compare")        # first: before any path is built or file opened
     import torch
     from afterframe.eval import metrics as M
     from afterframe.eval.refgeom import observed_and_novelty
@@ -172,6 +174,12 @@ def cli():
         ap.add_argument("cmd"); ap.add_argument("--scene", default="garden"); ap.add_argument("--split", required=True)
         ap.add_argument("--tol", type=float, default=0.01)
         a = ap.parse_args()
+        from afterframe.ingest import registry
+        try:
+            registry.dev_only(a.scene, "afterframe.eval.depth_mvs")
+        except (KeyError, ValueError) as e:
+            print(f"REFUSED: {e.args[0] if e.args else e}", file=sys.stderr)
+            raise SystemExit(2)
         o = compare(a.scene, a.split, a.tol)
         print({k: v for k, v in o.items() if k != "per_image"})
     else:

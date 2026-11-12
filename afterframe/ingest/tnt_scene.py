@@ -19,6 +19,26 @@ SFM_ALL = ROOT / "runs" / "sfm_all"
 EXTS = {".jpg", ".jpeg", ".png"}
 
 
+def _sfm_all(name: str, reg=None) -> Path:
+    """Folder of the registration of `name`: a drawn TEST id lives in its run folder (the ONE folder rule, always: an explicit
+    `reg` does not move it); a bare name takes `reg` when given, else registry's kind sfm_all."""
+    from afterframe.ingest import registry
+    if isinstance(name, str) and "/" in name:
+        return registry._where(name, "sfm_all")
+    return Path(reg) if reg else registry._where(name, "sfm_all")
+
+
+def _ingest(name: str, root=None) -> Path:
+    """Ingest folder of `name`: same rule, kind ingest (a bare name keeps `root` / checks.INGEST_DIR)."""
+    from afterframe.ingest import registry
+    if isinstance(name, str) and "/" in name:
+        return registry._where(name, "ingest")
+    if root is None:
+        from afterframe.ingest import checks
+        root = checks.INGEST_DIR
+    return Path(root) / name
+
+
 def image_dir(src: Path, name: str) -> Path:
     """The folder holding the images: data/tanksandtemples/NAME/NAME (the archive's own folder) or the source itself."""
     return src / name if (src / name).is_dir() else src
@@ -35,7 +55,7 @@ def load_tnt(name: str, src: Path, reg: Path | None = None):
     import pycolmap
     from afterframe.ingest.normalise import RawScene
 
-    reg = Path(reg) if reg else SFM_ALL / name
+    reg = _sfm_all(name, reg)
     sp = reg / "sparse" / "0"
     if not (sp / "images.bin").exists():
         raise FileNotFoundError(f"{name}: no registration at {sp} (run afterframe.poses.register_all first)")
@@ -70,7 +90,7 @@ def registration_observations(name: str, raw, reg: Path | None = None) -> dict:
     """check 5 input: per image (uv in the SOURCE image, xyz in the written cameras' frame). Here that frame is the
     registration's own, so no fit is needed."""
     import pycolmap
-    rec = pycolmap.Reconstruction(str((Path(reg) if reg else SFM_ALL / name) / "sparse" / "0"))
+    rec = pycolmap.Reconstruction(str(_sfm_all(name, reg) / "sparse" / "0"))
     out = {}
     for im in rec.images.values():
         n = Path(im.name).name
@@ -87,7 +107,7 @@ def registration_observations(name: str, raw, reg: Path | None = None) -> dict:
 
 def write_gate(name: str, reg: Path | None = None) -> bool:
     """runs/sfm_all/NAME/gate.json = {"gate_95": bool}: the only thing the registry reads from the registration."""
-    reg = Path(reg) if reg else SFM_ALL / name
+    reg = _sfm_all(name, reg)
     r = json.loads((reg / "register.json").read_text())
     ok = bool(r.get("gate_95", False))
     (reg / "gate.json").write_text(json.dumps({"gate_95": ok}))
@@ -99,11 +119,12 @@ def run_checks_tnt(name: str, root: Path | None = None):
     not run check 5) plus check 5 fed with the registration's own observations; USABLE = checks 1, 3, 5, 2R."""
     from afterframe.ingest import checks, registry
     from afterframe.ingest.colmap_scene import load_colmap_scene
-    root = root or checks.INGEST_DIR
-    rec = checks.run_checks(name, root)
+    d = _ingest(name, root)
+    # checks.run_checks builds `root / name`; for a drawn id `<run>/ingest/<dataset>/<scene>` that is `<run>/ingest` + the id
+    rec = checks.run_checks(name, d.parents[1] if "/" in name else (root or checks.INGEST_DIR))
     val = registry.row(name)["set"] == "VAL"
-    meta = json.loads((root / name / "scene_meta.json").read_text())
-    scene = load_colmap_scene(root / name, images=checks.IMAGES_R)
+    meta = json.loads((d / "scene_meta.json").read_text())
+    scene = load_colmap_scene(d, images=checks.IMAGES_R)
     old = checks.source_observations
     checks.source_observations = lambda n, raw: registration_observations(n, raw)
     try:
@@ -122,7 +143,7 @@ def run_checks_tnt(name: str, root: Path | None = None):
     rec["checks"]["5"] = entry
     rec["usable"] = bool(all(v["result"] == "PASS" for v in rec["checks"].values() if v["gating"]))
     print(f"{name} ({registry.row(name)['set']}): {'USABLE' if rec['usable'] else 'NOT USABLE'} (ingest checks)")
-    (root / name / "checks.json").write_text(json.dumps(dict(rec), indent=1))
+    (d / "checks.json").write_text(json.dumps(dict(rec), indent=1))
     return rec
 
 
@@ -149,7 +170,7 @@ def val_finish(name: str, out_root: Path | None = None) -> list[str]:
     """After the mapper: gate, normalise, checks, arms; write runs/sfm_all/NAME/result.txt with PASS/FAIL only. Every
     number goes to stdout, which the driver redirects to a log file nobody opens."""
     from afterframe.ingest import checks, registry
-    out = (out_root or SFM_ALL) / name
+    out = _sfm_all(name, (Path(out_root) / name) if out_root else None)
     res = {k: "FAIL" for k in RESULT_NAMES}
     usable = False
     try:

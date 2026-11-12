@@ -254,6 +254,8 @@ def print_tables(data):
 def write_results(scene, root, seed, out_path="docs/RESULTS_DEV.md", a1_root="runs/a1/garden"):
     """docs/RESULTS_DEV.md from the scores.json of both splits. Every number is read from those files (paths printed
     beside each table). Hand-written pictures/agreement notes live in <root>/notes.md and are appended verbatim."""
+    from afterframe.ingest import registry
+    registry.dev_only(scene, "afterframe.eval.run_scene.write_results")
     root = Path(root)
     P = {sp: root / sp / f"seed{seed}" / "scores.json" for sp in ("every8", "sector")}
     D = {sp: json.loads(p.read_text()) for sp, p in P.items()}
@@ -715,6 +717,13 @@ def main(argv=None):
     ap.add_argument("--ref-scores", help="step 09 scores.json of the same split (default runs/offpath/garden/<split>/seed<seed>/scores.json)")
     ap.add_argument("--a1-root", default="runs/a1/garden")
     a = ap.parse_args(argv)
+    from afterframe.ingest import registry
+    try:
+        registry.dev_only(a.scene, "afterframe.eval.run_scene")
+    except (KeyError, ValueError) as e:
+        import sys
+        print(f"REFUSED: {e.args[0] if e.args else e}", file=sys.stderr)
+        raise SystemExit(2)
     if a.report:
         return write_results(a.scene, a.root, a.seed, a1_root=a.a1_root)
     if a.cameras == "own" or (a.score_only and json.loads((Path(a.out) / "scores.json").read_text())["meta"].get("cameras") == "own"):

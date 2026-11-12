@@ -75,6 +75,20 @@ dataset fetch commands, the evaluator's cameras + masks for a TEST scene, GPU-qu
 direct GPU job), per-method render writing (CLOSED by step 52b, below), and a scoring command per scene that reads only manifest-verified renders (CLOSED by step 52b, below). It lives in a
 `sealed_recipe.json` committed before the freeze.
 
+### Step 52d: every folder built from a scene name now goes through the ONE rule, or is refused
+
+- SEALED PATH code (`geometry` laser folder, `floor_dev` evidence and masks, `tnt_scene` registration and ingest folders, `register_all`
+  which builds nothing from a name) gets its folder from `registry.place` / `registry._where`; the two CLI mains call
+  `registry.refuse_bare_in_sealed(name)` first. A drawn id lands under `<run>/<kind>/<dataset>__<scene>`.
+- DEV-ONLY code (`dev_table`, `refgeom_run`, `run_scene`, `depth_mvs compare`, `tools/a1_floor.sh`, `a1_dev_submit.sh`, `cand_scene.sh`)
+  calls `registry.dev_only(name, tool)` or the script's own two checks first: a qualified id is refused even when the run drew it
+  (`... is a TEST id and <tool> is a DEV-only tool`), and every name is refused while a sealed run is named. Exit 2, `REFUSED:` on stderr.
+- `tests/test_sealed_place_guard.py` scans the code for folders glued from a name; 8 allowance groups, each with a reason; a dead
+  allowance fails. Open on that list: `afterframe/ingest/checks.py` (bare-name `INGEST_DIR / name`; it should call `registry._where`
+  itself) and the unguarded DEV scripts `tools/bundle_budget.sh`, `tools/ref_capped_chain.sh`.
+- **Not wired: the candidate chain (A2 / A3 / A5) on a TEST scene.** It is needed only if gate G2 selects a candidate; `tools/cand_scene.sh`
+  refuses a TEST id on purpose until someone wires it through `registry.place`.
+
 ### Where today's code refuses a scene that is not DEV or not in the registry
 
 | # | where | what refuses | what the sealed run needs | smallest change that leaves every other caller DEV-only |

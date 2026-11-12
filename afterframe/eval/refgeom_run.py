@@ -67,6 +67,13 @@ def main(argv=None):
     ap.add_argument("--images", default="images_4")
     ap.add_argument("--only-first", type=int, default=0, help="debug: first N test images")
     a = ap.parse_args(argv)
+    from afterframe.ingest import registry
+    try:
+        registry.dev_only(a.scene, "afterframe.eval.refgeom_run")
+    except (KeyError, ValueError) as e:
+        import sys
+        print(f"REFUSED: {e.args[0] if e.args else e}", file=sys.stderr)
+        raise SystemExit(2)
     root = Path(a.root) / a.scene
     ddir = Path(a.depth_dir) if a.depth_dir else root / "depth_oracle"
     sdir = root / a.split

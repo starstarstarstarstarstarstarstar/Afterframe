@@ -233,6 +233,12 @@ def main(argv=None) -> int:
     ap.add_argument("--only-first", type=int, default=0, help="debug / known answers only: score the first K test photos")
     ap.add_argument("--device", default="cpu")
     a = ap.parse_args(argv)
+    from afterframe.ingest import registry
+    try:
+        registry.refuse_bare_in_sealed(a.name)           # R3: a sealed run does not read DEV / VAL scenes
+    except ValueError as e:
+        print(f"REFUSED: {e}", file=sys.stderr)
+        return 2
     if a.device == "cpu":
         os.environ["CUDA_VISIBLE_DEVICES"] = ""          # no CUDA context at all (the card belongs to the queue)
     try:

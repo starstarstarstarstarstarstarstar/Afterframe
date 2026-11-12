@@ -15,6 +15,9 @@
 #   CAND_A1_ROOT (default runs/a1) . CAND_OUT (default runs: A2/A3/A5 outputs go to $CAND_OUT/aN/SCENE/...)
 #   CAND_READY_TABLE (a made-up ready table for `pick`) . CAND_ORDER (a made-up scene order for `pick`)
 set -uo pipefail
+# DEV-only tool (step 52d): a TEST id (dataset/scene) is refused, and so is every name while a sealed run is named. Nothing is written.
+case "${2:-}" in */*) echo "REFUSED: a TEST id (dataset/scene) is not run by this DEV tool" >&2; exit 2;; esac
+[ -z "${AFTERFRAME_SEALED_RUN:-}" ] || { echo "REFUSED: a sealed run is named (AFTERFRAME_SEALED_RUN): this DEV tool refuses every name" >&2; exit 2; }
 REPO=${CAND_REPO:-/home/star/Projects/Afterframe}
 cd "$REPO" || exit 3
 PY=${CAND_PY:-.venv/bin/python}

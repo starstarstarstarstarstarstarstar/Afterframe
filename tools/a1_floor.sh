@@ -7,6 +7,9 @@
 # The tool decides from recorded evidence only (own-camera record, or two different queue logs with the training failure);
 # every log in runs/queue/logs with that training line, and every runs/sfm/fleet*/<scene>_*_s<seed>*.log, is passed to it. Test hooks: A1FLOOR_REPO, A1FLOOR_PY, A1FLOOR_PYPATH.
 set -u
+# DEV-only tool (step 52d): a TEST id (dataset/scene) is refused, and so is every name while a sealed run is named. Nothing is written.
+case "${1:-}" in */*) echo "REFUSED: a TEST id (dataset/scene) is not run by this DEV tool" >&2; exit 2;; esac
+[ -z "${AFTERFRAME_SEALED_RUN:-}" ] || { echo "REFUSED: a sealed run is named (AFTERFRAME_SEALED_RUN): this DEV tool refuses every name" >&2; exit 2; }
 REPO=${A1FLOOR_REPO:-/home/star/Projects/Afterframe}
 cd "$REPO" || exit 3
 PY=${A1FLOOR_PY:-.venv/bin/python}

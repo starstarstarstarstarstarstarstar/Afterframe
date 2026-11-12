@@ -259,6 +259,15 @@ def _rss_mib():
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
 
 
+LASER_ROOT = ROOT / "runs" / "refgeom"
+
+
+def laser_dir(name):
+    """The cache folder of the laser depth maps: the ONE folder rule (kind refgeom), `depth_laser` inside it."""
+    from afterframe.ingest import registry
+    return registry._where(name, "refgeom", LASER_ROOT) / "depth_laser"
+
+
 def _load_context(name, arm):
     from afterframe.eval import refgeom_scene, scene_splits
     from afterframe.ingest import registry
@@ -319,7 +328,7 @@ def score_scene(name, arm, out, method_run=None, laser_as_method=False, depth_di
     Ks = [scene.K[i] for i in idx]
     w2cs = [scene.w2c[i] for i in idx]
     ref_c2w = np.stack([_c2w(w) for w in w2cs])
-    laser = _laser_maps(name, scene, train, rgs, ROOT / "runs/refgeom" / name / "depth_laser")
+    laser = _laser_maps(name, scene, train, rgs, laser_dir(name))
     res = {"scene": name, "arm": arm, "n_training_cameras": len(train), "laser_setting": LASER_SETTING,
            "descriptive_only": True, "git_commit": _git_commit(), "units": "metres of the reference frame",
            "opacity_min": OPACITY_MIN, "tau_m": list(TAUS), "cell_m": CELL}
@@ -421,6 +430,12 @@ def main(argv=None):
     ap.add_argument("--depth-dir", default=None)
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
+    from afterframe.ingest import registry
+    try:
+        registry.refuse_bare_in_sealed(a.scene)         # R3: a sealed run does not read DEV / VAL scenes
+    except ValueError as e:
+        print(f"REFUSED: {e}", file=sys.stderr)
+        raise SystemExit(2)
     state = gate_name(a.scene)                      # exit 2 for VAL / TEST-pool / unknown, before any file is opened
     if state == "no laser":
         print("geometry: no laser on this disk")
