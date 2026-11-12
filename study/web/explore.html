@@ -17,37 +17,47 @@
 <div id="problem">Technical problem &mdash; stop here and tell the experimenter.</div>
 <script>
 // The explore page of one place: the arm's player full-window and a countdown. The 180 s clock starts when the player
-// says {type:"ready"}; no ready within 30 s (or an {type:"error"}) -> the technical-problem screen, one line in the
-// session log (place, arm, reason), and the app is told to stop: the place is not marked seen.
+// says {type:"ready"}. A stop (PREREG section 16) has three causes: no ready within 30 s, an {type:"error"} from the player
+// (before OR after ready), and the participant's key Ctrl + Shift + P (only while the clock runs). Each removes the player,
+// stops the clock, shows the stop screen, writes ONE line (place, reason, seconds explored) and tells the app to stop; no
+// answer is recorded and the place is offered again with its own arm. Nothing else stops a place: no watchdog.
 const READY_WAIT_MS = 30000;
 const place = decodeURIComponent(location.pathname.split("/")[2]);
 const seconds = Math.max(1, Number(new URLSearchParams(location.search).get("seconds")) || 180);
 const count = document.getElementById("count");
 const tell = (msg) => { if (parent !== window) parent.postMessage(msg, location.origin); };
-const log = (event, reason) => fetch("/api/explore_event", { method: "POST", headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ place, event, reason: reason || "" }) }).catch(() => {});
-let state = "loading"; document.body.dataset.state = "loading";
+const log = (event, reason, secs) => fetch("/api/explore_event", { method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ place, event, reason: reason || "", ...(secs == null ? {} : { seconds: secs }) }) }).catch(() => {});
+let state = "loading", startedAt = 0, slideTimer = 0; document.body.dataset.state = "loading";
 function problem(reason) {
-  if (state !== "loading") return;
+  if (state !== "loading" && state !== "running") return;          // after "done" or a stop: nothing happens
+  const secs = state === "running" ? Math.round((performance.now() - startedAt) / 100) / 10 : null;
   state = "problem";
+  clearInterval(slideTimer);
   document.getElementById("player")?.remove();
+  document.getElementById("slide")?.remove();
   count.style.display = "none";
   document.getElementById("problem").style.display = "flex";
   document.body.dataset.state = "problem";
-  log("problem", reason);
+  log("problem", reason, secs);
   tell({ type: "explore_problem" });
 }
+const isStopKey = (e) => e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.code === "KeyP";
+addEventListener("keydown", (e) => { if (isStopKey(e)) { e.preventDefault(); if (state === "running") problem("reported by the participant"); } });
 function startClock() {
   if (state !== "loading") return;
   state = "running";
+  startedAt = performance.now();
   document.body.dataset.state = "running";
   log("ready");
-  const end = performance.now() + seconds * 1000;
+  const end = startedAt + seconds * 1000;
   const tick = () => {
+    if (state !== "running") return;
     const left = Math.max(0, Math.ceil((end - performance.now()) / 1000));
     count.textContent = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
     if (left > 0) return setTimeout(tick, 250);
     state = "done"; document.body.dataset.state = "done";
+    clearInterval(slideTimer);
     document.getElementById("player")?.remove();
     tell({ type: "explore_done" });
   };
@@ -59,7 +69,7 @@ fetch("/api/explore_info/" + encodeURIComponent(place)).then((r) => r.json()).th
     return fetch("/explore_list/" + place).then((r) => r.json()).then((l) => {
       const img = Object.assign(document.createElement("img"), { id: "slide" }); document.body.append(img);
       let i = 0; const next = () => { img.src = "/photo/" + l.photos[i++ % l.photos.length]; };
-      next(); setInterval(next, 1200); startClock();
+      next(); slideTimer = setInterval(next, 1200); startClock();
     });
   }
   const f = document.createElement("iframe");
@@ -67,8 +77,11 @@ fetch("/api/explore_info/" + encodeURIComponent(place)).then((r) => r.json()).th
   document.body.prepend(f);
   setTimeout(() => problem(`no ready within ${READY_WAIT_MS / 1000} s`), READY_WAIT_MS);
   addEventListener("message", (e) => {
-    if (e.origin !== location.origin || e.source !== f.contentWindow || !e.data) return;
-    if (e.data.type === "ready") startClock();
+    if (e.origin !== location.origin || !e.data) return;
+    if (e.source === parent && parent !== window) { if (e.data.type === "stop_key" && state === "running") problem("reported by the participant"); return; }
+    if (e.source !== f.contentWindow) return;                       // only the player (or the app, above) is heard
+    if (e.data.type === "stop_key") { if (state === "running") problem("reported by the participant"); }
+    else if (e.data.type === "ready") startClock();
     else if (e.data.type === "error") problem(String(e.data.reason || "player error").slice(0, 200));
   });
 }).catch((e) => problem("explore info failed: " + e.message));

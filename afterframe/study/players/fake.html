@@ -2,8 +2,19 @@
 <html><head><meta charset="utf-8"><title>fake</title></head><body style="background:#223;color:#eee">
 <script>
 // Test double for a player: /players/fake.html?mode=ready|error|silent|late&ms=N. Used by the explore-page tests only.
-const q = new URLSearchParams(location.search), mode = q.get("mode") || "silent", ms = Number(q.get("ms") || 300);
+const q = new URLSearchParams(location.search), ms = Number(q.get("ms") || 300);
+// mode=seq&plan=a|b|c: the n-th load of this player (counted in this browser's storage) behaves as the n-th word of the plan.
+let mode = q.get("mode") || "silent";
+if (mode === "seq") {
+  let n = 0; try { n = Number(localStorage.getItem("fakeAttempt") || 0); localStorage.setItem("fakeAttempt", String(n + 1)); } catch (e) {}
+  const plan = (q.get("plan") || "ready").split("|"); mode = plan[Math.min(n, plan.length - 1)];
+}
 document.body.textContent = "fake player: " + mode;
 if (mode === "ready") setTimeout(() => parent.postMessage({ type: "ready" }, location.origin), ms);
+// mode=ready_error&ms=N&err=M: ready at N ms, then an error at N+M ms (a player that dies after exploring has started).
+if (mode === "ready_error") { setTimeout(() => parent.postMessage({ type: "ready" }, location.origin), ms);
+  setTimeout(() => parent.postMessage({ type: "error", reason: "fake died after ready" }, location.origin), ms + Number(q.get("err") || 2000)); }
+// The participant's key, forwarded like players/common.js does (the iframe has focus, the page above never sees the key).
+addEventListener("keydown", (e) => { if (e.ctrlKey && e.shiftKey && e.code === "KeyP") { e.preventDefault(); parent.postMessage({ type: "stop_key" }, location.origin); } });
 if (mode === "error") setTimeout(() => parent.postMessage({ type: "error", reason: "fake decode failure" }, location.origin), ms);
 </script></body></html>

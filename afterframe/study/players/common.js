@@ -9,6 +9,14 @@ export function params() {
   return { src: q.get("src"), t0: num("t0", 0), t1: num("t1", null) };
 }
 
+// The participant's "technical problem" key (PREREG section 16): the player has focus, so the page above never sees it.
+// Forward that one combination; the explore page decides whether it counts. Nothing else is forwarded.
+addEventListener("keydown", (e) => {
+  if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.code === "KeyP" && window.parent !== window) {
+    e.preventDefault(); window.parent.postMessage({ type: "stop_key" }, location.origin);
+  }
+});
+
 export function post(msg) {
   window.__player.messages.push(msg);
   if (window.parent !== window) window.parent.postMessage(msg, location.origin);

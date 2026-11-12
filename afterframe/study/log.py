@@ -98,7 +98,7 @@ def validate_item(row: dict) -> dict:
     for f in need:
         if f not in row or row[f] is None:
             raise ValueError(f"missing field: {f}")
-    extra = set(row) - set(need) - {"type"}
+    extra = set(row) - set(need) - {"type"} - ({"seconds_explored"} if t == "problem" else set())
     if extra:
         raise ValueError(f"field {sorted(extra)[0]}: not allowed in a {t} line")
     _wall(row)
@@ -120,6 +120,10 @@ def validate_item(row: dict) -> dict:
             raise ValueError("field order: needs a list of distinct arm names")
     if t == "problem" and (not isinstance(row["reason"], str) or not isinstance(row["partly_seen"], bool)):
         raise ValueError("field reason / partly_seen: needs a string and a boolean")
+    if t == "problem" and "seconds_explored" in row:
+        sx = row["seconds_explored"]
+        if isinstance(sx, bool) or not isinstance(sx, (int, float)) or not 0 <= sx <= 100000:
+            raise ValueError("field seconds_explored: needs a number of seconds, 0 or more")
     return row
 
 
