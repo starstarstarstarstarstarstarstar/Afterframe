@@ -38,6 +38,9 @@ const shot = async (name) => { if (shots) await p.screenshot({ path: `${shots}/$
 const base = `http://127.0.0.1:${port}/`;
 await p.goto(base + "?fast=1");
 
+// step 57: a one-time instruction page comes first; press Start when it is there
+await p.waitForSelector('#begin, #screen[data-screen="explore"]', { timeout: 15000 });
+if (await p.$('#begin')) await p.click('#begin');
 // explore phase: iframe present, then REMOVED (not hidden) when the time is up
 await p.waitForSelector('#screen[data-screen="explore"][data-ready="1"]');
 out.explore = { frameBefore: await p.evaluate(() => document.querySelectorAll("iframe").length) };

@@ -63,6 +63,20 @@ async function sittingBreak(st) {
   });
 }
 
+// The one instruction page, shown once per page load before the first place of the series. It names the one key for a
+// technical problem (PREREG section 16); the explore screen never does.
+let instructed = false;
+async function instructions(st) {
+  instructed = true;
+  bar.textContent = "Before you start";
+  setScreen("instructions", `<h2>How this goes</h2>
+    <p>You will see several places, one after another. For each place you explore it on screen for ${Math.round(st.explore_seconds / 60 * 10) / 10} minutes, then you answer some questions about it.</p>
+    <p>If the picture breaks or something does not work while you are exploring, press <b>Ctrl + Shift + P</b>. The place stops, nothing is recorded for it, and it is shown to you again later.</p>
+    <button id="begin">Start</button>`);
+  screen.dataset.ready = "1";
+  await new Promise((res) => { $("#begin").addEventListener("click", res); $("#begin").focus(); });
+}
+
 async function explore(st) {
   header(st);
   // The page /explore/<place> holds the arm's player full-window and the countdown; it tells this app when the
@@ -70,6 +84,10 @@ async function explore(st) {
   setScreen("explore", `<iframe id="explore-frame" src="/explore/${encodeURIComponent(st.place)}?seconds=${st.explore_seconds}" title="place" allow="fullscreen; autoplay"></iframe>`);
   document.body.classList.add("exploring");
   screen.dataset.ready = "1";
+  // The participant's key while the page above has focus (inside the player it is forwarded by the player itself).
+  const keyFwd = (e) => { if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.code === "KeyP") {
+    e.preventDefault(); $("#explore-frame")?.contentWindow.postMessage({ type: "stop_key" }, location.origin); } };
+  addEventListener("keydown", keyFwd);
   const msg = await new Promise((res) => {
     const f = (e) => {
       const fr = $("#explore-frame");
@@ -78,7 +96,17 @@ async function explore(st) {
     };
     addEventListener("message", f);
   });
-  if (msg.type === "explore_problem") { screen.dataset.screen = "explore-problem"; await new Promise(() => {}); }
+  removeEventListener("keydown", keyFwd);
+  if (msg.type === "explore_problem") {
+    // The place stopped: no answer was recorded and the series does not move. Reopening the page offers this same place
+    // again with the same player; nothing on this screen can change that.
+    $("#explore-frame")?.remove();
+    document.body.classList.remove("exploring");
+    bar.textContent = "Stopped";
+    setScreen("explore-problem", `<h2>Technical problem</h2><p>Stop here and tell the experimenter.</p><p>Nothing was recorded for this place. It will be shown to you again later.</p>`);
+    screen.dataset.ready = "1";
+    await new Promise(() => {});
+  }
   $("#explore-frame").remove();                    // removed from the page, not hidden
   document.body.classList.remove("exploring");
   exploredPlace = st.place;
@@ -301,6 +329,7 @@ async function run() {
       continue;
     }
     if (st.sitting_break) await sittingBreak(st);
+    if (st.phase === "explore" && st.place_index === 1 && !instructed) await instructions(st);
     if (st.phase === "explore" && exploredPlace !== st.place) await explore(st);
     header(st);
     try { await askOne(st); }

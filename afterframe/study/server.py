@@ -288,6 +288,8 @@ class Study:
             raise Refused(400, "unknown place")
         arm = next(d["arm"] for d in self.design if d["place"] == place)       # the assigned arm; the request has no say
         reason = str(body.get("reason", ""))[:200]
+        sx = body.get("seconds")
+        sx = round(float(sx), 1) if isinstance(sx, (int, float)) and not isinstance(sx, bool) and 0 <= sx <= 100000 else None
         with self.lock:
             line = None
             if body["event"] == "problem":
@@ -298,7 +300,10 @@ class Study:
                     line = {"type": "problem", "place": place, "arm": arm, "sitting": cur["sitting"], "reason": reason,
                             "partly_seen": any(x["event"] == "explore_ready" for x in att),
                             "wall_time": self.clock().isoformat()}
-            self._event({"event": "explore_" + body["event"], "place": place, "arm": arm, "reason": reason})
+                    if line["partly_seen"] and sx is not None:
+                        line["seconds_explored"] = sx          # measured by the page from its own "ready"; a number, no verdict
+            self._event({"event": "explore_" + body["event"], "place": place, "arm": arm, "reason": reason,
+                         **({"seconds": sx} if sx is not None else {})})
             if line:
                 log.append_item(self.items_path, line)
         return {"ok": True}

@@ -59,8 +59,7 @@ honest person). An existing viewer for arm X is published on npm as `@playcanvas
 - **Records** live in `<log>.items.jsonl` (the accuracy log is untouched): `seen_before`, `opinion`, `ranking`, `problem`
   (place, arm, sitting, reason, `partly_seen`). The page's item ids are opaque; item and lock screens carry no place name.
 - **Problem lines**: one per attempt, written when the place now due reports `problem`; `partly_seen` when an `explore_ready`
-  came since the last `offer`. The arm is always the design's. Gap: `study/web/explore.html` `problem()` returns when state is
-  not "loading" (line ~26), so the page cannot send a stop after ready; the server side is proven by scripted POSTs.
+  came since the last `offer`. The arm is always the design's. (The step-46 gap, `problem()` returning after "ready", is closed in step 57.)
 - **Manifest**: `sittings` = a size (multiple of the arm count) or lists of place ids covering every place once; per place
   `nothing_to_show` = arms with nothing to explore (questions still asked, answers count).
 - **Lock**: sitting k+1 only on a later local calendar date than the last record of sitting k; the same sitting resumes on its
@@ -71,3 +70,18 @@ honest person). An existing viewer for arm X is published on npm as `@playcanvas
 - **Analysis**: `analysis.analyse(rows, design, items)` keeps its old keys (all places) and adds `variants` ("all places",
   "without flagged places"), `flagged_places`, `problem_lines_by_arm`, `opinion` ("Opinion — not accuracy", no test).
   `python -m afterframe.study.analysis --log L --private P` prints it. Proof: `tests/test_study_items.py`.
+
+## A stop after exploring has started (step 57, PREREG section 16)
+- `study/web/explore.html` `problem(reason)` now works while state is "loading" OR "running": player removed, clock stopped, red stop
+  screen, ONE `POST /api/explore_event {event:"problem", reason, seconds}` (seconds = measured from the page's own "ready"; absent before
+  ready), and `{type:"explore_problem"}` to the app. Causes: no ready in 30 s, an `{type:"error"}` from the player (before or after ready),
+  and the participant's key Ctrl + Shift + P (only while running; before ready or after done it does nothing). No watchdog.
+- Items line `problem`: place, arm, sitting, reason, `partly_seen`, wall_time and, when partly seen and a number came, `seconds_explored`
+  (optional field, 0..100000). Reason "reported by the participant" for the key. No answer line; `/api/state` offers the same place with
+  the same arm (the arm is the design's, the page cannot send one); reopening the page offers it again. Gap: after a stop the page stays on
+  its stop screen (no "try again" button): the experimenter reopens the page.
+- The key is named once, on the instruction page (`app.js` `instructions()`, shown once per page load before place 1). The player sits in an
+  iframe: `players/common.js` (v, p) and `players/fake.html` forward the one combination by `postMessage({type:"stop_key"})`; the page
+  above forwards it into the explore frame when it has focus. x.html (its inner viewer frame) and the A viewer (other origin, `viewer/`)
+  do not forward it (see the step 57 report).
+- Proof: `tests/test_study_stop.py` (server level + scripted browser through `tools/shot_stop.mjs`), pictures in `runs/study/stop_demo/shots/`.
