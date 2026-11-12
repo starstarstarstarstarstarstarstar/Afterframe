@@ -10,7 +10,7 @@ its sha256 in the ledger -> only then scoring (`manifest.verify` before every sc
 tools/check_report.py; TEST_REPORT.md exists only for bytes the checker passed; a failed finish is exit 32) -> audit pack index. Every stage leaves a marker; a finished stage is not redone. Nothing a method scored can change which scenes run:
 the draw functions take no result.
 
-Stage commands come from a recipe (a JSON file `sealed_recipe.json` in the frozen tree, else REAL_RECIPE below, which is NOT
+Seeds come from the recipe too ("seeds": {method: [ints]}); one chain stage per (scene, method, seed). Stage commands come from a recipe (a JSON file `sealed_recipe.json` in the frozen tree, else REAL_RECIPE below, which is NOT
 WIRED yet: exit 97 aborts the whole run with exit 31 and burns no scene). See docs/SEALED_RUN.md.
 """
 from __future__ import annotations
@@ -36,8 +36,9 @@ from afterframe.sealed import table as TB
 
 REPO = Path(__file__).resolve().parents[2]
 EXIT_NOT_WIRED, EXIT_STAGE, EXIT_POOL, EXIT_USAGE, EXIT_FINISH = 31, 30, 20, 2, 32
+EXIT_CAMERAS = 41                                   # a chain stage exits 41 = "the method's own camera estimation failed"
 NOT_WIRED = ["bash", "-c", "echo 'sealed recipe: this stage is not wired yet (docs/SEALED_RUN.md part D)' >&2; exit 97"]
-REAL_RECIPE = {"methods": ["A1"], "fetch": NOT_WIRED, "cameras": NOT_WIRED, "chain": NOT_WIRED, "score": NOT_WIRED}
+REAL_RECIPE = {"methods": ["A1"], "seeds": {"A1": [0, 1, 2]}, "fetch": NOT_WIRED, "cameras": NOT_WIRED, "chain": NOT_WIRED, "score": NOT_WIRED}
 
 STAGES = ("fetch", "cameras", "chain", "score")
 # The ONLY names a stage inherits from the launching shell (D2). Everything else is dropped; the DEV tools obey switches read from the
@@ -76,6 +77,43 @@ def _bad_recipe(text: str):
     return None
 
 
+_TOK = re.compile(r"\{([A-Za-z_]\w*)\}")
+_BASE_TOKENS = {"py", "code", "origin", "run", "run_seed"}
+_SCENE_TOKENS = {"set", "scene", "scene_dir", "data_dir"}
+STAGE_TOKENS = {"fetch": _BASE_TOKENS | _SCENE_TOKENS, "cameras": _BASE_TOKENS | _SCENE_TOKENS,
+                "chain": _BASE_TOKENS | _SCENE_TOKENS | {"method", "seed", "render_dir"},
+                "score": _BASE_TOKENS | _SCENE_TOKENS | {"methods", "runs"}}
+
+
+def _bad_seeds_and_tokens(r: dict):
+    """P1 (step 52f): the seeds are part of the frozen recipe, and a command may use only the tokens its stage fills."""
+    seeds, methods = r.get("seeds"), r["methods"]
+    if not isinstance(seeds, dict):
+        return "recipe 'seeds' is missing or is not an object {method: [seeds]}"
+    for m in methods:
+        if m not in seeds:
+            return f"recipe 'seeds' has no entry for method {m}"
+    for m in seeds:
+        if m not in methods:
+            return f"recipe 'seeds' has an entry for {m}, which is not in 'methods'"
+    for m in methods:
+        v = seeds[m]
+        if not isinstance(v, list) or not all(type(x) is int for x in v):
+            return f"recipe seeds for {m} are not a list of integers"
+        if m == "A1" and v != [0, 1, 2]:
+            return f"recipe seeds for A1 are {v}; they must be exactly [0, 1, 2]"
+        if m != "A1" and v not in ([0], [0, 1, 2]):
+            return f"recipe seeds for {m} are {v}; they must be exactly [0] or [0, 1, 2]"
+    if not any("{seed}" in t for t in r["chain"]):
+        return "chain: no {seed} token in the chain command"
+    for st in STAGES:
+        for t in r[st]:
+            for name in _TOK.findall(t):
+                if name not in STAGE_TOKENS[st]:
+                    return f"recipe stage '{st}' uses the token {{{name}}}, which that stage does not fill"
+    return None
+
+
 def preflight(origin, info: dict, rehearsal: bool) -> dict:
     """D1: read the recipe from the FREEZE COMMIT of the origin (never the working tree) and refuse, before anything is drawn or
     written, a recipe the run could never finish. `rehearsal` changes nothing here: the same checks hold for the made-up repository."""
@@ -104,6 +142,9 @@ def preflight(origin, info: dict, rehearsal: bool) -> dict:
                 rc, _ = G.git(origin, "cat-file", "-e", f"{sha}:{path}")
                 if rc != 0:
                     refuse(f"recipe stage '{st}' names {path}, which does not exist at the freeze commit {sha[:12]}")
+    bad = _bad_seeds_and_tokens(recipe)
+    if bad:
+        refuse(bad)
     return recipe
 
 
@@ -124,11 +165,16 @@ elif cmd == "cameras":                                # cameras SCENE_DIR SCENE
     w(d / "cameras.txt", f"cameras of {sc}\n")
     for k in range(2):
         w(d / "masks" / f"{k}.txt", f"mask {sc} {k}\n"); w(d / "novelty" / f"{k}.txt", f"novelty {sc} {k}\n")
-elif cmd == "chain":                                  # chain SCENE_DIR SCENE METHOD
-    d, sc, m = Path(args[0]), args[1], args[2]
+elif cmd == "chain":                                  # chain SCENE_DIR SCENE METHOD SEED RENDER_DIR
+    d, sc, m, sd, rd = Path(args[0]), args[1], args[2], args[3], Path(args[4])
+    tag = f"{d.name.replace('__', '/', 1)}:{m}:{sd}"
+    if os.environ.get("STUB_CAM_FAIL") == tag:        # the method's own camera estimation failed (exit 41)
+        print(f"stub chain: {tag}: simulated camera estimation failure"); sys.exit(41)
+    if os.environ.get("STUB_CHAIN_FAIL") == tag:      # any other failure: no renders
+        print(f"stub chain: {tag}: simulated failure"); sys.exit(1)
     for k in range(3):
-        w(d / "renders" / m / f"{k:03d}.render", f"render {sc} {m} {k} code={ver}\n")
-elif cmd == "score":                                  # score SCENE_DIR METHODS... (the NEW score.json schema, made-up numbers < 60)
+        w(rd / f"{k:03d}.render", f"render {sc} {m} s{sd} {k} code={ver}\n")
+elif cmd == "score":                                  # score SCENE_DIR RUNS  (RUNS = A1:0,A1:1,A2:0; the NEW score.json schema, made-up numbers < 60)
     import json
     d = Path(args[0]); out = {}
     key = d.name.replace("__", "/", 1)
@@ -140,20 +186,21 @@ elif cmd == "score":                                  # score SCENE_DIR METHODS.
     hs = hx(key.encode())
     for i, nm in enumerate(("floor", "N0", "N1", "N1x4")):
         out[nm] = block(10 + 2 * i + int(hs[:3], 16) / 997, 0.6 - 0.02 * i)
-    for m in args[1:]:
-        if (d / "renders" / m).exists():
-            h = hx(b"".join(p.read_bytes() for p in sorted((d / "renders" / m).glob("*"))))
-            out[m] = {"seeds": {str(sd): block(25 + sd + int(h[:3], 16) / 397, 0.2 + int(h[3:6], 16) / 19997)
-                                for sd in ((0, 1, 2) if m == "A1" else (0,))}}
+    for pair in (args[1].split(",") if len(args) > 1 and args[1] else []):
+        m, _, sd = pair.partition(":"); sd = int(sd)
+        rdir = d / "renders" / m / f"s{sd}"
+        if rdir.exists():
+            h = hx(b"".join(p.read_bytes() for p in sorted(rdir.glob("*"))))
+            out.setdefault(m, {"seeds": {}})["seeds"][str(sd)] = block(25 + sd + int(h[:3], 16) / 397, 0.2 + int(h[3:6], 16) / 19997)
     if os.environ.get("STUB_BAD_SCORE") == key:
         del out["floor"]
     w(d / "score.json", json.dumps(out) + "\n", "# REHEARSAL made-up file, not a result\n")
 '''
-STUB_RECIPE = {"methods": ["A1", "A2"],
+STUB_RECIPE = {"methods": ["A1", "A2"], "seeds": {"A1": [0, 1, 2], "A2": [0]},
                "fetch": ["{py}", "stub.py", "fetch", "{set}", "{scene}", "{data_dir}"],
                "cameras": ["{py}", "stub.py", "cameras", "{scene_dir}", "{scene}"],
-               "chain": ["{py}", "stub.py", "chain", "{scene_dir}", "{scene}", "{method}"],
-               "score": ["{py}", "stub.py", "score", "{scene_dir}", "{methods}"]}
+               "chain": ["{py}", "stub.py", "chain", "{scene_dir}", "{scene}", "{method}", "{seed}", "{render_dir}"],
+               "score": ["{py}", "stub.py", "score", "{scene_dir}", "{runs}"]}
 
 
 def write_test_rows(run_dir, pairs):
@@ -186,6 +233,7 @@ class Run:
         self.code = self.run / "code"
         self.hdr = "# REHEARSAL: made-up data, not a result" if rehearsal else f"# SEALED RUN seed {seed}"
         self.statep = self.run / "state.txt"
+        self.camfp = self.run / "camera_failures.json"
 
     # ------------------------------------------------------------------------------------------------ state
     def load_state(self):
@@ -195,6 +243,16 @@ class Run:
 
     def save_state(self, st):
         write_atomic(self.statep, self.hdr + "\n" + json.dumps(st, indent=1) + "\n")
+
+    def camera_failure(self, entry, drop=None):
+        """The one-entry-per-failed-camera-run list (atomic). A (scene, method, seed) is never listed twice; `drop` removes one."""
+        cur = json.loads(self.camfp.read_text()) if self.camfp.exists() else []
+        ident = lambda e: (e["scene"], e["method"], e["seed"])
+        if drop:
+            cur = [e for e in cur if ident(e) != tuple(drop)]
+        if entry:
+            cur = [e for e in cur if ident(e) != ident(entry)] + [entry]
+        write_atomic(self.camfp, json.dumps(cur, indent=1) + "\n")
 
     def marker(self, key, stage):
         return self.run / "markers" / key / f"{stage}.txt"
@@ -207,29 +265,37 @@ class Run:
         write_atomic(self.marker(key, stage), self.hdr + "\n" + json.dumps({"status": status, "reason": reason}) + "\n")
 
     # ------------------------------------------------------------------------------------------------ commands
-    def fill(self, tmpl, pair=None, method=None, methods=None):
-        v = dict(py=sys.executable, code=str(self.code), origin=str(self.origin), run=str(self.run), seed=str(self.seed))
+    def fill(self, tmpl, pair=None, method=None, methods=None, seed=None, runs=None):
+        """{seed} is the METHOD's seed (chain only); the run's own draw seed is {run_seed}. {runs} = surviving `method:seed` pairs."""
+        v = dict(py=sys.executable, code=str(self.code), origin=str(self.origin), run=str(self.run), run_seed=str(self.seed))
         if pair:
             v.update({"set": pair[0], "scene": pair[1], "scene_dir": str(self.run / "scenes" / keyof(pair)),
                       "data_dir": str(C.SealedContext(self.run.resolve()).data_dir(f"{pair[0]}/{pair[1]}"))})
         if method:
             v["method"] = method
+        if seed is not None:
+            v["seed"] = str(seed)
+            if pair and method:
+                v["render_dir"] = str(self.run / "scenes" / keyof(pair) / "renders" / method / f"s{seed}")
         out = []
         for t in tmpl:
             if t == "{methods}":
                 out += list(methods or [])
+            elif t == "{runs}":
+                if runs:
+                    out.append(",".join(f"{m}:{s}" for m, s in runs))
             else:
                 out.append(t.format_map(v))
         return out
 
-    def exec(self, key, stage, tmpl, pair=None, method=None, methods=None, clean=None) -> tuple[int, str]:
+    def exec(self, key, stage, tmpl, pair=None, method=None, methods=None, clean=None, seed=None, runs=None) -> tuple[int, str]:
         """Run one stage command in the clean clone. Returns (exit code, last line of output)."""
         if clean and Path(clean).exists():
             shutil.rmtree(clean)                      # a stage that was interrupted is redone from nothing
         log = self.run / "logs" / f"{key}__{stage}.log"
         log.parent.mkdir(parents=True, exist_ok=True)
         env, _ = stage_env(dict(os.environ), self.code, self.run, self.rehearsal)
-        cmd = self.fill(tmpl, pair, method, methods)
+        cmd = self.fill(tmpl, pair, method, methods, seed, runs)
         r = subprocess.run(cmd, cwd=self.code, env=env, capture_output=True, text=True)
         log.write_text(self.hdr + "\n$ " + " ".join(cmd) + f"\n{r.stdout}{r.stderr}[exit {r.returncode}]\n")
         last = (r.stdout + r.stderr).strip().splitlines()[-1:] or [""]
@@ -291,6 +357,11 @@ class Run:
     def run_stages(self, resume: bool) -> int:
         recipe = self.load_recipe()
         st = self.load_state()
+        if st is not None:                               # D3: an older run's seedless marker cannot be read as a per-seed one
+            bad = [k for k in st.get("method_failed", {}) if not (len(k.split(":")) == 3 and k.split(":")[2].isdigit())]
+            if bad:
+                raise SystemExit_(EXIT_STAGE, f"REFUSED: resume: state holds a seedless failure marker ({bad[0]}); this driver writes "
+                                              f"<set>/<scene>:<method>:<seed> only; nothing was rewritten")
         order = D.order_of(self.seed, self.pool)
         if st is None:
             first = D.draw(self.seed, self.pool, self.cap, self.n)
@@ -326,27 +397,40 @@ class Run:
             if repl:
                 write_test_rows(self.run, [repl])
             say(f"REPLACED {pair[0]}/{pair[1]} ({why}) by " + (f"{repl[0]}/{repl[1]}" if repl else "nothing (order used up)"))
-        # 2. chains
+        # 2. chains: one stage per (scene, method, seed), recipe order, seeds in list order
+        if not self.camfp.exists():
+            write_atomic(self.camfp, "[]\n")
         for p in st["active"]:
-            pair = tuple(p); key = keyof(pair)
+            pair = tuple(p); key = keyof(pair); sid = f"{pair[0]}/{pair[1]}"
             for m in recipe["methods"]:
-                stage = f"chain:{m}"
-                if self.done(key, stage):
-                    continue
-                sd = self.run / "scenes" / key
-                rc, last = self.exec(key, stage, recipe["chain"], pair, m, clean=sd / "renders" / m)
-                if rc == 97:
-                    raise SystemExit_(EXIT_NOT_WIRED, "REFUSED: recipe stage 'chain' is not wired (docs/SEALED_RUN.md part D)")
-                made = list((sd / "renders" / m).glob("**/*")) if (sd / "renders" / m).exists() else []
-                if rc != 0 or not any(f.is_file() for f in made):
-                    st["method_failed"][f"{pair[0]}/{pair[1]}:{m}"] = last or "no renders"
-                    self.save_state(st)
+                for sd_ in recipe["seeds"][m]:
+                    stage = f"chain:{m}:s{sd_}"
+                    if self.done(key, stage):
+                        continue
+                    sd = self.run / "scenes" / key
+                    rdir = sd / "renders" / m / f"s{sd_}"
+                    rc, last = self.exec(key, stage, recipe["chain"], pair, m, clean=rdir, seed=sd_)
+                    if rc == 97:
+                        raise SystemExit_(EXIT_NOT_WIRED, "REFUSED: recipe stage 'chain' is not wired (docs/SEALED_RUN.md part D)")
+                    made = list(rdir.glob("**/*")) if rdir.exists() else []
+                    mk = f"{sid}:{m}:{sd_}"
+                    if rc != 0 or not any(f.is_file() for f in made):
+                        reason = ("cameras: " if rc == EXIT_CAMERAS else "chain: ") + (last or "no renders")
+                        if rc == EXIT_CAMERAS:
+                            self.camera_failure({"scene": sid, "method": m, "seed": sd_, "reason": reason,
+                                                 "log": (Path("logs") / f"{key}__{stage}.log").as_posix()})
+                        st["method_failed"][mk] = reason
+                        self.save_state(st)
+                        self.hook_die(pair, stage)
+                        self.mark(key, stage, "failed", reason)
+                        say(f"method {m} seed {sd_} failed on {sid} (scored as the floor by part 2): {reason}")
+                        continue
+                    if mk in st["method_failed"]:        # an earlier attempt failed, this one made files: the old failure is void
+                        del st["method_failed"][mk]
+                        self.save_state(st)
+                        self.camera_failure(None, drop=(sid, m, sd_))
                     self.hook_die(pair, stage)
-                    self.mark(key, stage, "failed", last or "no renders")
-                    say(f"method {m} failed on {pair[0]}/{pair[1]} (scored as the floor by part 2): {last}")
-                    continue
-                self.hook_die(pair, stage)
-                self.mark(key, stage, "done")
+                    self.mark(key, stage, "done")
             say(f"chains done {pair[0]}/{pair[1]}")
         # 3. hash before score
         if not (self.run / M.NAME).exists():
@@ -366,8 +450,9 @@ class Run:
                 raise SystemExit_(e.code, e.line)
             sd = self.run / "scenes" / key
             if not self.done(key, "score"):
-                ms = [m for m in recipe["methods"] if f"{pair[0]}/{pair[1]}:{m}" not in st["method_failed"]]
-                rc, last = self.exec(key, "score", recipe["score"], pair, methods=ms)
+                runs = [(m, x) for m in recipe["methods"] for x in recipe["seeds"][m] if f"{pair[0]}/{pair[1]}:{m}:{x}" not in st["method_failed"]]
+                ms = [m for m in recipe["methods"] if any(r[0] == m for r in runs)]
+                rc, last = self.exec(key, "score", recipe["score"], pair, methods=ms, runs=runs)
                 if rc == 97:
                     raise SystemExit_(EXIT_NOT_WIRED, "REFUSED: recipe stage 'score' is not wired (docs/SEALED_RUN.md part D)")
                 if rc != 0:
@@ -430,7 +515,9 @@ class Run:
         rec += ["", "## Replacements (only for a failed download or failed reference cameras)", ""]
         rec += [f"- {r['failed'][0]}/{r['failed'][1]} -> " + (f"{r['replacement'][0]}/{r['replacement'][1]}" if r["replacement"] else "none") + f": {r['reason']}"
                 for r in st["replacements"]] or ["- none"]
-        rec += ["", "## Methods that failed a scene", ""] + ([f"- {k}: {v}" for k, v in st["method_failed"].items()] or ["- none"])
+        rec += ["", "## Methods that failed a scene (one line per scene, method, seed)", ""] + ([f"- {k}: {v}" for k, v in st["method_failed"].items()] or ["- none"])
+        cams = json.loads(self.camfp.read_text()) if self.camfp.exists() else []
+        rec += ["", f"camera runs that failed: {len(cams)}"] + [f"- {c['scene']}:{c['method']}:{c['seed']}: {c['reason']} (log: {c['log']})" for c in cams]
         rec += ["", f"Audit pack index: audit/index.txt ({len(idx)} paths)", f"Checker (docs/check_report.txt), last line: {last[0]}", ""]
         write_atomic(docs / "RUN_RECORD.md", "\n".join(rec))
         say(f"report: {docs / 'TEST_REPORT.md'} (checker: {last[0]})")
@@ -552,7 +639,7 @@ def make_made_up_repo(root, pool, frozen=True, tag="freeze-rehearsal") -> Path:
 def sub(origin, seed, extra=(), env=None, rehearsal_n=None) -> subprocess.CompletedProcess:
     cmd = [sys.executable, "-m", "afterframe.sealed.driver", "--rehearsal-run", "--origin", str(origin), *extra, str(seed)]
     e = dict(os.environ, PYTHONPATH=str(REPO), PYTHONDONTWRITEBYTECODE="1")
-    for k in ("SEALED_DIE_MID", "SEALED_STOP_AFTER", "SEALED_TOUCH_AFTER_CLONE", "STUB_FAIL_FETCH", "STUB_BAD_SCORE"):
+    for k in ("SEALED_DIE_MID", "SEALED_STOP_AFTER", "SEALED_TOUCH_AFTER_CLONE", "STUB_FAIL_FETCH", "STUB_BAD_SCORE", "STUB_CAM_FAIL", "STUB_CHAIN_FAIL"):
         e.pop(k, None)
     e.update(env or {})
     r = subprocess.run(cmd, capture_output=True, text=True, env=e, cwd=REPO)
@@ -581,7 +668,7 @@ def rehearse(pool_file, seed_text, root=None, n=6, cap=2) -> int:
     extra = ["--n", str(n), "--cap", str(cap)]
     say("== 1. run, with a failed fetch, a working-tree edit after the clone, and a kill in a chain stage")
     r = sub(origin, seed_text, extra, {"STUB_FAIL_FETCH": victim, "SEALED_TOUCH_AFTER_CLONE": "VERSION.txt=v2-after-tag",
-                                       "SEALED_DIE_MID": f"{die[0]}/{die[1]}:chain:A2"})
+                                       "SEALED_DIE_MID": f"{die[0]}/{die[1]}:chain:A2:s0"})
     assert r.returncode == 137, r.returncode
     assert (origin / "VERSION.txt").read_text().strip() == "v2-after-tag"
     git_ok(origin, "checkout", "--", "VERSION.txt")
@@ -591,7 +678,7 @@ def rehearse(pool_file, seed_text, root=None, n=6, cap=2) -> int:
     r = sub(origin, seed_text, extra + ["--resume"], {"SEALED_STOP_AFTER": "manifest"})
     assert r.returncode == 0
     run = origin / "runs" / "sealed" / f"seed{seed}"
-    f = sorted((run / "scenes").glob("*/renders/A1/000.render"))[0]
+    f = sorted((run / "scenes").glob("*/renders/A1/s0/000.render"))[0]
     good = f.read_bytes()
     say(f"== 4. one byte of {f.relative_to(run)} changed after the manifest, then --resume")
     f.write_bytes(good[:-2] + b"X\n")
@@ -600,7 +687,7 @@ def rehearse(pool_file, seed_text, root=None, n=6, cap=2) -> int:
     f.write_bytes(good)
     say("== 5. byte restored, --resume completes")
     assert sub(origin, seed_text, extra + ["--resume"]).returncode == 0
-    versions = {l.rsplit("code=", 1)[1] for p in run.glob("scenes/*/renders/*/*.render") for l in p.read_text().splitlines() if "code=" in l}
+    versions = {l.rsplit("code=", 1)[1] for p in run.glob("scenes/*/renders/*/*/*.render") for l in p.read_text().splitlines() if "code=" in l}
     say(f"code= values written into every render of run 1: {sorted(versions)} (the working tree held v2-after-tag while it ran)")
     assert versions == {"v1"}
     say("== 6. --rerun")

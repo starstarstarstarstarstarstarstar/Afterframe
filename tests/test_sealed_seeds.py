@@ -267,3 +267,222 @@ def test_k11b_the_unchanged_checker_passes_a_one_seed_report_and_an_absent_scene
         assert r.returncode == 0 and r.stdout.strip().splitlines()[-1] == "OK", (tag, r.stdout[-400:])
         if tag == "one":
             assert "one seed: candidate ahead" in (out / "R.md").read_text()
+
+
+# ====================================================================================================== step 52f: the driver
+# Made-up stages in made-up repositories only (the rehearsal world). One run takes seconds: every stage is a small subprocess.
+import copy as _copy
+import os
+import time
+
+from afterframe.sealed import draw as DRAW
+from afterframe.sealed import gates as GT
+from afterframe.sealed import manifest as MF
+from tests.test_sealed_preflight import recipe_repo, refused_twice
+from tests.test_sealed_gates import git as _git
+
+N2 = dict(n=2, cap=2)
+
+
+def _recipe(**over):
+    r = _copy.deepcopy(DR.STUB_RECIPE)
+    r.update(over)
+    return r
+
+
+def _world(tmp_path, recipe=None, name="o"):
+    return recipe_repo(tmp_path, json.dumps(recipe or DR.STUB_RECIPE), name=name)
+
+
+def _go(origin, resume=False):
+    return DR.run_sealed(origin, "5", resume=resume, rehearsal=True, **N2)
+
+
+def _run(origin):
+    return origin / "runs" / "sealed" / "seed5"
+
+
+def _drawn():
+    return [f"{a}/{b}" for a, b in DRAW.draw(5, POOL, 2, 2)]
+
+
+def _score_args(run, scene_id):
+    """The {runs} argument the score stage was given, read from its log."""
+    log = (run / "logs" / f"{scene_id.replace('/', '__', 1)}__score.log").read_text().splitlines()
+    return log[1].rsplit(" ", 1)[1]
+
+
+# ---- K1
+def _seed_cases():
+    base = DR.STUB_RECIPE
+    nos = {k: v for k, v in base.items() if k != "seeds"}
+    chain = [t for t in base["chain"] if t != "{seed}"]
+    return {"missing": (nos, "seeds"),
+            "a1_one": (dict(base, seeds={"A1": [0], "A2": [0]}), "A1"),
+            "a1_order": (dict(base, seeds={"A1": [0, 2, 1], "A2": [0]}), "A1"),
+            "a2_two": (dict(base, seeds={"A1": [0, 1, 2], "A2": [0, 1]}), "A2"),
+            "stray_key": (dict(base, seeds={"A1": [0, 1, 2], "A2": [0], "A3": [0]}), "A3"),
+            "no_entry": (dict(base, seeds={"A1": [0, 1, 2]}), "A2"),
+            "repeat": (dict(base, seeds={"A1": [0, 1, 2], "A2": [0, 0, 1]}), "A2"),
+            "bool": (dict(base, seeds={"A1": [0, 1, 2], "A2": [True]}), "A2"),
+            "no_seed_token": (dict(base, chain=chain), "{seed}"),
+            "seed_in_score": (dict(base, score=base["score"] + ["{seed}"]), "{seed}")}
+
+
+@pytest.mark.parametrize("case", list(_seed_cases()))
+def test_f1_preflight_refuses_a_recipe_without_valid_seeds(tmp_path, capsys, case):
+    rec, word = _seed_cases()[case]
+    r = _world(tmp_path, rec)
+    refused_twice(r, capsys, word)                      # exit 31, one line, no folder, no ledger line, twice the same
+
+
+def test_f1_accepted_seed_sets(tmp_path):
+    r = _world(tmp_path)
+    assert DR.preflight(r, GT.check_all(r, "5", POOL), True)["seeds"] == {"A1": [0, 1, 2], "A2": [0]}
+    r2 = _world(tmp_path, _recipe(seeds={"A1": [0, 1, 2], "A2": [0, 1, 2]}), name="o2")
+    assert DR.preflight(r2, GT.check_all(r2, "5", POOL), True)["seeds"]["A2"] == [0, 1, 2]
+
+
+# ---- K2
+def test_f2_one_chain_stage_per_scene_method_seed(tmp_path, capsys):
+    r = _world(tmp_path)
+    t0 = time.time()
+    assert _go(r) == 0
+    secs = time.time() - t0
+    run = _run(r)
+    log = capsys.readouterr().out
+    assert len(list((run / "markers").glob("*/chain:*.txt"))) == 8
+    stages = [l for l in log.splitlines() if l.startswith("chains done")]
+    assert len(stages) == 2
+    logs = sorted(run.glob("logs/*__chain:*.log"), key=lambda p: p.stat().st_mtime_ns)
+    assert len(logs) == 8
+    for scene in _drawn():
+        key = scene.replace("/", "__", 1)
+        order = [p.name[len(key) + 2:] for p in logs if p.name.startswith(key + "__")]
+        assert order == ["chain:A1:s0.log", "chain:A1:s1.log", "chain:A1:s2.log", "chain:A2:s0.log"], order
+        for sub_ in ("A1/s0", "A1/s1", "A1/s2", "A2/s0"):
+            assert len(list((run / "scenes" / key / "renders" / sub_).glob("*.render"))) == 3, sub_
+        assert [p for p in (run / "scenes" / key / "renders" / "A1").iterdir() if p.is_file()] == []
+        sc = _json(run / "scenes" / key / "score.json")
+        assert set(sc["A1"]["seeds"]) == {"0", "1", "2"} and set(sc["A2"]["seeds"]) == {"0"}
+        assert _score_args(run, scene) == "A1:0,A1:1,A1:2,A2:0"
+    listed = set(MF.parse(run / MF.NAME))
+    assert listed == set(MF.render_files(run)) and len(listed) == 8 * 3
+    assert (run / "docs" / "TEST_REPORT.md").is_file()          # the table stage accepted it (finish exit 0)
+    assert _json(run / "camera_failures.json") == []
+    print(f"K2 whole rehearsal run: {secs:.1f} s")
+
+
+# ---- K3
+def test_f3_a_failed_seed_is_marked_with_its_seed_and_the_others_run(tmp_path, monkeypatch):
+    a, b = _drawn()
+    monkeypatch.setenv("STUB_CHAIN_FAIL", f"{b}:A1:1")
+    r = _world(tmp_path)
+    assert _go(r) == 0
+    run = _run(r)
+    st = _json(run / "state.txt")
+    assert list(st["method_failed"]) == [f"{b}:A1:1"] and st["method_failed"][f"{b}:A1:1"].startswith("chain: ")
+    key = b.replace("/", "__", 1)
+    assert not any((run / "scenes" / key / "renders" / "A1" / "s1").glob("*")) if (run / "scenes" / key / "renders" / "A1" / "s1").exists() else True
+    assert len(list((run / "scenes" / key / "renders" / "A1" / "s0").glob("*"))) == 3 and len(list((run / "scenes" / key / "renders" / "A1" / "s2").glob("*"))) == 3
+    assert _score_args(run, b) == "A1:0,A1:2,A2:0" and _score_args(run, a) == "A1:0,A1:1,A1:2,A2:0"
+    assert set(_json(run / "scenes" / key / "score.json")["A1"]["seeds"]) == {"0", "2"}
+    assert f"- {b}:A1:1: chain: " in (run / "docs" / "RUN_RECORD.md").read_text()
+    assert _json(run / "camera_failures.json") == []
+    assert (run / "docs" / "TEST_REPORT.md").is_file()           # the table takes a failed seed as the floor
+
+
+# ---- K4
+def test_f4_code_41_is_a_camera_failure_and_is_listed_once(tmp_path, monkeypatch):
+    a, b = _drawn()
+    monkeypatch.setenv("STUB_CAM_FAIL", f"{b}:A2:0")
+    r = _world(tmp_path)
+    assert _go(r) == 0
+    run = _run(r)
+    st = _json(run / "state.txt")
+    assert list(st["method_failed"]) == [f"{b}:A2:0"] and st["method_failed"][f"{b}:A2:0"].startswith("cameras: ")
+    cams = _json(run / "camera_failures.json")
+    assert len(cams) == 1 and set(cams[0]) == {"scene", "method", "seed", "reason", "log"}
+    assert (cams[0]["scene"], cams[0]["method"], cams[0]["seed"]) == (b, "A2", 0) and cams[0]["reason"].startswith("cameras: ")
+    assert (run / cams[0]["log"]).is_file()
+    rec = (run / "docs" / "RUN_RECORD.md").read_text()
+    assert "camera runs that failed: 1" in rec and f"- {b}:A2:0: cameras: " in rec
+
+
+def test_f4_no_failure_prints_zero(tmp_path):
+    r = _world(tmp_path)
+    assert _go(r) == 0
+    assert "camera runs that failed: 0" in (_run(r) / "docs" / "RUN_RECORD.md").read_text()
+
+
+# ---- K5
+def test_f5_kill_in_a_seed_stage_and_resume_equals_an_uninterrupted_run(tmp_path, monkeypatch):
+    a, b = _drawn()
+    ref = _world(tmp_path, name="ref")
+    assert _go(ref) == 0
+    r = _world(tmp_path, name="cut")
+    monkeypatch.setenv("STUB_CAM_FAIL", f"{a}:A2:0")           # a listed camera failure that must not be listed twice after the resume
+    sub = DR.sub(r, 5, ["--n", "2", "--cap", "2"], {"SEALED_DIE_MID": f"{a}:chain:A1:s1", "STUB_CAM_FAIL": f"{a}:A2:0"})
+    assert sub.returncode == 137
+    run = _run(r)
+    s0 = sorted(run.glob(f"scenes/{a.replace('/', '__', 1)}/renders/A1/s0/*"))
+    before = {p: p.stat().st_mtime_ns for p in s0}
+    stray = run / "scenes" / a.replace("/", "__", 1) / "renders" / "A1" / "s1" / "stray.render"
+    assert stray.parent.is_dir()
+    stray.write_text("left behind by the killed stage\n")
+    assert DR.sub(r, 5, ["--n", "2", "--cap", "2", "--resume"], {"STUB_CAM_FAIL": f"{a}:A2:0"}).returncode == 0
+    assert not stray.exists()                                  # s1's folder was emptied and refilled
+    assert {p: p.stat().st_mtime_ns for p in s0} == before     # s0 was not run again
+    mine = MF.parse(run / MF.NAME)
+    # the reference world had no camera failure: compare every file that both worlds rendered
+    both = [k for k in MF.parse(_run(ref) / MF.NAME) if k in mine]
+    assert both and all(mine[k] == MF.parse(_run(ref) / MF.NAME)[k] for k in both)
+    assert not any("stray" in k for k in mine)
+    cams = _json(run / "camera_failures.json")
+    assert [(c["scene"], c["method"], c["seed"]) for c in cams] == [(a, "A2", 0)]
+
+
+def test_f5b_resume_equals_uninterrupted_when_nothing_fails(tmp_path):
+    ref = _world(tmp_path, name="ref")
+    assert _go(ref) == 0
+    r = _world(tmp_path, name="cut")
+    a, _ = _drawn()
+    assert DR.sub(r, 5, ["--n", "2", "--cap", "2"], {"SEALED_DIE_MID": f"{a}:chain:A1:s1"}).returncode == 137
+    assert DR.sub(r, 5, ["--n", "2", "--cap", "2", "--resume"]).returncode == 0
+    assert MF.parse(_run(r) / MF.NAME) == MF.parse(_run(ref) / MF.NAME)
+    for scene in _drawn():
+        k = scene.replace("/", "__", 1)
+        assert _json(_run(r) / "scenes" / k / "score.json") == _json(_run(ref) / "scenes" / k / "score.json")
+    assert _json(_run(r) / "camera_failures.json") == []
+
+
+# ---- K6
+def test_f6_a_seedless_marker_refuses_the_resume_and_rewrites_nothing(tmp_path, capsys):
+    r = _world(tmp_path)
+    assert DR.sub(r, 5, ["--n", "2", "--cap", "2"], {"SEALED_STOP_AFTER": "manifest"}).returncode == 0
+    run = _run(r)
+    a, _ = _drawn()
+    edit_state(run, lambda st: st["method_failed"].update({f"{a}:A1": "old run"}))
+    snap = {p: p.read_bytes() for p in run.rglob("*") if p.is_file() and "code" not in p.relative_to(run).parts}
+    led = GT.ledger_path(r).read_bytes()
+    capsys.readouterr()
+    assert _go(r, resume=True) == DR.EXIT_STAGE == 30
+    err = capsys.readouterr().err.strip().splitlines()
+    assert len(err) == 1 and err[0].startswith("REFUSED: resume: state holds a seedless failure marker")
+    assert {p: p.read_bytes() for p in run.rglob("*") if p.is_file() and "code" not in p.relative_to(run).parts} == snap
+    assert GT.ledger_path(r).read_bytes() == led
+
+
+# ---- K7
+def test_f7_stub_cam_fail_is_dropped_in_a_real_run(tmp_path):
+    base = {"PATH": "/usr/bin", "STUB_CAM_FAIL": "a/b:A1:0", "STUB_CHAIN_FAIL": "a/b:A1:1"}
+    env, dropped = DR.stage_env(base, tmp_path, tmp_path, rehearsal=False)
+    assert "STUB_CAM_FAIL" in dropped and "STUB_CHAIN_FAIL" in dropped and not any(k.startswith("STUB_") for k in env)
+    env2, dropped2 = DR.stage_env(base, tmp_path, tmp_path, rehearsal=True)
+    assert env2["STUB_CAM_FAIL"] == "a/b:A1:0" and "STUB_CAM_FAIL" not in dropped2
+
+
+def test_f8_fill_tokens():
+    run = DR.Run("/o", Path("/o/runs/sealed/seed5"), 5, True, 2, 2, POOL, {})
+    cmd = run.fill(["{seed}", "{run_seed}", "{render_dir}", "{methods}", "{runs}"], ("s", "x"), "A1", ["A1", "A2"], 2, [("A1", 0), ("A2", 0)])
+    assert cmd == ["2", "5", "/o/runs/sealed/seed5/scenes/s__x/renders/A1/s2", "A1", "A2", "A1:0,A2:0"]

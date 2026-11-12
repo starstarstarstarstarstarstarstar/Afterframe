@@ -151,9 +151,16 @@ def test_pose_shift_scores_the_wrong_pose_and_is_recorded():
     g = np.mean([r["methods"]["a1"]["raw"]["primary"]["psnr"] for r in good])
     s = np.mean([r["methods"]["a1"]["raw"]["primary"]["psnr"] for r in shifted])
     assert g - s > 1.0, (g, s)
-    a = argparse.Namespace(name="garden", arm="off_path", identity_null=False, pose_shift=1)
+    a = argparse.Namespace(name="garden", arm="off_path", identity_null=False, pose_shift=1, seed=2)
     m = D.meta_core(a, {"dataset": "mipnerf360", "set": "DEV", "kind": "one-pass"}, {"mask_dir": "m"}, "oracle", 6, 24)
     assert m["pose_shift"] == 1 and m["depth_source_masks"] == "oracle" and m["arm"] == "off_path" and m["scene"] == "garden"
+    assert m["seed"] == 2 and isinstance(m["seed"], int)                   # step 52f D6: the seed the run was started with
+
+
+def test_meta_core_carries_the_seed_it_was_given():
+    for sd in (0, 1, 2):
+        a = argparse.Namespace(name="garden", arm="on_path", identity_null=False, pose_shift=0, seed=sd)
+        assert D.meta_core(a, {"dataset": "mipnerf360", "set": "DEV", "kind": "one-pass"}, {"mask_dir": "m"}, "oracle", 6, 24)["seed"] == sd
 
 
 # ---------------------------------------------------------------------------------------- step 52b: richer CPU stand-ins

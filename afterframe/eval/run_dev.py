@@ -214,7 +214,7 @@ def score_from_files(a, ctx=None, dev=None):
 
 def meta_core(a, row, ctx, src, n_test, n_test_full):
     """The meta keys run_dev adds to run_scene's own-camera schema (`scene` / `split` kept so print_tables_own works)."""
-    return {"scene": a.name, "name": a.name, "dataset": row["dataset"], "set": row["set"], "capture_kind": row["kind"],
+    return {"scene": a.name, "name": a.name, "seed": int(a.seed), "dataset": row["dataset"], "set": row["set"], "capture_kind": row["kind"],
             "split": a.arm, "arm": a.arm, "cameras": "own", "identity_null": bool(a.identity_null), "pose_shift": a.pose_shift,
             "mask_dir": str(ctx["mask_dir"]), "depth_source_masks": src, "n_test": n_test, "n_test_full_arm": n_test_full}
 

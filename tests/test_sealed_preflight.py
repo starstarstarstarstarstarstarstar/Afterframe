@@ -100,7 +100,7 @@ def test_k4_stage_names_a_file_not_at_the_freeze_commit(tmp_path, capsys):
 
 
 def test_k4_a_file_that_is_at_the_freeze_commit_passes(tmp_path, capsys):
-    rec = good(); rec["chain"] = ["{py}", "{code}/stub.py", "chain", "{scene_dir}", "{scene}", "{method}"]
+    rec = good(); rec["chain"] = ["{py}", "{code}/stub.py", "chain", "{scene_dir}", "{scene}", "{method}", "{seed}", "{render_dir}"]   # step 52f: a chain needs {seed}
     r = recipe_repo(tmp_path, json.dumps(rec))
     assert DR.preflight(r, G.check_all(r, "5", POOL), True)["methods"] == ["A1", "A2"]
 

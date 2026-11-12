@@ -200,7 +200,7 @@ def floor_scores(name, arm, seed, out, job_logs=(), oracle_run=None, refgeom_roo
     for r in records:                                # CPU LPIPS is the whole cost: one scoring, `a1` = the identical numbers
         for k in ("methods", "unobserved", "whole_psnr"):
             r[k]["a1"] = copy.deepcopy(r[k]["floor"])
-    a = SimpleNamespace(name=name, arm=arm, identity_null=False, pose_shift=0)
+    a = SimpleNamespace(name=name, arm=arm, identity_null=False, pose_shift=0, seed=seed)
     meta = RD.meta_core(a, row, ctx, src, len(test), len(test_full))
     meta |= {"depth_source_N1": None,
              "split_info": {k: (float(v) if isinstance(v, np.floating) else v) for k, v in dict(ctx["info"]).items()},

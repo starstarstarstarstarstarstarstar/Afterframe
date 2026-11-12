@@ -137,9 +137,13 @@ qualified pool pair in the frozen `docs/DATA_SPLIT.md`. Else one line `REFUSED T
   them only through the door; plain names and no-environment behaviour are byte-for-byte as before.
 - Folders: data `<run>/data/<dataset>/<scene>`, ingest `<run>/ingest/<dataset>/<scene>`, work folders `<run>/<sfm|a1|refgeom>/<dataset>__<scene>`.
 - Rows 1-7 and 9 of the table above are done (registry, normalise, run_dev, sfm_dev, refgeom_scene, scene_splits via registry,
-  fetch_data `check_allowed` + `data_root`). Row 8 (`dev_table`) deliberately untouched. NOT done: the recipe commands, the
-  shell chains (`a1_dev_chain.sh`, `refgeom_scene_chain.sh` refuse a qualified id with exit 3 until step 52), the 360-extra
-  loader (layout never read: `scene_dir` raises), the driver's stub `data_dir` still points at `<origin>/data` (rehearsal only).
+  fetch_data `check_allowed` + `data_root`); step 52d put every folder built from a scene name behind one rule, and the shell chains
+  (`a1_dev_chain.sh`, `refgeom_scene_chain.sh`) accept a TEST id only inside a run's own clone. Row 8 (`dev_table`) refuses a TEST id.
+  Steps 52e-52f: the driver judges the recipe before the draw and runs one chain stage per (scene, method, seed). Step 52g: a layout-blind
+  reader for the 360-extra zip (made-up zips only). NOT done as of step 52f: the real `sealed_recipe.json` and the four real stage
+  commands (step 52i); the 360-extra source rule (`registry.py:235`, `normalise.py:266` still raise "layout was never read");
+  `afterframe/ingest/checks.py`, `tools/bundle_budget.sh`, `tools/ref_capped_chain.sh` are not behind the rule; the driver's stub
+  `data_dir` is the run folder's `data/` (the real fetch stage is not wired).
 
 ## What the door checks (step 44b)
 A TEST scene opens only when all of these hold, re-read from files at every call. Each refusal is one line, `REFUSED TEST door (a|b|c): ...`.
@@ -176,3 +180,17 @@ CUDA_HOME CUDA_VISIBLE_DEVICES XDG_CACHE_HOME TORCH_HOME`, plus `PYTHONPATH=<clo
 `AFTERFRAME_SEALED_RUN=<run folder>` set by the driver. In a rehearsal the made-up stages' `STUB_*` switches pass too; in a real run
 they are dropped. `<run>/env.json` ({"kept": {name: value}, "set": {name: value}, "dropped": [names]}) is written once at the start; a dropped
 variable's value is written nowhere. Gate G3 also refuses a launching checkout holding an untracked, not-ignored `.py` or `.pth` file.
+
+## Seeds (step 52f)
+- The frozen recipe decides the seeds, nothing else: `"seeds": {"<method>": [ints]}`, an entry for every method of `methods` and no other
+  key; A1 exactly `[0, 1, 2]`; any other method `[0]` or `[0, 1, 2]`. A repeat, another order, a non-integer or a bool: `preflight` refuses
+  (exit 31, nothing drawn, nothing written). No stage, score or flag changes a seed; a `[0]` candidate gets the table's `one seed:` label.
+- One chain stage per (scene, method, seed), recipe order then list order, named `chain:<method>:s<seed>`. The chain command must hold
+  `{seed}` (else refused). `{render_dir}` = `<scene>/renders/<method>/s<seed>`; a retry empties only that folder. The run's own draw seed
+  is `{run_seed}` now; a command may use only the tokens its stage fills.
+- A failed seed is `method_failed["<set>/<scene>:<method>:<seed>"]` (reason `chain: ...`); the other seeds still run. Exit 41 from a chain
+  command = "this method's own camera estimation failed": reason `cameras: ...` and one {scene, method, seed, reason, log} object in
+  `<run>/camera_failures.json` (`[]` from the start of the chains; once per run). RUN_RECORD.md prints `camera runs that failed: <n>`.
+- The score stage gets `{runs}` = surviving pairs (`A1:0,A1:1,A1:2,A2:0`); `{methods}` = methods with a surviving seed.
+- Exit 31: recipe refused before the draw. Exit 30: `--resume` of a state holding a seedless marker from an older run (one line, nothing
+  rewritten). `STUB_CHAIN_FAIL` / `STUB_CAM_FAIL` (`<set>/<scene>:<method>:<seed>`) are rehearsal-only and dropped in a real run.
