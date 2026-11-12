@@ -197,8 +197,10 @@ def test_k9_the_finish_runs_the_table_the_report_and_the_checker(repo, capsys):
     assert (run / "docs" / "check_report.txt").read_text().strip().splitlines()[-1] == "OK"
     assert (run / "docs" / "RUN_RECORD.md").read_text().startswith("# REHEARSAL: made-up data, not a result\n")
     sc = json.loads("\n".join(l for l in next(run.glob("scenes/*/score.json")).read_text().splitlines() if not l.startswith("#")))
-    assert {"floor", "N0", "N1", "N1x4", "A1", "A2"} <= set(sc) and sc["A1"]["off_path"]["primary"]["n_images"] == 3
-    assert all(v["off_path"][m]["psnr"] < 60 for v in sc.values() for m in v["off_path"])
+    assert {"floor", "N0", "N1", "N1x4", "A1", "A2"} <= set(sc) and sc["A1"]["seeds"]["0"]["off_path"]["primary"]["n_images"] == 3
+    assert set(sc["A1"]["seeds"]) == {"0", "1", "2"} and set(sc["A2"]["seeds"]) == {"0"}                  # step 59b schema
+    blocks = [sc[n] for n in ("floor", "N0", "N1", "N1x4")] + [b for m in ("A1", "A2") for b in sc[m]["seeds"].values()]
+    assert all(v["off_path"][m]["psnr"] < 60 for v in blocks for m in v["off_path"])
 
 
 def test_k10_a_failed_finish_is_exit_32_leaves_nothing_and_resumes_without_a_stage(repo, monkeypatch, capsys):

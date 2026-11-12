@@ -45,7 +45,9 @@ def pair(**kw):
 
 
 def conv(nulls, **methods):
-    return SF.convert(nulls, [(k, v[0], v[1]) for k, v in methods.items()])
+    """seed 0 of every method, unwrapped from {"seeds": {"0": block}} so the block assertions below read as before."""
+    out = SF.convert(nulls, [(k, "0", v[0], v[1]) for k, v in methods.items()])
+    return {k: (v["seeds"]["0"] if "seeds" in v else v) for k, v in out.items()}
 
 
 def write(tmp, name, d):
@@ -116,9 +118,13 @@ def test_k5_a_hole_is_passed_through_and_the_table_refuses_it():
     on = scores("on_path", absent=onabs)
     out = conv((pr[0], on), A1=(pr[0], on))
     assert out["A1"]["on_path"]["band0"] == hole
-    with pytest.raises(T.Refusal) as e:                        # what the table does at HEAD: written down in the report (Finding for 59b)
-        T.check_scene_score(out, "x")
-    assert "no number is computed around a hole" in e.value.line
+    out = SF.convert((pr[0], on), [("A1", "0", pr[0], on)])
+    T.check_scene_score(out, "x")                              # step 59b, by design: an all-n_images-0 entry is a wholly absent number, not a refusal
+    bad = copy.deepcopy(out)
+    bad["A1"]["seeds"]["0"]["off_path"]["primary"] = {"psnr": None, "lpips": None, "n_images": 4}    # a hole with counting images behind it
+    with pytest.raises(T.Refusal) as e:
+        T.check_scene_score(bad, "x")
+    assert "hole" in e.value.line or "null" in e.value.line, e.value.line
 
 
 def test_k5b_a_hole_in_one_slot_is_not_filled_from_the_floor_or_from_zero():
@@ -164,9 +170,9 @@ def test_k6_each_refusal(tmp_path):
     refused(pr, "A1 off_path", A1=(scores("off_path", n=3), pr[1]))
     for bad in ("floor", "N0", "N1", "N1x4", "A 2", "A/2", "A:2", "", "A\t2"):
         with pytest.raises(SF.Refusal):
-            SF.convert(pr, [(bad, pr[0], pr[1])])
+            SF.convert(pr, [(bad, "0", pr[0], pr[1])])
     with pytest.raises(SF.Refusal):
-        SF.convert(pr, [("A1", pr[0], pr[1]), ("A1", a2[0], a2[1])])
+        SF.convert(pr, [("A1", "0", pr[0], pr[1]), ("A1", "0", a2[0], a2[1])])
     with pytest.raises(SF.Refusal):
         SF.convert(pr, [])
 
@@ -181,18 +187,21 @@ def test_k6_files_refusals_exit_3_name_the_file_and_leave_nothing(tmp_path):
     f_off, f_on = write(tmp_path, "off.json", pr[0]), write(tmp_path, "on.json", pr[1])
     bad = tmp_path / "notjson.json"; bad.write_text("{nope")
     out = tmp_path / "score.json"
-    cases = [(["--nulls", f_off, f_on, "--method", "A1", str(bad), f_on], str(bad)),
-             (["--nulls", f_off, f_on, "--method", "A1", str(tmp_path / "missing.json"), f_on], "missing.json"),
-             (["--nulls", f_on, f_off, "--method", "A1", f_off, f_on], f_on),           # the arms are the wrong way round
-             (["--nulls", f_off, f_on, "--method", "floor", f_off, f_on], "--method floor"),
-             (["--nulls", f_off, f_on, "--method", "A1", f_off, f_on, "--method", "A1", f_off, f_on], "--method")]
+    cases = [(["--nulls", f_off, f_on, "--method", "A1", "0", str(bad), f_on], str(bad)),
+             (["--nulls", f_off, f_on, "--method", "A1", "0", str(tmp_path / "missing.json"), f_on], "missing.json"),
+             (["--nulls", f_on, f_off, "--method", "A1", "0", f_off, f_on], f_on),           # the arms are the wrong way round
+             (["--nulls", f_off, f_on, "--method", "floor", "0", f_off, f_on], "--method floor"),
+             (["--nulls", f_off, f_on, "--method", "A1", "0", f_off, f_on, "--method", "A1", "0", f_off, f_on], "--method")]
     for args, name in cases:
         r = cli(tmp_path, *args, "--out", str(out))
         assert r.returncode == 3 and r.stderr.startswith("REFUSED: ") and name in r.stderr, (args, r.stderr)
         assert sorted(p.name for p in tmp_path.iterdir()) == sorted(["off.json", "on.json", "notjson.json"]), "a file was left behind"
-    r = cli(tmp_path, "--nulls", f_off, f_on, "--method", "A1", f_off, f_on, "--out", str(tmp_path / "nodir" / "score.json"))
+    r = cli(tmp_path, "--nulls", f_off, f_on, "--method", "A1", "0", f_off, f_on, "--out", str(tmp_path / "nodir" / "score.json"))
     assert r.returncode == 3 and "nodir" in r.stderr
-    for usage in (["--nulls", f_off], ["--method", "A1", f_off, f_on, "--out", str(out)], ["--nulls", f_off, f_on, "--out", str(out)]):
+    for usage in (["--nulls", f_off], ["--method", "A1", "0", f_off, f_on, "--out", str(out)], ["--nulls", f_off, f_on, "--out", str(out)],
+                  ["--nulls", f_off, f_on, "--method", "A1", f_off, f_on, "--out", str(out)],            # the old three-value form
+                  ["--nulls", f_off, f_on, "--method", "A1", "3", f_off, f_on, "--out", str(out)],       # a seed outside 0 1 2
+                  ["--nulls", f_off, f_on, "--method", "A1", "00", f_off, f_on, "--out", str(out)]):
         assert cli(tmp_path, *usage).returncode == 2
     assert not out.exists()
 
@@ -202,15 +211,15 @@ def test_k7_same_bytes_twice_and_never_over_an_existing_file(tmp_path):
     pr = pair()
     a2 = pair(psnr=lambda s, m, i: BASE[s] + 3 + i)
     args = ["--nulls", write(tmp_path, "n_off.json", pr[0]), write(tmp_path, "n_on.json", pr[1]),
-            "--method", "A1", str(tmp_path / "n_off.json"), str(tmp_path / "n_on.json"),
-            "--method", "A2", write(tmp_path, "a2_off.json", a2[0]), write(tmp_path, "a2_on.json", a2[1])]
+            "--method", "A1", "0", str(tmp_path / "n_off.json"), str(tmp_path / "n_on.json"),
+            "--method", "A2", "0", write(tmp_path, "a2_off.json", a2[0]), write(tmp_path, "a2_on.json", a2[1])]
     for d in ("x", "y"):
         (tmp_path / d).mkdir()
         r = cli(tmp_path, *args, "--out", str(tmp_path / d / "score.json"))
         assert r.returncode == 0, r.stderr
     bx, by = (tmp_path / "x" / "score.json").read_bytes(), (tmp_path / "y" / "score.json").read_bytes()
     assert bx == by and bx.endswith(b"\n") and b"NaN" not in bx
-    assert json.loads(bx)["A2"]["off_path"]["primary"]["n_images"] == 4
+    assert json.loads(bx)["A2"]["seeds"]["0"]["off_path"]["primary"]["n_images"] == 4
     before = bx
     r = cli(tmp_path, *args, "--out", str(tmp_path / "x" / "score.json"))
     assert r.returncode == 3 and "already exists" in r.stderr
@@ -238,7 +247,7 @@ def test_k8_ten_scenes_converted_gain_one_db_and_the_checker_passes(tmp_path):
         n1 = pair(name=k, psnr=base, lp=lpa1)
         n2 = pair(name=k, psnr=a2, lp=lpa2)
         out = run / "scenes" / k / "score.json"
-        data = SF.convert(n1, [("A1", *n1), ("A2", *n2)])
+        data = SF.convert(n1, [("A1", sd, *n1) for sd in "012"] + [("A2", sd, *n2) for sd in "012"])
         out.write_text(json.dumps(data, indent=1, sort_keys=True, allow_nan=False) + "\n")
     tdir = tmp_path / "table"
     assert T.main(["--run", str(run), "--out", str(tdir)]) == 0

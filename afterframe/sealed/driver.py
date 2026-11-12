@@ -143,7 +143,8 @@ elif cmd == "score":                                  # score SCENE_DIR METHODS.
     for m in args[1:]:
         if (d / "renders" / m).exists():
             h = hx(b"".join(p.read_bytes() for p in sorted((d / "renders" / m).glob("*"))))
-            out[m] = block(25 + int(h[:3], 16) / 397, 0.2 + int(h[3:6], 16) / 19997)
+            out[m] = {"seeds": {str(sd): block(25 + sd + int(h[:3], 16) / 397, 0.2 + int(h[3:6], 16) / 19997)
+                                for sd in ((0, 1, 2) if m == "A1" else (0,))}}
     if os.environ.get("STUB_BAD_SCORE") == key:
         del out["floor"]
     w(d / "score.json", json.dumps(out) + "\n", "# REHEARSAL made-up file, not a result\n")

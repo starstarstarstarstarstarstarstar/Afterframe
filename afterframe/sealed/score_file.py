@@ -1,9 +1,11 @@
 """Sealed run, part 3: turn the scorer's `scores.json` files (one per arm) into the `score.json` the TEST table reads.
 
-    python -m afterframe.sealed.score_file --nulls OFF.json ON.json --method NAME OFF.json ON.json [--method ...] --out SCENE/score.json
+    python -m afterframe.sealed.score_file --nulls OFF.json ON.json --method NAME SEED OFF.json ON.json [--method ...] --out SCENE/score.json
 
 Every input is a `scores.json` of today's schema ({"meta", "images"}); OFF = the off_path arm, ON = the on_path arm. The nulls
-(floor, N0, N1, N1x4) are read from the `--nulls` files; each `--method NAME` is read from slot `a1` of ITS two files.
+(floor, N0, N1, N1x4) are read from the `--nulls` files (they have no seed); each `--method NAME SEED` is read from slot `a1` of ITS two files,
+SEED exactly 0, 1 or 2 (PREREG sections 5 and 11): the same NAME with another SEED is the same method, written as
+{"seeds": {"0": block, ...}}; the same (NAME, SEED) twice is refused; a meta seed that differs from SEED is refused (step 59b).
 Every entry is `curves.scene_values(images, slot, dev_table.HEADLINE)[mask]` cut to psnr / lpips / n_images, and nothing else: there
 is no option for a variant, a mask, a band edge, a cap or a subset of images, and no setting outside the command line is read.
 A mask no image counts in is written as {"psnr": null, "lpips": null, "n_images": 0}; it is never filled. Exit 0 ok, 2 usage,
@@ -96,10 +98,19 @@ def _canon(d) -> str:
     return json.dumps(d, sort_keys=True)
 
 
-def convert(nulls, methods, labels=None) -> dict:
-    """nulls = (OFF dict, ON dict); methods = [(NAME, OFF dict, ON dict), ...] (dicts of scores.json). Pure. Raises Refusal."""
+def _seed_key(x) -> str:
+    """0, 1, 2 or their one-character strings only ("00", " 1", True, 3 are not seeds)."""
+    if isinstance(x, bool) or str(x) not in {str(v) for v in D.SEEDS}:
+        raise Refusal("--method", f"seed {x!r} is not one of {list(D.SEEDS)}")
+    return str(x)
+
+
+def convert(nulls, methods, labels=None, notes=None) -> dict:
+    """nulls = (OFF dict, ON dict); methods = [(NAME, SEED, OFF dict, ON dict), ...] (dicts of scores.json). Pure. Raises Refusal.
+    -> {NULL: block, ..., METHOD: {"seeds": {"0": block, ...}}}. `notes` (a list) receives one line per method whose seeds share a file."""
     lab = dict(labels or {})
-    names = [m[0] for m in methods]
+    meths = [(n, _seed_key(sd), off, on) for n, sd, off, on in methods]
+    names = list(dict.fromkeys(m[0] for m in meths))
     if not names:
         raise Refusal("--method", "at least one method is needed")
     for n in names:
@@ -107,20 +118,28 @@ def convert(nulls, methods, labels=None) -> dict:
             raise Refusal(f"--method {n!r}", "a name is not empty and has no '/', ':' or whitespace")
         if n in NULLS:
             raise Refusal(f"--method {n}", "that is the name of a null")
-    if len(set(names)) != len(names):
-        raise Refusal("--method", f"a name is used twice: {sorted(n for n in set(names) if names.count(n) > 1)}")
+    pairs = [(n, sd) for n, sd, _, _ in meths]
+    for pr in pairs:
+        if pairs.count(pr) > 1:
+            raise Refusal("--method", f"(method {pr[0]}, seed {pr[1]}) is used twice")
     n_off, n_on = nulls
-    lo, ln = lab.get((None, "off_path"), "nulls off_path"), lab.get((None, "on_path"), "nulls on_path")
+    lo, ln = lab.get((None, None, "off_path"), "nulls off_path"), lab.get((None, None, "on_path"), "nulls on_path")
     _check_file(n_off, lo, "off_path", NULLS)
     _check_file(n_on, ln, "on_path", NULLS)
     ref = {"off_path": (n_off, lo), "on_path": (n_on, ln)}
     files = [(n_off, lo, "off_path"), (n_on, ln, "on_path")]
-    for name, off, on in methods:
-        files += [(off, lab.get((name, "off_path"), f"{name} off_path"), "off_path"), (on, lab.get((name, "on_path"), f"{name} on_path"), "on_path")]
-    for name, off, on in methods:
+
+    def where(name, sd, arm):
+        return lab.get((name, sd, arm), f"{name} {arm} seed {sd}")
+    for name, sd, off, on in meths:
+        files += [(off, where(name, sd, "off_path"), "off_path"), (on, where(name, sd, "on_path"), "on_path")]
+    for name, sd, off, on in meths:
         for d, arm in ((off, "off_path"), (on, "on_path")):
-            w = lab.get((name, arm), f"{name} {arm}")
+            w = where(name, sd, arm)
             _check_file(d, w, arm, (SLOT, "floor"))
+            ms = d["meta"].get("seed")
+            if ms is not None and (isinstance(ms, bool) or not isinstance(ms, int) or str(ms) != sd):
+                raise Refusal(w, f"meta.seed is {ms!r}, this position says seed {sd}")
             rd, rw = ref[arm]
             if _sig(d) != _sig(rd):
                 raise Refusal(w, f"not the same test set as {rw} (photo names or order, what each photo counts in, or the pixel counts of slot floor differ)")
@@ -130,18 +149,21 @@ def convert(nulls, methods, labels=None) -> dict:
         raise Refusal(bad, f"meta.name {next(d['meta']['name'] for d, w, _ in files if w == bad)!r} is not {n_off['meta']['name']!r}, the name in {lo}")
     for arm in ("off_path", "on_path"):
         seen = []
-        for name, off, on in methods:
+        for name, sd, off, on in meths:
             d = off if arm == "off_path" else on
-            for oname, od in seen:
+            for oname, osd, od in seen:
                 if _canon(d) == _canon(od):
-                    w = lab.get((name, arm), f"{name} {arm}")
-                    raise Refusal(w, f"identical to the {arm} file of method {oname}")
-            seen.append((name, d))
+                    if oname == name:                      # a method without randomness gives the same file for every seed: allowed, noted
+                        if notes is not None:
+                            notes.append(f"note: {name}: seeds {osd} and {sd} are identical on {arm}")
+                        continue
+                    raise Refusal(where(name, sd, arm), f"identical to the {arm} file of method {oname}")
+            seen.append((name, sd, d))
     out = {}
     for nl in NULLS:
         out[nl] = _block(n_off["images"], n_on["images"], nl)
-    for name, off, on in methods:
-        out[name] = _block(off["images"], on["images"], SLOT)
+    for name in names:
+        out[name] = {"seeds": {sd: _block(off["images"], on["images"], SLOT) for n2, sd, off, on in sorted(meths, key=lambda t: t[1]) if n2 == name}}
     return out
 
 
@@ -178,12 +200,15 @@ class _Usage(Exception):
 def main(argv=None) -> int:
     ap = _Parser(prog="python -m afterframe.sealed.score_file", description=__doc__.split("\n")[0], allow_abbrev=False)
     ap.add_argument("--nulls", nargs=2, required=True, metavar=("OFF", "ON"))
-    ap.add_argument("--method", nargs=3, action="append", default=[], metavar=("NAME", "OFF", "ON"))
+    ap.add_argument("--method", nargs=4, action="append", default=[], metavar=("NAME", "SEED", "OFF", "ON"))
     ap.add_argument("--out", required=True)
     try:
         a = ap.parse_args(argv)
         if not a.method:
-            raise _Usage("at least one --method NAME OFF ON is needed")
+            raise _Usage("at least one --method NAME SEED OFF ON is needed")
+        for _, sd, _, _ in a.method:
+            if sd not in {str(v) for v in D.SEEDS}:
+                raise _Usage(f"the seed {sd!r} must be exactly one of {list(D.SEEDS)}")
     except _Usage as e:
         print(f"usage error: {e}", file=sys.stderr)
         return EXIT_USAGE
@@ -195,13 +220,16 @@ def main(argv=None) -> int:
             raise Refusal(a.out, "the output folder does not exist")
         if out.exists():
             raise Refusal(a.out, "already exists (a score file is written once)")
-        labels = {(None, "off_path"): a.nulls[0], (None, "on_path"): a.nulls[1]}
+        labels = {(None, None, "off_path"): a.nulls[0], (None, None, "on_path"): a.nulls[1]}
         meths = []
-        for name, off, on in a.method:
-            labels[(name, "off_path")], labels[(name, "on_path")] = off, on
-            meths.append((name, _load(off), _load(on)))
-        res = convert((_load(a.nulls[0]), _load(a.nulls[1])), meths, labels)
+        for name, sd, off, on in a.method:
+            labels[(name, sd, "off_path")], labels[(name, sd, "on_path")] = off, on
+            meths.append((name, sd, _load(off), _load(on)))
+        notes = []
+        res = convert((_load(a.nulls[0]), _load(a.nulls[1])), meths, labels, notes)
         write_once(out, res)
+        for n in notes:
+            print(n)
     except Refusal as e:
         print(e.line, file=sys.stderr)
         return EXIT_REFUSED
