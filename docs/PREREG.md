@@ -335,6 +335,14 @@ that prints a label of §10, as exactly one of them, named here:
 - A3 = its one chain (cameras from the feed-forward model, stock trainer).
 - A5 = `a5_capped` (never more splats than A1 ended with on the same scene and split, so a gain cannot be
   "more splats"). `a5` is shown beside it, never given a label.
+- A3m = its one chain: cameras from MapAnything (the Apache checkpoint and the commit pinned in
+  `docs/PINS_MAPANYTHING.md`), the whole training list in one pass (no chunking: `runs/a3m/garden/settings.env`),
+  then A3's chain token for token with only the camera model swapped. It is a candidate of its own with its
+  own label, not a variant of A3. Named 2026-11-11 at 22:25, when it had trained no model and had no score on
+  any test image: its only numbers were the camera checks B1 to B3 on garden's training photos
+  (`docs/A3M.md`). It enters no table before the source its package fetches at run time (DINOv2 through
+  `torch.hub`) is checked against the content hash in `docs/PINS_MAPANYTHING.md` and its runs are offline
+  (draft: the owner may overturn it).
 A variant added later is an ablation unless it is named here before it has a score. The entrant is not
 changed after a number: if an ablation row beats its entrant, the report says so in those words and the
 entrant's label stands.
