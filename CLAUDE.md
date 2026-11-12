@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-12 00:30 — clip iteration: 5 rounds, the connected scene stays at ~53 % of the clip (stop rule reached); the two middle pieces are queued as separate scenes; nothing frozen.
+**Last updated:** 2026-11-12 01:05 — clip iteration FINISHED (stop rule reached; middle pieces built as separate scenes and looked at); next is the main build (52i, A3m chain, 55d, 52h); nothing frozen.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -52,7 +52,13 @@ only tester · static places first (moving scenes = measurement-only lane).
 - **Correction owed and given to the owner:** the "2.7 m forward" of the 22:55 report was in the first scene's own units,
   which are not metres; by MapAnything's metric estimate the move was about 1.0 m (first-to-last camera 4.09 m).
 - **Stop rule reached** (two rounds in a row under +5 points of connected coverage: 51 -> 52-53.5 -> 53.5). Told to the owner.
-- **QUEUED, last lever (a different goal: visit the middle of the walk at all, unconnected):** job `20261112-052637-8d2912`
+- **DONE 00:58, LOOKED AT 01:02 — the two middle pieces as separate scenes** (job exit 0; `runs/make/owner_passA_pieces/piece{1,2}/{model,bundle,shots}`;
+  viewer `?bundle=owner_piece1`, `?bundle=owner_piece2`): piece1 (68 frames, 868,632 splats, honest view flags 64.1 %): on its
+  filmed path partly recognisable but much blurrier than the photo, a few steps on only a pale haze: WEAK. piece2 (61 frames,
+  1,351,504 splats, 73.7 %): at its first camera and 5 steps forward recognisable and fairly sharp; at its middle camera
+  mostly smeared: MIXED. Neither connects to the main scene. **The clip iteration is finished; the owner was told.** What
+  would still be untried: pose refinement during training from the feed-forward cameras (a build, uncertain on blurred frames).
+- (history) the job as it was queued: `20261112-052637-8d2912`
   `owner_pieces_chain` (normal priority; script `runs/make/owner_passA_pieces/job.sh`) trains and bundles the two middle
   pieces as their own scenes: `piece1` (68 frames, clip frames 93-160 of 400), `piece2` (61 frames, 189-249). When done:
   `ln -sfn $PWD/runs/make/owner_passA_pieces/pieceK/bundle viewer/public/owner_pieceK`, screenshots with the scratchpad
