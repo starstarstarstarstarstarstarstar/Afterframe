@@ -97,6 +97,60 @@ def describe(c: dict) -> str:
     return f"{c['kind']}: {c['line']}"
 
 
+# ------------------------------------------------------------------------------------------------ step 58: reference state
+NOT_SCOREABLE = "not scoreable: no reference geometry"
+CHECK_FILE = "runs/capped_check/garden/result.txt"
+
+
+def reference_state(scene: str, root=".") -> dict:
+    """PREREG section 3 (draft 18:21): is this scene "not scoreable: no reference geometry"? From files only.
+    Reads `<root>/runs/dev/manifest.tsv` (rows `scene arm out job when`, arm `oracle` = the all-images model; the LAST row of a scene
+    is its latest attempt), that row's queue log `<root>/runs/queue/logs/<job>.log`, and `<root>/runs/capped_check/garden/result.txt`.
+    Returns {state, evidence}; state is one of
+      ok                      the scene's all-images model exists (ckpt.pt), or no failure is recorded: untouched
+      environment_failure     the last attempt ran out of memory with MORE than 3,072 MiB beside it: re-run, not the word
+      incomplete              out of memory but the message lists no other process (company unknown): nothing is inferred
+      pending                 evidence (1) holds (out of memory by its own size) but the garden check file is missing or has no verdict yet
+      capped_trusted          (1) holds and the check file ends `CAPPED REF CHECK PASS`: not the word
+      not_scoreable           (1) holds AND the check file ends `CAPPED REF CHECK FAIL ...`
+    """
+    root = Path(root)
+    man = root / "runs/dev/manifest.tsv"
+    rows = []
+    if man.is_file():
+        for ln in man.read_text(errors="replace").splitlines():
+            f = ln.split("\t")
+            if len(f) >= 4 and f[0] == scene and f[1] == "oracle":
+                rows.append(f)
+    if not rows:
+        return {"state": "ok", "evidence": ["no all-images training recorded"]}
+    out_dir, job = rows[-1][2], rows[-1][3]
+    if (root / out_dir / "ckpt.pt").is_file():
+        return {"state": "ok", "evidence": [f"{out_dir}/ckpt.pt exists"]}
+    log = root / "runs/queue/logs" / f"{job}.log"
+    if not log.is_file():
+        return {"state": "ok", "evidence": [f"no log {log.name}"]}
+    c = classify_file(log)
+    ev = [f"{rows[-1][2]} job {job}: {describe(c)}"]
+    if c["kind"] == "oom_environment":
+        return {"state": "environment_failure", "evidence": ev}
+    if c["kind"] != "oom_method":
+        return {"state": "ok", "evidence": ev}
+    if not c["holders"]:
+        return {"state": "incomplete", "evidence": ev + ["company beside the training not recorded in the log"]}
+    chk = root / CHECK_FILE
+    last = ""
+    if chk.is_file():
+        lines = [x for x in chk.read_text(errors="replace").splitlines() if x.strip()]
+        last = lines[-1].strip() if lines else ""
+    ev.append(f"{CHECK_FILE}: {last or 'missing'}")
+    if last.startswith("CAPPED REF CHECK FAIL"):
+        return {"state": "not_scoreable", "evidence": ev}
+    if last.startswith("CAPPED REF CHECK PASS"):
+        return {"state": "capped_trusted", "evidence": ev}
+    return {"state": "pending", "evidence": ev}
+
+
 def main(argv=None) -> int:
     paths = (argv if argv is not None else sys.argv[1:])
     if not paths:

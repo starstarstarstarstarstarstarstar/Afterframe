@@ -214,9 +214,13 @@ def collect(rows, reg, root=".") -> dict:
     by_key = {(r["name"], r["arm"], r["seed"]): r for r in rows}
     want = [(n, a, 0) for n in reg.dev() for a in ARMS] + [(n, "off_path", s) for n in reg.seed_scenes() for s in (1, 2)]
     arms = {}
+    refstate = {n: FC.reference_state(n, root) for n in reg.dev()}
     for key in want:
         row = by_key.get(key)
-        if row is None:
+        rs = refstate.get(key[0])
+        if rs and rs["state"] == "not_scoreable":      # step 58: PREREG section 3, from recorded evidence; no number, out of every mean
+            arms[key] = {"status": "not_scoreable", "note": "; ".join(rs["evidence"])}
+        elif row is None:
             arms[key] = {"status": "not_submitted"}
         else:
             sp = Path(root) / row["out"] / "scores.json"
@@ -622,7 +626,8 @@ STATE_WORDS = ("scored", "floor (failed: <evidence>)", "environment failure \u20
                "pending (<job id>)", "not submitted")
 STATUS_TEXT = {"pending": "pending", "not_submitted": "not submitted", "job_failed": "job failed",
                "a1_failed_floor_unscored": "A1 failed - floor not scored yet",
-               "environment_failure": "environment failure \u2014 re-run needed", "scorer_failed": "scorer failed (ours)"}
+               "environment_failure": "environment failure \u2014 re-run needed", "scorer_failed": "scorer failed (ours)",
+               "not_scoreable": FC.NOT_SCOREABLE}
 
 
 def state_word(a) -> str:
@@ -686,6 +691,10 @@ def render_page(t, manifest_arg="runs/a1/manifest.tsv", out_arg="runs/dev_table"
             cells[9] = f"on-path: {_cell(on)}"
         L.append("| " + " | ".join(cells) + " |")
     m = t["table1"]["mean"]
+    ns = sorted({k.split("/")[0] for k, a in t["arms"].items() if a["status"] == "not_scoreable"})
+    if ns:    # step 58: left out of every mean, and the count is said
+        L.append(f"\nNot scoreable (no reference geometry, PREREG section 3), left out of every mean: {', '.join(ns)} "
+                 f"({len(t['table1']['rows']) - len(ns)} of {len(t['table1']['rows'])} usable DEV scenes can be scored).")
     if m:
         L.append(f"\nMean over the {m['n_scenes']} scene(s) with a scored off-path arm, with 95% bootstrap interval over scenes "
                  f"(10,000 resamples, seed 0; with one scene the interval is that scene's own value): A1 {f2(m['a1']['mean'])} [{f2(m['a1']['lo'])}, {f2(m['a1']['hi'])}] · "

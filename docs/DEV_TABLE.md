@@ -22,9 +22,11 @@ Columns: **kind** one-pass / two-pass capture; **masks depth** what depth source
 | kitchen | one-pass | - | - | - | off-path: not submitted | - | - | - | on-path: not submitted | - | - | - |
 | room | one-pass | - | - | - | off-path: not submitted | - | - | - | on-path: not submitted | - | - | - |
 | courtyard | one-pass | - | - | - | off-path: pending (20261111-203702-3e918d) | - | - | - | on-path: pending (20261111-203701-27662c) | - | - | - |
-| aloe | two-pass | - | - | - | off-path: not submitted | - | - | - | on-path: not submitted | - | - | - |
+| aloe | two-pass | - | - | - | off-path: not scoreable: no reference geometry | - | - | - | on-path: not scoreable: no reference geometry | - | - | - |
 | art | two-pass | - | - | - | off-path: not submitted | - | - | - | on-path: not submitted | - | - | - |
 | Barn | one-pass | - | - | - | off-path: not submitted | - | - | - | on-path: not submitted | - | - | - |
+
+Not scoreable (no reference geometry, PREREG section 3), left out of every mean: aloe (10 of 11 usable DEV scenes can be scored).
 
 Mean over the 1 scene(s) with a scored off-path arm, with 95% bootstrap interval over scenes (10,000 resamples, seed 0; with one scene the interval is that scene's own value): A1 21.92 [21.92, 21.92] · best null 15.75 [15.75, 15.75] · A1 minus best null 6.17 [6.17, 6.17].
 
@@ -69,8 +71,8 @@ The scorer saves strips only for the two images with the most primary-mask pixel
 
 - Barn/off_path/seed0: not submitted
 - Barn/on_path/seed0: not submitted
-- aloe/off_path/seed0: not submitted
-- aloe/on_path/seed0: not submitted
+- aloe/off_path/seed0: not scoreable (runs/dev/aloe/ref_oracle_s0 job 20261111-195606-86b792: oom_method others 1992.39 MiB (limit 3072; holders pid:MiB 7015:386.0, 11941:63.1, 12502:219.6, 3394167:384.0, 3469804:939.8); runs/capped_check/garden/result.txt: CAPPED REF CHECK FAIL primary (|diff| 0.2316837506996734 > 0.1 dB))
+- aloe/on_path/seed0: not scoreable (runs/dev/aloe/ref_oracle_s0 job 20261111-195606-86b792: oom_method others 1992.39 MiB (limit 3072; holders pid:MiB 7015:386.0, 11941:63.1, 12502:219.6, 3394167:384.0, 3469804:939.8); runs/capped_check/garden/result.txt: CAPPED REF CHECK FAIL primary (|diff| 0.2316837506996734 > 0.1 dB))
 - art/off_path/seed0: not submitted
 - art/on_path/seed0: not submitted
 - bicycle/off_path/seed0: pending (job 20261111-203702-51804f)
@@ -109,7 +111,7 @@ The scorer saves strips only for the two images with the most primary-mask pixel
 - `afterframe/eval/run_scene.py` f35164a2d813
 - `afterframe/methods/splat_model.py` 2bad16dd915d
 - `docs/CALIBRATION.md` f4e4ad584ec8
-- `docs/PREREG.md` d6a6ffb3c765
+- `docs/PREREG.md` 3eb704a852d6
 - `runs/a1/garden/every8/seed0/scores.json` 6ca5d4205f23
 - `runs/a1/garden/sector/seed0/scores.json` b3e22d0900a3
 - `runs/a1/manifest.tsv` 9d94c9ab5cc0
