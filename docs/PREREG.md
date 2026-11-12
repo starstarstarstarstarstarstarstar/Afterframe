@@ -508,6 +508,14 @@ Showcase camera path of a scene = its OFF-PATH test cameras in name order, inter
 scene = the test images at the 25th, 50th and 75th percentile of A1's per-image primary metric. No angle
 and no image is picked by eye.
 
+Camera path ids: showcase, strip-p25, strip-p50, strip-p75
+
+`showcase` = a frame of the showcase path above; `strip-pNN` = the strip built on the test image at that
+percentile. Every picture in a report carries one of these ids in its manifest line, or `tools/check_report.py`
+refuses it. A picture made any other way (a viewer screenshot, a camera set by hand) has no id: it cannot
+enter a report until its rule and its id are written in this section, before that picture exists. Added
+2026-11-11, when no document of this project embedded a picture; draft: the owner may overturn it.
+
 ## 18. Deviations, reruns, fallback
 Every rerun and every deviation is logged in `runs/ledger.jsonl` and listed in the report. If the masks
 fail the second-depth-source check (§3), the headline becomes whole-image PSNR on the OFF-PATH test images,
