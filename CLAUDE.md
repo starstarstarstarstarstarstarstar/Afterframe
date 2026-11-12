@@ -48,7 +48,7 @@ only tester · static places first (moving scenes = measurement-only lane).
 ### Next (in order) — supersedes every list below
 1. Hand-backs of 55, 52b, 52c: `pq_record.py --check NN`, read `steps/NN.report.md`, look at every named picture, record. 52b: the merge
    protocol above. Then write 52d (worktree) and 52e; one slot may take the camera-record patch below.
-2. **Do NOT apply step 47's proposed `afterframe/poses/sfm.py:97` patch as written** (checked 21:20). It would write an `sfm.json` with 0
+2. **Do NOT apply step 47's proposed `afterframe/poses/sfm.py:97` patch as written** (checked 21:14). It would write an `sfm.json` with 0
    registered images after ONE run that found no reconstruction, and the floor rule's E1 (`afterframe/eval/floor_dev.py`; PREREG §4 draft,
    case (a): fewer than 3 photos placed) would then accept that single run, where case (b) demands "no reconstruction … in two separate
    runs". If a permanent record is wanted it is a SEPARATE file (one entry per failed run) that only E3 reads; design it inside 52e, where
