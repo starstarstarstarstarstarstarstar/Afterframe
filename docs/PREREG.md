@@ -407,6 +407,10 @@ the measures and not what is measured; these lines fix it.
   τ. *F* = their harmonic mean. τ = 1, 2 and 5 cm. Both clouds are thinned to one point per 5 mm cell before any
   distance is taken (written down because density changes completeness). Per scene only: nothing is pooled over
   fewer than 3 laser scenes.
+  *Addition of 2026-11-11 19:41, written before the instrument existed and before any geometry number:* "one
+  point per 5 mm cell" left open WHICH point. It is the mean position of the points that fall in the cell; the
+  cells are the axis-aligned grid of the reference frame (cell index = floor(coordinate / 0.005 m)). The result
+  does not depend on the order of the points.
 - **Camera-path error**: after the §7 alignment, the root-mean-square and the largest distance between the
   method's training-camera positions and the reference ones, in centimetres, beside the length of the path, and
   the median rotation difference in degrees. The alignment is fitted on these same cameras, so this is a residual
