@@ -352,28 +352,47 @@ IDENTITY_MAP = {"a1": "stock", "floor": "floor", "N0": "N0", "N1": "N1", "N1x4":
 A1_VS_REF_MAX_ABOVE_DB = 0.3   # FROZEN by the brief: A1 refined may not exceed stock-refposes refined by more than this
 
 
-def score_own_core(test, K_of, w2c_of, load_photo, geo_of, methods, sim, mean_rgb, dev, size, pick, strip_cb=None):
+def _nudged(m, K, w2c, photo, W, H):
+    """The evaluator's own capped camera nudge (same cap for every method) -> (render at the nudged pose, clamped, pose_info subset)."""
+    w2c_r, pinfo = align.refine_test_pose(m, K, w2c, photo, align.MAX_REFINE_STEPS, align.DEFAULT_LR)
+    pr = m.render(K, w2c_r, W, H)["rgb"].detach().float().clamp(0, 1)
+    return pr, {k: pinfo[k] for k in ("rot_deg", "trans_frac_extent", "loss_start", "loss_best")}
+
+
+def score_own_core(test, K_of, w2c_of, load_photo, geo_of, methods, sim, mean_rgb, dev, size, pick, strip_cb=None, sink=None, files=None):
     """Score `methods` (name -> Method, all in ONE frame, the method's own) at the REFERENCE test poses moved into that
     frame by `sim` (align.ref_pose_in_method_frame; models are never transformed). K is the reference camera's.
-    Same variants (raw / colour / refined) and same masks machinery as the reference-camera path. -> records."""
+    Same variants (raw / colour / refined) and same masks machinery as the reference-camera path. -> records.
+    step 52b: `sink` (render_files.RenderWriter) also writes every render of record as files; `files` (render_files.RenderReader)
+    replaces the models: raw / refined / alpha / claimed come from the files, nothing is rendered or nudged, `methods`, `sim`,
+    `K_of`, `w2c_of` are unused (None)."""
     H, W = size
     records = []
+    names = tuple(files.methods) if files is not None else tuple(methods)
     for ti, name in enumerate(test):
         g = geo_of(name)
         photo = load_photo(name).to(dev)
         masks = {k: v.to(dev) for k, v in C.image_masks(g["observed"], g["novelty_deg"], g["unknown"]).items()}
         counted = C.counting_masks(masks)
-        K, w2c = K_of(name), align.ref_pose_in_method_frame(sim, w2c_of(name))
+        if files is None:
+            K, w2c = K_of(name), align.ref_pose_in_method_frame(sim, w2c_of(name))
         rec = {"image": name, "counted": counted,
                "frac": {k: float(masks[k].float().mean()) for k in C.MASK_ORDER + ("unobserved", "unknown")},
                "methods": {}, "unobserved": {}, "whole_psnr": {}, "pose_info": {}}
         keep = {}
-        for mname in tuple(methods) + CHECK_METHODS:
-            m = PhotoMethod(photo) if mname == "check_photo" else PhotoMethod(photo.clone(), 2) if mname == "check_shift2" else methods[mname]
-            r0 = m.render(K, w2c, W, H)
-            raw = r0["rgb"].detach().float().clamp(0, 1)
-            claimed = r0.get("claimed", torch.ones(raw.shape[:2], dtype=torch.bool, device=dev))
-            alpha = r0["alpha"].detach()
+        for mname in names + CHECK_METHODS:
+            fr = None
+            if files is not None and mname not in CHECK_METHODS:
+                fr = files.load(mname, name, dev)
+                raw, claimed, alpha = fr["raw"], fr["claimed"], fr["alpha"]
+                diff = files.methods[mname].differentiable
+            else:
+                m = PhotoMethod(photo) if mname == "check_photo" else PhotoMethod(photo.clone(), 2) if mname == "check_shift2" else methods[mname]
+                r0 = m.render(K, w2c, W, H) if files is None else m.render(None, None, W, H)
+                raw = r0["rgb"].detach().float().clamp(0, 1)
+                claimed = r0.get("claimed", torch.ones(raw.shape[:2], dtype=torch.bool, device=dev))
+                alpha = r0["alpha"].detach()
+                diff = m.differentiable
             imgs = {"raw": raw}
             if mname in CHECK_METHODS:
                 variants = ("raw",)
@@ -381,14 +400,16 @@ def score_own_core(test, K_of, w2c_of, load_photo, geo_of, methods, sim, mean_rg
                 variants = VARIANTS
                 Mx, bx = align.fit_colour(raw, photo)
                 imgs["colour"] = align.apply_colour(raw, Mx, bx)
-                if m.differentiable:
-                    w2c_r, pinfo = align.refine_test_pose(m, K, w2c, photo, align.MAX_REFINE_STEPS, align.DEFAULT_LR)
-                    pr = m.render(K, w2c_r, W, H)["rgb"].detach().float().clamp(0, 1)
+                pr = pinfo = None
+                if diff:
+                    pr, pinfo = (fr["refined"], fr["pose_info"]) if fr is not None else _nudged(m, K, w2c, photo, W, H)
                     M2, b2 = align.fit_colour(pr, photo)
                     imgs["refined"] = align.apply_colour(pr, M2, b2)
                     rec["pose_info"][mname] = {k: pinfo[k] for k in ("rot_deg", "trans_frac_extent", "loss_start", "loss_best")}
                 else:
                     imgs["refined"] = imgs["colour"]
+                if sink is not None:
+                    sink.add(mname, name, raw, claimed, alpha, pr, pinfo, bool(diff))
             rec["methods"][mname], rec["unobserved"][mname], rec["whole_psnr"][mname] = {}, {}, {}
             for v in variants:
                 rec["methods"][mname][v] = {k: C.masked_scores(imgs[v], photo, masks[k], claimed, mean_rgb) for k in counted if k in C.MASK_ORDER}
@@ -401,6 +422,26 @@ def score_own_core(test, K_of, w2c_of, load_photo, geo_of, methods, sim, mean_rg
         records.append(rec)
         print(f"[{ti + 1}/{len(test)}] {name} counted={counted}", flush=True)
     return records
+
+
+def render_own_core(test, K_of, w2c_of, load_photo, methods, sim, dev, size, sink):
+    """Render stage (step 52b): write the renders of record of `methods` through `sink` and score NOTHING. A test photo is
+    opened for one thing only: the capped camera nudge of align.refine_test_pose (the evaluator's own step, the same cap for
+    every method). No masked score is computed; nothing printed is a number in dB or a loss (the losses go into meta.json)."""
+    H, W = size
+    for ti, name in enumerate(test):
+        K, w2c = K_of(name), align.ref_pose_in_method_frame(sim, w2c_of(name))
+        photo = None
+        for mname, m in methods.items():
+            r0 = m.render(K, w2c, W, H)
+            raw = r0["rgb"].detach().float().clamp(0, 1)
+            claimed = r0.get("claimed", torch.ones(raw.shape[:2], dtype=torch.bool, device=raw.device))
+            pr = pinfo = None
+            if m.differentiable:
+                photo = load_photo(name).to(dev) if photo is None else photo
+                pr, pinfo = _nudged(m, K, w2c, photo, W, H)
+            sink.add(mname, name, raw, claimed, r0["alpha"].detach(), pr, pinfo, bool(m.differentiable))
+        print(f"[{ti + 1}/{len(test)}] {name} rendered", flush=True)
 
 
 def run_own(a):

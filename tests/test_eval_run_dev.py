@@ -1,6 +1,7 @@
 """run_dev, CPU only: refusal of non-DEV scenes before any loader, list / mask contracts, per-image intrinsics, the
 reference-frame merge, the output schema accepted by run_scene's own-camera readers, --pose-shift."""
 import argparse
+from pathlib import Path
 import json
 from types import SimpleNamespace
 
@@ -153,3 +154,92 @@ def test_pose_shift_scores_the_wrong_pose_and_is_recorded():
     a = argparse.Namespace(name="garden", arm="off_path", identity_null=False, pose_shift=1)
     m = D.meta_core(a, {"dataset": "mipnerf360", "set": "DEV", "kind": "one-pass"}, {"mask_dir": "m"}, "oracle", 6, 24)
     assert m["pose_shift"] == 1 and m["depth_source_masks"] == "oracle" and m["arm"] == "off_path" and m["scene"] == "garden"
+
+
+# ---------------------------------------------------------------------------------------- step 52b: richer CPU stand-ins
+def plane_t(K, w2c):
+    """`plane` again, but in torch ops so that gradients flow back to `w2c` (the camera nudge needs that)."""
+    K = torch.as_tensor(np.asarray(K), dtype=torch.float64)
+    w = torch.as_tensor(w2c).double()
+    v, u = torch.meshgrid(torch.arange(H) + 0.5, torch.arange(W) + 0.5, indexing="ij")
+    d = torch.stack([(u - K[0, 2]) / K[0, 0], (v - K[1, 2]) / K[1, 1], torch.ones_like(u)], -1).double()
+    c2w = torch.linalg.inv(w)
+    dw, o = d @ c2w[:3, :3].T, c2w[:3, 3]
+    p = o + dw * ((Z - o[2]) / dw[..., 2])[..., None]
+    return tex(p[..., 0], p[..., 1]).float()[..., None].expand(H, W, 3)
+
+
+class ImperfectPlane(Method):
+    """A stand-in with an error of 20 to 35 dB against the photo, a patch it does NOT claim and a patch with alpha < 1."""
+
+    def __init__(self, differentiable=False, amp=0.05):
+        self.differentiable, self.amp = differentiable, amp
+        self.train_names, self.train_c2w = [], np.zeros((0, 4, 4))
+
+    def tensors(self):
+        return {"x": torch.zeros(3)}
+
+    def scene_extent(self):
+        return 1.0
+
+    def render(self, K, w2c, width, height):
+        v, u = torch.meshgrid(torch.arange(H) + 0.5, torch.arange(W) + 0.5, indexing="ij")
+        err = (self.amp * torch.sin(0.9 * u) * torch.cos(0.6 * v)).float()[..., None]
+        rgb = plane_t(K, w2c if self.differentiable else np.asarray(w2c, dtype=np.float64)) + err
+        alpha, claimed = torch.ones(H, W), torch.ones(H, W, dtype=torch.bool)
+        alpha[34:42, 36:50] = 0.3
+        claimed[28:34, 40:60] = False
+        return {"rgb": rgb, "alpha": alpha, "claimed": claimed}
+
+
+def geo_rich(names):
+    """Observed except two patches (one unobserved, one unknown); novelty in five column strips so every band counts."""
+    out = {}
+    for n in names:
+        obs, unk = np.ones((H, W), bool), np.zeros((H, W), bool)
+        obs[26:42, 36:62] = False
+        obs[2:8, 2:14], unk[2:8, 2:14] = False, True
+        nov = np.zeros((H, W), np.float32)
+        for k, (a, b) in enumerate(((0, 12), (12, 24), (24, 36), (36, 48), (48, 64))):
+            nov[:, a:b] = (2.0, 10.0, 20.0, 40.0, 70.0)[k]
+        nov[~obs] = np.nan
+        out[n] = {"observed": obs, "novelty_deg": nov, "unknown": unk}
+    return out
+
+
+def rich_methods():
+    return ({"floor": ImperfectPlane(False, 0.08), "N0": ImperfectPlane(False, 0.06), "N1": ImperfectPlane(False, 0.05),
+             "N1x4": ImperfectPlane(False, 0.04), "a1": ImperfectPlane(True, 0.05)}, {"oracle": ImperfectPlane(True, 0.045)})
+
+
+def rich_scene():
+    sc, names = make_scene()
+    photos = {n: plane(sc.K[i], sc.w2c[i]) for i, n in enumerate(names)}
+    return sc, names, photos
+
+
+def rich_run():
+    sc, names, photos = rich_scene()
+    methods, ref = rich_methods()
+    return D.score_arm(names, sc, geo_rich(names), lambda n: photos[n], methods, align.Sim3(1.0, np.eye(3), np.zeros(3)), [0.5] * 3, "cpu", ref)
+
+
+def test_k1_default_path_matches_the_snapshot():
+    """Step 52b K1: the default path reproduces the records written BEFORE the step 52b edits (tests/data/run_dev_snapshot.json)."""
+    snap = json.loads((Path(__file__).parent / "data" / "run_dev_snapshot.json").read_text())
+    now = json.loads(json.dumps({"stand_in_run": stand_in_run()[2], "rich_run": rich_run()}, allow_nan=True, default=R._js))
+
+    def same(a, b, path="$"):
+        if isinstance(a, dict):
+            assert isinstance(b, dict) and list(a) == list(b), path
+            for k in a:
+                same(a[k], b[k], f"{path}.{k}")
+        elif isinstance(a, list):
+            assert isinstance(b, list) and len(a) == len(b), path
+            for i, (x, y) in enumerate(zip(a, b)):
+                same(x, y, f"{path}[{i}]")
+        elif isinstance(a, float) and isinstance(b, float):
+            assert a == b or (a != a and b != b) or abs(a - b) <= 1e-9, (path, a, b)
+        else:
+            assert a == b, (path, a, b)
+    same(snap, now)

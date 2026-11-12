@@ -72,7 +72,7 @@ completed run, a working-tree edit during the run that changes nothing, and a `-
 
 **Not wired:** `REAL_RECIPE` in `afterframe/sealed/driver.py` (all stage commands exit 97 -> exit 31). The real recipe needs: per
 dataset fetch commands, the evaluator's cameras + masks for a TEST scene, GPU-queue chains (`tools/gpuq.py submit` + `wait`, never a
-direct GPU job), per-method render writing, and a scoring command per scene that reads only manifest-verified renders. It lives in a
+direct GPU job), per-method render writing (CLOSED by step 52b, below), and a scoring command per scene that reads only manifest-verified renders (CLOSED by step 52b, below). It lives in a
 `sealed_recipe.json` committed before the freeze.
 
 ### Where today's code refuses a scene that is not DEV or not in the registry
@@ -138,3 +138,12 @@ A TEST scene opens only when all of these hold, re-read from files at every call
 - A process with the owner's file permissions can forge a whole frozen repository (see docs/PLAN.md "Known risks"); the door raises the cost of an accident, not of a forgery.
 - `tools/fetch_partial_zip.py` has its own command line with no role check; the TEST paths in `refgeom_scene.py`, `run_dev.py`, `sfm_dev.py`, `normalise.py` and the chain scripts are step 52's.
 - After `sealed_refused` the door is shut; the driver can still `--resume` after one (rehearsal does), so a real score stage that calls the door on resume would be refused.
+
+### Renders as files (step 52b, branch pq52-sealed-recipe; commit named in the step report)
+`run_dev --render-only --renders-out DIR` writes, per method and test image, `<stem>.raw.png` (16-bit, round(x * 65535)), `<stem>.refined.png`
+(differentiable methods only: the render at the nudged pose, before any colour fit), `<stem>.alpha.png` (16-bit), `<stem>.claimed.png` (8-bit)
+and one `meta.json` per method, and scores nothing. `run_dev --from-renders DIR --out OUT` scores those files with no model, no render, no nudge
+and no training photo, and refuses (exit 2, naming the file, no `scores.json`) when a file is missing, unreadable, of another size, or an image
+has no files. The render stage opens test photos for exactly one thing: the capped camera nudge of `align.refine_test_pose`, the evaluator's own
+step with the same cap for every method. On the GPU two renders of one model are NOT bit-identical (repeat noise: docs/RUN_DEV.md), which is why the
+seal is "hash, then score the hashed files" and never "render again and compare". `DIR` is given by the caller (52c passes `<run>/scenes/<key>/renders`).

@@ -112,7 +112,7 @@ def merge_ref_records(records, ref_records):
     return records
 
 
-def score_arm(test, scene, geo, load_photo, methods, sim, mean_rgb, dev, ref_methods=None, pose_shift=0, pick=(), strip_cb=None):
+def score_arm(test, scene, geo, load_photo, methods, sim, mean_rgb, dev, ref_methods=None, pose_shift=0, pick=(), strip_cb=None, sink=None):
     """The scoring: A1-frame methods under `sim`, reference-frame methods under the identity similarity, merged.
     Every test photo uses ITS OWN intrinsics (`scene.K[i]`); every loaded photo must have the scene's one image size.
     `pose_shift` (debug): each image is scored at the pose of the test image `pose_shift` places on."""
@@ -129,12 +129,87 @@ def score_arm(test, scene, geo, load_photo, methods, sim, mean_rgb, dev, ref_met
 
     K_of = lambda n: scene.K[scene.index(n)]
     w2c_of = lambda n: scene.w2c[scene.index(shifted[n])]
-    records = score_own_core(full, K_of, w2c_of, photo, lambda n: geo[n], methods, sim, mean_rgb, dev, size, list(pick), strip_cb)
+    records = score_own_core(full, K_of, w2c_of, photo, lambda n: geo[n], methods, sim, mean_rgb, dev, size, list(pick), strip_cb, sink)
     if ref_methods:
         ident = align.Sim3(1.0, np.eye(3), np.zeros(3))
-        ref_records = score_own_core(full, K_of, w2c_of, photo, lambda n: geo[n], ref_methods, ident, mean_rgb, dev, size, [], None)
+        ref_records = score_own_core(full, K_of, w2c_of, photo, lambda n: geo[n], ref_methods, ident, mean_rgb, dev, size, [], None, sink)
         merge_ref_records(records, ref_records)
     return records
+
+
+def render_arm(test, scene, load_photo, methods, sim, dev, ref_methods, sink):
+    """Render stage: the files of `render_files` for A1-frame methods (under `sim`) and reference-frame methods (identity); no score."""
+    from afterframe.eval import align
+    from afterframe.eval.run_scene import render_own_core
+    size = (scene.height, scene.width)
+    K_of = lambda n: scene.K[scene.index(n)]
+    w2c_of = lambda n: scene.w2c[scene.index(n)]
+
+    def photo(n):
+        p = load_photo(n)
+        assert tuple(p.shape[:2]) == tuple(size), f"{n}: photo is {tuple(p.shape[:2])}, the scene's common size is {size}"
+        return p
+
+    render_own_core(list(test), K_of, w2c_of, photo, methods, sim, dev, size, sink)
+    if ref_methods:
+        render_own_core(list(test), K_of, w2c_of, photo, ref_methods, align.Sim3(1.0, np.eye(3), np.zeros(3)), dev, size, sink)
+
+
+def finish_arm(a, ctx, row, src, geo, images, methods, sim, mean_rgb, ref_methods, meta, dev, pick=(), strip_cb=None, test=None):
+    """The three live modes, after the models exist. default: score in memory. `--renders-out` alone: score in memory AND write the
+    files. `--render-only --renders-out`: write the files, score nothing, write no scores.json (-> None)."""
+    from afterframe.eval import render_files as RF
+    from afterframe.eval import run_scene as R
+    scene = ctx["scene"]
+    test = list(test if test is not None else ctx["test"])
+    sink = None
+    if getattr(a, "renders_out", None):
+        if a.pose_shift:
+            raise SystemExit("--pose-shift is a scoring debug option: renders of record are made at the reference poses")
+        sink = RF.RenderWriter(a.renders_out, (scene.height, scene.width), mean_rgb, run_meta=meta)
+    if getattr(a, "render_only", False):
+        render_arm(test, scene, images, methods, sim, dev, ref_methods, sink)
+        sink.finish()
+        return None
+    records = score_arm(test, scene, geo, images, methods, sim, mean_rgb, dev, ref_methods, a.pose_shift, pick, strip_cb, sink)
+    if sink is not None:
+        sink.finish()
+        meta = meta | {"renders_dir": str(a.renders_out), "scored_from": "memory"}
+    (Path(a.out) / "scores.json").write_text(json.dumps({"meta": meta, "images": records}, indent=1, allow_nan=True, default=R._js))
+    return json.loads((Path(a.out) / "scores.json").read_text())
+
+
+def score_from_files(a, ctx=None, dev=None):
+    """Scoring stage: opens the test photos, the masks and the render files; loads no model, never renders, never nudges, opens no
+    training image. A file that is missing / unreadable / of another size, or an image without files: REFUSED, no scores.json."""
+    import torch
+    from afterframe.eval import metrics as M
+    from afterframe.eval import render_files as RF
+    from afterframe.eval import run_scene as R
+    row = refuse_unless_dev(a.name)
+    ctx = ctx or load_arm(a.name, a.arm, a.refgeom_root)
+    scene = ctx["scene"]
+    test_full = ctx["test"]
+    test = test_full[:a.only_first] if a.only_first else test_full
+    size = (scene.height, scene.width)
+    src = depth_source(ctx["mask_dir"])
+    geo = load_masks(ctx["mask_dir"], test, size)
+    rd = RF.RenderReader(a.from_renders, size, test)
+    run = dict(rd.run)
+    if run.get("name") != a.name or run.get("arm") != a.arm:
+        RF.refuse(f"{a.from_renders}: the files were rendered for {run.get('name')}/{run.get('arm')}, not {a.name}/{a.arm}")
+    dev = dev or torch.device("cpu")
+    photo = lambda n: M.load_image(scene.image_dir / n)
+
+    def checked(n):
+        p = photo(n)
+        assert tuple(p.shape[:2]) == tuple(size), f"{n}: photo is {tuple(p.shape[:2])}, the scene's common size is {size}"
+        return p
+
+    records = R.score_own_core(test, None, None, checked, lambda n: geo[n], None, None, rd.mean_rgb, dev, size, [], None, files=rd)
+    meta = run | {"renders_dir": str(a.from_renders), "scored_from": "files", "render_commit": rd.commit}
+    (Path(a.out) / "scores.json").write_text(json.dumps({"meta": meta, "images": records}, indent=1, allow_nan=True, default=R._js))
+    return json.loads((Path(a.out) / "scores.json").read_text())
 
 
 def meta_core(a, row, ctx, src, n_test, n_test_full):
@@ -158,8 +233,9 @@ def run_dev(a):
     row = refuse_unless_dev(a.name)
     dev = torch.device("cuda")
     out = Path(a.out)
-    (out / "strips").mkdir(parents=True, exist_ok=True)
-    (out / "result.txt").unlink(missing_ok=True)
+    if not getattr(a, "render_only", False):
+        (out / "strips").mkdir(parents=True, exist_ok=True)
+        (out / "result.txt").unlink(missing_ok=True)
     ctx = load_arm(a.name, a.arm, a.refgeom_root)
     scene, train, test_full = ctx["scene"], ctx["train"], ctx["test"]
     test = test_full[:a.only_first] if a.only_first else test_full
@@ -222,7 +298,6 @@ def run_dev(a):
         R._strip(photo, panels, torch.from_numpy(g["novelty_deg"]), torch.from_numpy(g["observed"]),
                  out / "strips" / f"{Path(name).stem}_photo_A1raw_A1refined_stockrefposesrefined_novelty.png")
 
-    records = score_arm(test, scene, geo, images, methods, sim, mean_rgb, dev, ref_methods, a.pose_shift, pick, strip_cb)
     spacing = None if failed else A1.median_neighbour_spacing(a1m.train_c2w)
     meta = meta_core(a, row, ctx, src, len(test), len(test_full))
     meta |= {"depth_source_N1": "A1 model depth (A1 frame)",
@@ -236,8 +311,7 @@ def run_dev(a):
             "train_mean_rgb": mean_rgb, "n_train": len(train),
             "pictures": pick, "git": R._git(), "image_size": [scene.height, scene.width],
             "n_distinct_intrinsics": len({tuple(np.round(k.ravel(), 4)) for k in scene.K[[scene.index(n) for n in test]]})}
-    (out / "scores.json").write_text(json.dumps({"meta": meta, "images": records}, indent=1, allow_nan=True, default=R._js))
-    return json.loads((out / "scores.json").read_text())
+    return finish_arm(a, ctx, row, src, geo, images, methods, sim, mean_rgb, ref_methods, meta, dev, pick, strip_cb, test)
 
 
 def pseudo_ref(data):
@@ -412,11 +486,20 @@ def main(argv=None):
     ap.add_argument("--pose-check")
     ap.add_argument("--pose-shift", type=int, default=0)
     ap.add_argument("--ready", action="store_true")
+    ap.add_argument("--render-only", action="store_true", help="render stage: write the render files (needs --renders-out), score nothing")
+    ap.add_argument("--renders-out", help="DIR for the render files; without --render-only the run also scores in memory")
+    ap.add_argument("--from-renders", help="scoring stage: score the files of DIR (no model, no --a1-run)")
     a = ap.parse_args(argv)
     if a.ready:
         readiness(a.refgeom_root)
         return 0
     assert a.name and a.out, "--name and --out are required"
+    if a.render_only and not a.renders_out:
+        ap.error("--render-only needs --renders-out DIR")
+    if a.from_renders and (a.render_only or a.renders_out or a.score_only or a.pose_check or a.pose_shift):
+        ap.error("--from-renders cannot be combined with --render-only, --renders-out, --score-only, --pose-check or --pose-shift")
+    if a.render_only and (a.score_only or a.pose_check or a.pose_shift):
+        ap.error("--render-only cannot be combined with --score-only, --pose-check or --pose-shift")
     from afterframe.ingest import registry
     try:
         registry.refuse_bare_in_sealed(a.name)
@@ -429,12 +512,19 @@ def main(argv=None):
         return 0 if res["passed"] else 1
     out = Path(a.out)
     ref_data = json.loads(Path(a.ref_scores).read_text()) if a.ref_scores else None
-    if a.score_only:
+    if a.from_renders:
+        out.mkdir(parents=True, exist_ok=True)
+        data = score_from_files(a)
+        print(f"(--from-renders: scored the files of {a.from_renders}; no model was loaded and nothing was rendered)")
+    elif a.score_only:
         data = json.loads((out / "scores.json").read_text())
         print("(--score-only: tables re-computed from the saved per-image scores; nothing was re-rendered)")
     else:
         assert a.a1_run, "--a1-run is required"
         data = run_dev(a)
+        if data is None:                  # --render-only: files written, nothing scored
+            print(f"(--render-only: render files written to {a.renders_out}; nothing was scored)")
+            return 0
     data["checks"] = checks_dev(data, ref_data if a.identity_null else None)
     (out / "scores.json").write_text(json.dumps(data, indent=1, allow_nan=True, default=lambda o: o.item() if hasattr(o, "item") else str(o)))
     print_dev(data, ref_data if a.identity_null else None)
