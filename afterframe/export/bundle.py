@@ -29,18 +29,14 @@ def add_collision_and_meta(out: Path, meta: dict, min_views=None, min_weight=Non
     c2w = np.array([c["c2w"] for c in meta["cameras"]])
     up = np.array(meta["up"], float)
     stats = path_stats(c2w, up)
-    cen = c2w[:, :3, 3]
-    ground, n_used = C.estimate_ground(occ["grid"], occ["origin"], occ["cell"], up, cen, stats["median_spacing"])
-    cam_h = cen @ up
-    eye = float(np.median(cam_h - ground)) if ground is not None else None
+    from afterframe.export import upright
+    new = upright.derive(c2w, occ["grid"], occ["origin"], occ["cell"], stats["median_spacing"])  # round 3: up, ground, eye, walk from evidence
     meta.update(stats)
     meta["collision"] = {"file": "collision.bin", "origin": occ["origin"], "cell": occ["cell"], "shape": occ["shape"],
                          "min_views": min_views or C.MIN_VIEWS, "min_weight": min_weight or C.MIN_WEIGHT,
                          "n_solid": int(occ["grid"].sum()), "bytes": (out / "collision.bin").stat().st_size,
                          "bit_order": "little; index=(ix*ny+iy)*nz+iz"}
-    meta["ground_height"] = ground  # along `up`, placeholder estimate (5th percentile of solid cells under the path)
-    meta["ground_cells_used"] = n_used
-    meta["eye_height"] = eye
+    meta.update(new)  # up, up_source, up_strength, up_note, up_candidates, ground_found, ground_height, eye_height, walk, walk_reason
     return meta
 
 

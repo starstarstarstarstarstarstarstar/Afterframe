@@ -1,5 +1,6 @@
 // Playwright driver for the viewer checks (steps 17 and 25). Usage:
-//   BUNDLE=bundle_garden_30k OUT=runs/viewer25 node tools/shot_viewer.mjs snap|honest|bench|snapf|collide|shots|keys
+//   BUNDLE=bundle_garden_30k OUT=runs/viewer25 [PORT=5391] node tools/shot_viewer.mjs snap|honest|bench|snapf|collide|shots|keys|round3
+// round3 (step 53) = the four pictures per bundle: 1 start view, 2 after 20 spacings of W, 3 after a 90 degree turn, 4 fly mode from the same spot
 // snap = Part B native-scale PNGs; honest = Part C search + shots; bench = Part D; snapf = Part E; (old: fps, shots, keys)
 // playwright-core + chromium come from the shared scratch install (see docs/PINS.md / step 10 report). Windows open in the agent screen
 // (DISPLAY comes from the environment file; never set it here).
@@ -16,8 +17,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 mkdirSync(shots, { recursive: true });
 const b = await chromium.launch({ executablePath: exe, headless: false, args: ["--use-angle=gl", "--ignore-gpu-blocklist", "--disable-frame-rate-limit", "--disable-gpu-vsync"] });
 const p = await b.newPage({ viewport: { width: W, height: H } });
+p.setDefaultTimeout(Number(process.env.SHOT_TIMEOUT_MS || 30000)); // under load a screenshot can take > 30 s
 p.on("pageerror", (e) => console.log("pageerror", String(e).slice(0, 300)));
-await p.goto("http://localhost:5391/?bundle=" + BUNDLE + (cmd === "fps" ? "&sync=1" : "") + (process.env.PR ? "&pr=" + process.env.PR : ""));
+await p.goto("http://127.0.0.1:" + (process.env.PORT || 5391) + "/?bundle=" + BUNDLE + (cmd === "fps" ? "&sync=1" : "") + (process.env.PR ? "&pr=" + process.env.PR : ""));
 await p.waitForFunction(() => window.__afterframe && (window.__afterframe.ready || window.__afterframe.error), null, { timeout: 180000 });
 const err = await p.evaluate(() => window.__afterframe.error); if (err) { console.log("ERROR", err); await b.close(); process.exit(1); }
 const ev = (s) => p.evaluate(s);
@@ -190,6 +192,32 @@ if (cmd === "snapf") { // Part E: which photo F snaps to
     out["turned_180_" + k] = await ev(`${API}.state().snapIndex`);
     out["old_rule_nearest_by_position_" + k] = await ev(`(() => { const c = ${JSON.stringify(info.camPos)}, p = ${JSON.stringify(pos)}; let b = 0, bd = 1e30; c.forEach((q, i) => { const d = Math.hypot(q[0]-p[0], q[1]-p[1], q[2]-p[2]); if (d < bd) { bd = d; b = i; } }); return b; })()`);
   }
+}
+if (cmd === "round3") { // step 53: four pictures + the numbers that go with them (dark share is computed afterwards from the PNGs)
+  const API = `__afterframeApi`;
+  await ev(`${API}.setPathLine(false)`); await hud(false);
+  const info = await ev(`${API}.info()`);
+  out.info = { canWalk: info.canWalk, spacing: info.spacing, eyeH: info.eyeH, groundH: info.groundH, up: info.up, nCameras: info.nCameras };
+  const shot = async (name, extra = {}) => {
+    await p.waitForTimeout(3000); await p.screenshot({ path: shots + name + ".png" });
+    const s = await ev(`${API}.state()`);
+    out[name] = { moveMode: s.moveMode, nearestDistanceSpacings: s.nearestDistanceSpacings, heightAboveGround: s.height, eyeH: info.eyeH, heightOverEye: info.eyeH ? s.height / info.eyeH : null, position: s.position, yaw: s.yaw, pitch: s.pitch, ...extra };
+  };
+  await shot("1_start");
+  // W in 0.25 s chunks until 20 spacings have been covered (walk and fly move at different speeds); stops at 60 chunks
+  const p0 = (await ev(`${API}.state()`)).position; let T = 0, travelled = 0, collidedEver = false;
+  while (travelled < 20 * info.spacing && T < 15) {
+    const r = await ev(`${API}.sim(["KeyW"], 0.25)`); T += 0.25; collidedEver = collidedEver || r.collidedEver;
+    const q = (await ev(`${API}.state()`)).position; travelled = Math.hypot(...q.map((v, k) => v - p0[k]));
+  }
+  await shot("2_walk20", { simSeconds: T, collidedEver, travelledSpacings: travelled / info.spacing });
+  const s2 = await ev(`${API}.state()`);
+  await ev(`${API}.teleport(${JSON.stringify(s2.position)}, ${s2.yaw + Math.PI / 2}, ${s2.pitch})`);
+  await shot("3_turn90");
+  const s3 = await ev(`${API}.state()`);
+  await ev(`${API}.setModeMove("fly"); ${API}.teleport(${JSON.stringify(s3.position)}, ${s3.yaw}, ${s3.pitch})`);
+  await shot("4_fly_same_spot");
+  writeFileSync(shots + "round3.json", JSON.stringify(out, null, 1));
 }
 console.log(JSON.stringify(out, null, 1).slice(0, 20000));
 await b.close();

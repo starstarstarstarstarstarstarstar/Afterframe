@@ -124,7 +124,10 @@ async function main() {
 
   // ---- constants from the bundle (placeholders are named in docs/ and the step report) ----
   const spacing: number = scene.median_spacing;
-  const eyeH: number = scene.eye_height, groundH: number = scene.ground_height;
+  // Round 3: `walk === false` (no floor found under the filmed path, or an eye plane outside the grid) = fly only, with a notice.
+  // Older bundles have no `walk` field and keep walking.
+  const canWalk: boolean = scene.walk !== false && scene.ground_height != null && scene.eye_height != null;
+  const eyeH: number = canWalk ? scene.eye_height : 0, groundH: number = canWalk ? scene.ground_height : 0;
   const planeH = groundH + eyeH; // height along `up` of the walking eye plane
   const R = BODY_RADIUS_SPACINGS * spacing;
   const WALK_SPEED = WALK_SPACINGS_PER_S * spacing;
@@ -165,7 +168,13 @@ async function main() {
     ypr.sync();
   };
 
-  let moveMode: "walk" | "fly" = "walk";
+  let moveMode: "walk" | "fly" = canWalk ? "walk" : "fly";
+  const notice = document.createElement("div");
+  notice.id = "notice";
+  notice.style.cssText = "position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:2;font:13px/1.4 ui-monospace,monospace;color:#e8e8e8;background:#0009;padding:5px 12px;border-radius:4px;pointer-events:none";
+  notice.textContent = canWalk ? "" : "No floor was filmed here: flying";
+  notice.style.display = canWalk ? "none" : "block";
+  document.body.appendChild(notice);
   let simClock = 0, lastCollide = -1e9;
   // vertical column of spheres from step height above ground to just above the eye: low things are stepped over
   const sphereH: number[] = [];
@@ -254,7 +263,7 @@ async function main() {
     setFov(EXPLORE_FOV); ypr.sync();
     if (moveMode === "walk") camera.position.addScaledVector(up, planeH - hOf(camera.position));
   };
-  const setModeMove = (m: "walk" | "fly") => { moveMode = m; if (m === "walk") camera.position.addScaledVector(up, planeH - hOf(camera.position)); };
+  const setModeMove = (m: "walk" | "fly") => { if (m === "walk" && !canWalk) m = "fly"; moveMode = m; if (m === "walk") camera.position.addScaledVector(up, planeH - hOf(camera.position)); };
   const teleport = (p: number[], yaw: number, pitch: number) => {
     unsnap(); camera.position.set(p[0], p[1], p[2]); ypr.yaw = yaw; ypr.pitch = pitch;
     if (moveMode === "walk") { camera.position.addScaledVector(up, planeH - hOf(camera.position)); pushOut(camera.position); }
@@ -361,7 +370,7 @@ async function main() {
       const d = tg.clone().sub(camera.position); d.addScaledVector(up, -d.dot(up));
       return { reached: d.length() < tol, seconds: t, stuckMax, remaining: d.length() };
     },
-    info: () => ({ spacing, eyeH, groundH, planeH, R, walkSpeed: WALK_SPEED, pathCentroid: pathCentroid.toArray(), cell, up: up.toArray(), nCameras: camPos.length, camPos: camPos.map((p) => p.toArray()), camYaws: camQuat.map((q) => { const f = new THREE.Vector3(0, 0, -1).applyQuaternion(q); f.addScaledVector(up, -f.dot(up)).normalize(); return Math.atan2(f.dot(ypr.right), f.dot(ypr.fwd0)); }), spheres: sphereH.length }),
+    info: () => ({ canWalk, spacing, eyeH, groundH, planeH, R, walkSpeed: WALK_SPEED, pathCentroid: pathCentroid.toArray(), cell, up: up.toArray(), nCameras: camPos.length, camPos: camPos.map((p) => p.toArray()), camYaws: camQuat.map((q) => { const f = new THREE.Vector3(0, 0, -1).applyQuaternion(q); f.addScaledVector(up, -f.dot(up)).normalize(); return Math.atan2(f.dot(ypr.right), f.dot(ypr.fwd0)); }), spheres: sphereH.length }),
     solidAt: (p: number[]) => solid(Math.floor((p[0] - org.x) / cell), Math.floor((p[1] - org.y) / cell), Math.floor((p[2] - org.z) / cell)), nSolid: () => { let c = 0; for (let i = 0; i < nx * ny * nz; i++) c += (grid[i >> 3] >> (i & 7)) & 1; return c; },
     yawToward: (target: number[]) => { const d = new THREE.Vector3(...(target as [number, number, number])).sub(camera.position); d.addScaledVector(up, -d.dot(up)).normalize(); return Math.atan2(d.dot(ypr.right), d.dot(ypr.fwd0)); },
     gotoCamera: (i: number, offUp = 0) => { unsnap(); setCamera(scene.cameras[i].c2w, offUp); },
@@ -371,7 +380,7 @@ async function main() {
   };
   // start on the first filmed camera (walk mode: on the eye plane)
   setCamera(scene.cameras[0].c2w); setFov(EXPLORE_FOV);
-  camera.position.addScaledVector(up, planeH - hOf(camera.position));
+  if (canWalk) camera.position.addScaledVector(up, planeH - hOf(camera.position));
 
   const t0 = performance.now(); let last = t0; const stamps: number[] = [];
   renderer.setAnimationLoop((now) => {
