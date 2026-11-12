@@ -486,6 +486,18 @@ the first search for places returned 0 usable of 25 probed (`docs/STUDY_PLACES.m
   is offered again with the same arm after the cause is fixed. A stop can therefore never change which arm a place
   gets or remove a place, and the number of such lines per arm and per reason is reported beside the results.
   Nothing else stops a place: there is no silent watchdog that decides a picture "looked frozen".
+- **What each arm is built from on a two-pass capture** (added 2026-11-11 20:00, before any place was prepared;
+  draft: the owner may overturn it). One clip per place, made by the rule above from pass A, is the ONLY input of
+  all three arms: V plays that clip; A is what `afterframe make` at the frozen commit turns that clip into, opened
+  in the project's viewer; X is the stock pipeline's model (A1) of the same clip, cut to the same splat budget by
+  the same rule as A's bundle (slot S9), opened in the third-party viewer exactly as shipped. If the frozen
+  pipeline is A1 itself, X and A hold the same model and differ only in the viewer, and the report says so in
+  the sentence that gives the A-against-X result. Where a person starts in X and in A is the first camera of the
+  clip, looking the way it looked; nobody places a start by hand.
+  A place's questions never use the evaluator's masks except for the recognition item, which needs "filmed" and
+  "never filmed" photos: a pass B photo is "filmed" if at least 80% of its pixels with reference depth are
+  observed (section 3), "never filmed" if at most 20% are; photos in between are not used. A place without
+  reference geometry, or with fewer than 3 photos of either kind, has no recognition item (recorded, not padded).
 - **Size of the 360 clip.** 3840 × 1920 if the pre-flight page, in the browser used for the sittings and with the
   graphics card otherwise idle, shows under 2% dropped frames on two runs in a row; otherwise 2880 × 1440 for every
   place. Decided once, before the first sitting. If neither size passes, P runs at 2880 × 1440 and the dropped share
