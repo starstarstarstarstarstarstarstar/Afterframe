@@ -14,7 +14,7 @@ import numpy as np
 from PIL import Image
 
 ARMS = ("V", "P", "X", "A")
-A_URL = "http://127.0.0.1:5391/?bundle=bundle_garden_30k"
+A_URL = "/players/a/app/index.html?bundle=bundles/garden&study=1"      # same origin as the explore page (step 55c)
 ENGINE_FLIP = (-1.0, -1.0, 1.0)      # splat viewer world = (-x, -y, z) of COLMAP world: a 180 degree turn about z (checked by eye)
 
 

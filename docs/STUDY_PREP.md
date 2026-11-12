@@ -61,3 +61,9 @@ run before any GPU job is queued.
 ## Not done
 
 Real phone footage, the frozen training setting, and the owner's own check of the pictures.
+
+## Step 55c: what changed for arm A
+- `build_manifest` writes, for a place with an A arm, `explore.A` = `/players/a/app/index.html?bundle=bundles/<id>&study=1` and a new field `a_bundle` (the place's
+  `make/bundle`, relative to the manifest). `manifest.validate` checks it is a folder; the server serves it at `/bundles/<id>/`.
+- `prepare`'s entry stage no longer links the bundle under `viewer/public`; `viewer_public` is still accepted and ignored. Run `npm --prefix viewer run build:study`
+  once before a sitting; no dev server (port 5391) is needed.

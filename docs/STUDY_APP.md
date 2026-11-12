@@ -82,6 +82,14 @@ honest person). An existing viewer for arm X is published on npm as `@playcanvas
   its stop screen (no "try again" button): the experimenter reopens the page.
 - The key is named once, on the instruction page (`app.js` `instructions()`, shown once per page load before place 1). The player sits in an
   iframe: `players/common.js` (v, p) and `players/fake.html` forward the one combination by `postMessage({type:"stop_key"})`; the page
-  above forwards it into the explore frame when it has focus. x.html (its inner viewer frame) and the A viewer (other origin, `viewer/`)
-  do not forward it (see the step 57 report).
+  above forwards it into the explore frame when it has focus. x.html (its inner viewer frame, since step 55c) and the A viewer (`study=1`, since step 55c) forward it too.
 - Proof: `tests/test_study_stop.py` (server level + scripted browser through `tools/shot_stop.mjs`), pictures in `runs/study/stop_demo/shots/`.
+
+## Arm A inside the study server (step 55c)
+- Same origin: the viewer built by `npm --prefix viewer run build:study` (relative base, no public folder, output `viewer/dist-study`, git-ignored;
+  rebuild it after any change in `viewer/src`) is served at `/players/a/app/<file>`; the scene at `/bundles/<place id>/<file>` from the folder the
+  manifest names in `a_bundle` (relative to the manifest; files only, .json .bin .spz .ply .jpg .png; a path out of the folder, a folder, an unknown id = 404).
+- Manifest A URL: `/players/a/app/index.html?bundle=bundles/<id>&study=1` (no scheme, host, port). `prep.VIEWER_URL` and prep's link under `viewer/public` are gone.
+- `study=1` only: the viewer posts `ready` once (after a frame with splats > 0), `error` once (<= 200 chars: failed load, scene.json not OK, lost WebGL context)
+  and `stop_key` (Ctrl+Shift+P) to the parent, always with `location.origin`; the fps / splats / view line is not shown (key help, the "no floor" notice and the
+  `range:` line stay). Without `study=1` the viewer is as before. x.html forwards the stop key from its inner frame.

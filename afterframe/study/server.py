@@ -30,6 +30,8 @@ ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "study" / "web"
 PLAYERS = Path(__file__).resolve().parent / "players"          # arms V / P / X, static files, same origin
 X_PUBLIC = PLAYERS / "x" / "node_modules" / "@playcanvas" / "supersplat-viewer" / "public"   # arm X as shipped (npm)
+A_APP = ROOT / "viewer" / "dist-study"                 # arm A: the project's own viewer, built by `npm --prefix viewer run build:study`
+BUNDLE_TYPES = {".json", ".bin", ".spz", ".ply", ".jpg", ".jpeg", ".png"}    # what a bundle folder holds (viewer/src/main.ts reads these)
 PLAYER_TYPES = {".html", ".js", ".css", ".wasm", ".json", ".txt"}
 CLIP_TYPES = {".webm": "video/webm", ".mp4": "video/mp4", ".ply": "application/octet-stream", ".spz": "application/octet-stream",
               ".json": "application/json", ".avi": "video/x-msvideo"}
@@ -318,6 +320,19 @@ class Study:
         with open(self.preflight_path, "a") as f:
             f.write(_jdump({**body, "wall_time": self.clock().isoformat()}) + "\n")
         return {"ok": True}
+
+    def bundle_file(self, rel: str):
+        """/bundles/<place id>/<path>: a file inside the bundle folder THE MANIFEST names for that place (never a folder built from
+        the id), or None. A path that leaves the folder, a folder, an unknown id and a file type outside BUNDLE_TYPES are all None."""
+        pid, _, sub = rel.partition("/")
+        root = (self.places.get(pid) or {}).get("a_bundle")
+        if root is None or not sub:
+            return None
+        root = Path(root).resolve()
+        f = (root / sub).resolve()
+        if root not in f.parents or not f.is_file() or f.suffix.lower() not in BUNDLE_TYPES:
+            return None
+        return f
 
     def clip_path(self, name: str):
         if not name or "/" in name or "\\" in name or name.startswith("."):
@@ -617,11 +632,21 @@ def make_handler(study: Study):
                     return self._json(200, study.explore_info(unquote(u.path.split("/", 3)[3])))
                 if u.path.startswith("/players/"):
                     rel = unquote(u.path[len("/players/"):])
-                    root, rel = (X_PUBLIC, rel[len("x/app/"):]) if rel.startswith("x/app/") else (PLAYERS, rel)
+                    if rel.startswith("x/app/"):
+                        root, rel = X_PUBLIC, rel[len("x/app/"):]
+                    elif rel.startswith("a/app/"):
+                        root, rel = A_APP, rel[len("a/app/"):]
+                    else:
+                        root = PLAYERS
                     f = (root / rel).resolve()
                     if (root.resolve() not in f.parents or not f.is_file() or f.suffix not in PLAYER_TYPES
                             or "node_modules" in f.relative_to(root.resolve()).parts):
                         raise Refused(404, "not found")
+                    return self._file(f, mimetypes.guess_type(f.name)[0] or "application/octet-stream")
+                if u.path.startswith("/bundles/"):
+                    f = study.bundle_file(unquote(u.path[len("/bundles/"):]))
+                    if f is None:
+                        raise Refused(404, "no such bundle file")
                     return self._file(f, mimetypes.guess_type(f.name)[0] or "application/octet-stream")
                 if u.path.startswith("/clips/"):
                     f = study.clip_path(unquote(u.path[len("/clips/"):]))

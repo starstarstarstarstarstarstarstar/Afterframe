@@ -21,10 +21,23 @@ const A: { fps: number; splats: number; mode: string; fadedShare: number; [k: st
   { fps: 0, splats: 0, mode: "raw", fadedShare: 0 };
 (window as any).__afterframe = A;
 
+// ---- study mode (`study=1`, set only by the user test's own manifest): tells the explore page above this frame "ready" / "error" /
+// "stop_key" and hides the readout line. Without `study=1` none of this runs. Messages go to the parent only, always to our own origin. ----
+const STUDY = new URLSearchParams(location.search).get("study") === "1";
+const studyPosted = { ready: false, error: false };
+const studyPost = (m: { type: string; reason?: string }) => { if (STUDY && parent !== window) parent.postMessage(m, location.origin); };
+const studyError = (reason: string) => {
+  if (!STUDY || studyPosted.error) return;
+  studyPosted.error = true; (window as any).__afterframe.studyError = reason;
+  studyPost({ type: "error", reason: reason.slice(0, 200) });
+};
+
 async function main() {
   const q = new URLSearchParams(location.search);
   const dir = "/" + (q.get("bundle") || "bundle") + "/";
-  const scene = await (await fetch(dir + "scene.json")).json();
+  const sceneRes = await fetch(dir + "scene.json");
+  if (STUDY && !sceneRes.ok) throw new Error("scene.json: HTTP " + sceneRes.status);
+  const scene = await sceneRes.json();
   let minViews: number = scene.honest?.min_views ?? DEFAULT_MIN_VIEWS;
   let minSpread: number = scene.honest?.min_spread_deg ?? DEFAULT_MIN_SPREAD_DEG;
   A.minViews = minViews; A.minSpread = minSpread;
@@ -37,6 +50,7 @@ async function main() {
   renderer.setPixelRatio(pixelRatio);
   renderer.setSize(innerWidth, innerHeight);
   document.body.appendChild(renderer.domElement);
+  renderer.domElement.addEventListener("webglcontextlost", () => studyError("WebGL context lost"));
   const spark = new SparkRenderer({ renderer });
   const threeScene = new THREE.Scene();
   threeScene.add(spark);
@@ -276,6 +290,7 @@ async function main() {
   const setDebug = (k: number) => { debugU.value = k; mesh.updateGenerator(); };
   const setRule = (mv: number, ms: number) => { minViews = mv; minSpread = ms; minViewsU.value = mv; minSpreadU.value = ms; A.fadedShare = countWeak(); mesh.updateGenerator(); };
   addEventListener("keydown", (e) => {
+    if (STUDY && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.code === "KeyP") { e.preventDefault(); studyPost({ type: "stop_key" }); return; }
     keys.add(e.code);
     if (e.code === "KeyH") setMode(A.mode === "raw" ? "honest" : "raw");
     else if (e.code === "KeyM") setModeMove(moveMode === "walk" ? "fly" : "walk");
@@ -393,11 +408,13 @@ async function main() {
     stamps.push(now); while (stamps.length > 1 && now - stamps[0] > 2000) stamps.shift();
     A.fps = stamps.length > 1 ? ((stamps.length - 1) * 1000) / (now - stamps[0]) : 0;
     const showing = snapped && pa > 0.5;
-    hud.textContent = `fps ${A.fps.toFixed(1)}   splats ${A.splats.toLocaleString()}   view ${A.mode}${A.mode === "honest" ? ` (faded ${(A.fadedShare * 100).toFixed(1)}%)` : ""}   move ${moveMode}` +
-      (showing ? `   real photo ${String(snapIdx).padStart(4, "0")}` : "") + `\n` + (scene.range ? `range: ${scene.range.band_deg} deg off the filmed path (${scene.range.source})` : "range: not measured yet") +
+    const readout = `fps ${A.fps.toFixed(1)}   splats ${A.splats.toLocaleString()}   view ${A.mode}${A.mode === "honest" ? ` (faded ${(A.fadedShare * 100).toFixed(1)}%)` : ""}   move ${moveMode}` +
+      (showing ? `   real photo ${String(snapIdx).padStart(4, "0")}` : "") + `\n`;
+    hud.textContent = (STUDY ? "" : readout) + (scene.range ? `range: ${scene.range.band_deg} deg off the filmed path (${scene.range.source})` : "range: not measured yet") +
       `\nH raw/honest · M walk/fly · F snap to real photo · [ ] prev/next filmed frame · drag look · WASD move · shift fast` + (moveMode === "fly" ? " · QE down/up" : "");
+    if (STUDY && !studyPosted.ready && !studyPosted.error && !A.paused && A.splats > 0) { studyPosted.ready = true; studyPost({ type: "ready" }); }
   });
   if (q.get("mode") === "honest") setMode("honest");
   A.ready = true;
 }
-main().catch((e) => { hud.textContent = "ERROR " + e; (window as any).__afterframe.error = String(e); console.error(e); });
+main().catch((e) => { hud.textContent = "ERROR " + e; (window as any).__afterframe.error = String(e); console.error(e); studyError(String(e)); });
