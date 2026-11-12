@@ -105,13 +105,14 @@ def read_manifest(path, root=".") -> list[dict]:
 
 def refuse_non_dev(rows, reg):
     """Before any file of any row is opened: a row whose scene is not a usable DEV scene aborts the build."""
-    dev = set(reg.dev())
     from afterframe.ingest import registry
-    for r in rows:
+    for r in rows:                                          # FIRST, for every row: reg.dev() below reads state files of DEV scenes
         try:
             registry.dev_only(r["name"], "dev_table")       # a TEST id never reaches this table; the sealed table is afterframe/sealed/table.py
         except (KeyError, ValueError) as e:
             raise DevTableRefusal(f"manifest row {r['name']}/{r['arm']}/seed{r['seed']}: {e.args[0] if e.args else e}")
+    dev = set(reg.dev())
+    for r in rows:
         if r["name"] not in dev:
             raise DevTableRefusal(f"manifest row {r['name']}/{r['arm']}/seed{r['seed']}: not a usable DEV scene - refused, "
                                   f"nothing of this row was opened")
