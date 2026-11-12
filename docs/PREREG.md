@@ -338,7 +338,7 @@ that prints a label of §10, as exactly one of them, named here:
 - A3m = its one chain: cameras from MapAnything (the Apache checkpoint and the commit pinned in
   `docs/PINS_MAPANYTHING.md`), the whole training list in one pass (no chunking: `runs/a3m/garden/settings.env`),
   then A3's chain token for token with only the camera model swapped. It is a candidate of its own with its
-  own label, not a variant of A3. Named 2026-11-11 at 22:25, when it had trained no model and had no score on
+  own label, not a variant of A3. Named 2026-11-11 at 22:24, when it had trained no model and had no score on
   any test image: its only numbers were the camera checks B1 to B3 on garden's training photos
   (`docs/A3M.md`). It enters no table before the source its package fetches at run time (DINOv2 through
   `torch.hub`) is checked against the content hash in `docs/PINS_MAPANYTHING.md` and its runs are offline
