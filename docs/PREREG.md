@@ -392,6 +392,36 @@ Laser-scanned scenes: accuracy, completeness and F-score at 1, 2 and 5 cm after 
 of §7 only (no fitting of geometry to the scan); camera-path error. Owner footage: 12 taped distances — the
 odd-numbered ones set the scale, the even-numbered ones are the check.
 
+**Additions of 2026-11-11 19:20 — written before any geometry number existed for any method on any scene, before
+any mark was clicked and with no tape sheet seen (draft: the owner may overturn them).** The paragraph above names
+the measures and not what is measured; these lines fix it.
+- **The method's geometry** is what its own depth render shows from its own training cameras: for each training
+  camera the method renders expected depth at the scoring image size; a pixel counts if its accumulated opacity is
+  0.5 or more; its point is back-projected with the method's own camera and moved into the reference frame by the
+  camera-based alignment of §7 — nothing else moves it. One rule for every method. A method that cannot render
+  depth is reported "geometry: no depth render" and has no number.
+- **Where it is judged: only where the laser has an answer.** A method pixel is scored if the evaluator's laser
+  depth map for that training camera (the map of §3, see-through rule included) has a point at that pixel.
+  *Accuracy at τ* = the share of scored method points whose nearest laser point is within τ. *Completeness at τ* =
+  the share of laser points seen by at least 2 training cameras (the §3 rule) whose nearest method point is within
+  τ. *F* = their harmonic mean. τ = 1, 2 and 5 cm. Both clouds are thinned to one point per 5 mm cell before any
+  distance is taken (written down because density changes completeness). Per scene only: nothing is pooled over
+  fewer than 3 laser scenes.
+- **Camera-path error**: after the §7 alignment, the root-mean-square and the largest distance between the
+  method's training-camera positions and the reference ones, in centimetres, beside the length of the path, and
+  the median rotation difference in degrees. The alignment is fitted on these same cameras, so this is a residual
+  and is called one.
+- **Descriptive only.** Geometry numbers get no §10 label and decide nothing in §13. They are printed for A1 and
+  for every entrant on every laser scene of the set being reported.
+- **Tape (owner footage).** Each numbered mark is clicked in at least 3 pass-A frames and triangulated with the
+  method's own cameras; the click file is hashed into the ledger before the tape sheet leaves the phone. A mark
+  whose reprojection residual is above 4 pixels at the scoring size is dropped and listed; a distance with a
+  dropped end is "not measured", never guessed. Scale = the one factor that minimises the squared error on the
+  odd-numbered distances. Check = the even-numbered distances: error in cm and in % each, their median and their
+  largest. The tape's own repeatability (the two measures of each distance) is printed beside them, and a check
+  error no larger than it is reported as "within the tape". The 4-pixel line and the 3-frame line are not moved
+  after a click exists.
+
 ## 16. User test
 As in `docs/PLAN.md`, Stage 5c, with the design fixed in code (`afterframe/study`, `docs/STUDY.md`; written and
 tested on 2026-11-11, before any place was chosen or reconstructed and before any answer existed).
