@@ -188,6 +188,22 @@ await run("C5", async () => {
     await sleep(arm === "X" ? 2500 : 1200); await shot(p, `C5_explore_${arm}_${place}`); console.log(`C5 ${arm} place=${place} picture saved, state=${await p.evaluate(() => document.body.dataset.state)}`); await p.close();
   }
 });
+await run("PREP", async () => {     // step 55b: one picture per arm of a prepared place, 20 s after ready. Env: PREP_BASE (a --demo study server), PREP_PRIVATE (its private folder), PREP_SHOTS (output folder).
+  const base = process.env.PREP_BASE, priv = process.env.PREP_PRIVATE, dir = process.env.PREP_SHOTS; mkdirSync(dir, { recursive: true });
+  const des = JSON.parse(readFileSync(`${priv}/design.json`, "utf8"));
+  for (const arm of ["V", "X", "A"]) {
+    const place = des.find((d) => d.arm === arm).place;
+    const p = await newPage(1280, 720); const t0 = Date.now(); await p.goto(`${base}/explore/${place}?seconds=60`);
+    let ready = "never";
+    if (arm !== "A") { try { await p.waitForFunction(() => document.body.dataset.state === "running", null, { timeout: 60000 }); ready = ((Date.now() - t0) / 1000).toFixed(1) + " s"; } catch {} }
+    else await sleep(2000);
+    const from = arm === "A" ? t0 : Date.now(); await sleep(Math.max(0, 20000 - (Date.now() - from)));
+    const st = await p.evaluate(() => ({ state: document.body.dataset.state, count: document.getElementById("count")?.textContent, shown: getComputedStyle(document.getElementById("count")).display }));
+    const f = `${dir}/${arm}.png`; await p.screenshot({ path: f });
+    console.log(`PREP ${arm} place=${place} ready_after=${ready} state_at_shot=${st.state} countdown_text="${st.count}" countdown_display=${st.shown} file=${f}`);
+    await p.close();
+  }
+});
 console.log(`REQUESTS total=${nreq} outside=${outside.size}${outside.size ? " " + [...outside].slice(0, 5).join(" ") : ""}`);
 await browser.close();
 try { process.kill(srv.pid); } catch {}
