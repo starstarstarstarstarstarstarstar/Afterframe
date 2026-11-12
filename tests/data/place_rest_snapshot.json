@@ -1,0 +1,380 @@
+{
+ "Barn": {
+  "floor/off_path": {
+   "arm_dirs": "runs/refgeom/Barn/sector",
+   "mask_dir": "runs/refgeom/Barn/sector/train.txt",
+   "sfm_json": "runs/sfm/Barn/sector/sfm.json"
+  },
+  "floor/on_path": {
+   "arm_dirs": "runs/refgeom/Barn/every8",
+   "mask_dir": "runs/refgeom/Barn/every8/train.txt",
+   "sfm_json": "runs/sfm/Barn/every8/sfm.json"
+  },
+  "geometry/off_path": "<ROOT>/runs/refgeom/Barn/depth_laser",
+  "geometry/on_path": "<ROOT>/runs/refgeom/Barn/depth_laser",
+  "tnt": {
+   "ingest": "<ROOT>/runs/ingest/Barn/scene_meta.json",
+   "load_tnt": "<ROOT>/runs/sfm_all/Barn/sparse/0/images.bin",
+   "registration_observations": "<ROOT>/runs/sfm_all/Barn/sparse/0",
+   "val_finish": "<ROOT>/runs/sfm_all/Barn/register.json",
+   "write_gate": "<ROOT>/runs/sfm_all/Barn/register.json"
+  }
+ },
+ "Caterpillar": {
+  "floor/off_path": {
+   "arm_dirs": "runs/refgeom/Caterpillar/sector",
+   "mask_dir": "runs/refgeom/Caterpillar/sector/train.txt",
+   "sfm_json": "runs/sfm/Caterpillar/sector/sfm.json"
+  },
+  "floor/on_path": {
+   "arm_dirs": "runs/refgeom/Caterpillar/every8",
+   "mask_dir": "runs/refgeom/Caterpillar/every8/train.txt",
+   "sfm_json": "runs/sfm/Caterpillar/every8/sfm.json"
+  },
+  "geometry/off_path": "<ROOT>/runs/refgeom/Caterpillar/depth_laser",
+  "geometry/on_path": "<ROOT>/runs/refgeom/Caterpillar/depth_laser",
+  "tnt": {
+   "ingest": "<ROOT>/runs/ingest/Caterpillar/scene_meta.json",
+   "load_tnt": "<ROOT>/runs/sfm_all/Caterpillar/sparse/0/images.bin",
+   "registration_observations": "<ROOT>/runs/sfm_all/Caterpillar/sparse/0",
+   "val_finish": "<ROOT>/runs/sfm_all/Caterpillar/register.json",
+   "write_gate": "<ROOT>/runs/sfm_all/Caterpillar/register.json"
+  }
+ },
+ "Church": {
+  "floor/off_path": {
+   "arm_dirs": "runs/refgeom/Church/sector",
+   "mask_dir": "runs/refgeom/Church/sector/train.txt",
+   "sfm_json": "runs/sfm/Church/sector/sfm.json"
+  },
+  "floor/on_path": {
+   "arm_dirs": "runs/refgeom/Church/every8",
+   "mask_dir": "runs/refgeom/Church/every8/train.txt",
+   "sfm_json": "runs/sfm/Church/every8/sfm.json"
+  },
+  "geometry/off_path": "<ROOT>/runs/refgeom/Church/depth_laser",
+  "geometry/on_path": "<ROOT>/runs/refgeom/Church/depth_laser",
+  "tnt": {
+   "ingest": "<ROOT>/runs/ingest/Church/scene_meta.json",
+   "load_tnt": "<ROOT>/runs/sfm_all/Church/sparse/0/images.bin",
+   "registration_observations": "<ROOT>/runs/sfm_all/Church/sparse/0",
+   "val_finish": "<ROOT>/runs/sfm_all/Church/register.json",
+   "write_gate": "<ROOT>/runs/sfm_all/Church/register.json"
+  }
+ },
+ "aloe": {
+  "floor/off_path": {
+   "arm_dirs": "runs/refgeom/aloe/off_path",
+   "mask_dir": "runs/refgeom/aloe/off_path/train.txt",
+   "sfm_json": "runs/sfm/aloe/pass_a/sfm.json"
+  },
+  "floor/on_path": {
+   "arm_dirs": "runs/refgeom/aloe/on_path",
+   "mask_dir": "runs/refgeom/aloe/on_path/train.txt",
+   "sfm_json": "runs/sfm/aloe/pass_a/sfm.json"
+  },
+  "geometry/off_path": "<ROOT>/runs/refgeom/aloe/depth_laser",
+  "geometry/on_path": "<ROOT>/runs/refgeom/aloe/depth_laser",
+  "tnt": {
+   "ingest": "<ROOT>/runs/ingest/aloe/scene_meta.json",
+   "load_tnt": "<ROOT>/runs/sfm_all/aloe/sparse/0/images.bin",
+   "registration_observations": "<ROOT>/runs/sfm_all/aloe/sparse/0",
+   "val_finish": "<ROOT>/runs/sfm_all/aloe/register.json",
+   "write_gate": "<ROOT>/runs/sfm_all/aloe/register.json"
+  }
+ },
+ "art": {
+  "floor/off_path": {
+   "arm_dirs": "runs/refgeom/art/off_path",
+   "mask_dir": "runs/refgeom/art/off_path/train.txt",
+   "sfm_json": "runs/sfm/art/pass_a/sfm.json"
+  },
+  "floor/on_path": {
+   "arm_dirs": "runs/refgeom/art/on_path",
+   "mask_dir": "runs/refgeom/art/on_path/train.txt",
+   "sfm_json": "runs/sfm/art/pass_a/sfm.json"
+  },
+  "geometry/off_path": "<ROOT>/runs/refgeom/art/depth_laser",
+  "geometry/on_path": "<ROOT>/runs/refgeom/art/depth_laser",
+  "tnt": {
+   "ingest": "<ROOT>/runs/ingest/art/scene_meta.json",
+   "load_tnt": "<ROOT>/runs/sfm_all/art/sparse/0/images.bin",
+   "registration_observations": "<ROOT>/runs/sfm_all/art/sparse/0",
+   "val_finish": "<ROOT>/runs/sfm_all/art/register.json",
+   "write_gate": "<ROOT>/runs/sfm_all/art/register.json"
+  }
+ },
+ "bicycle": {
+  "floor/off_path": {
+   "arm_dirs": "runs/refgeom/bicycle/sector",
+   "mask_dir": "runs/refgeom/bicycle/sector/train.txt",
+   "sfm_json": "runs/sfm/bicycle/sector/sfm.json"
+  },
+  "floor/on_path": {
+   "arm_dirs": "runs/refgeom/bicycle/every8",
+   "mask_dir": "runs/refgeom/bicycle/every8/train.txt",
+   "sfm_json": "runs/sfm/bicycle/every8/sfm.json"
+  },
+  "geometry/off_path": "<ROOT>/runs/refgeom/bicycle/depth_laser",
+  "geometry/on_path": "<ROOT>/runs/refgeom/bicycle/depth_laser",
+  "tnt": {
+   "ingest": "<ROOT>/runs/ingest/bicycle/scene_meta.json",
+   "load_tnt": "<ROOT>/runs/sfm_all/bicycle/sparse/0/images.bin",
+   "registration_observations": "<ROOT>/runs/sfm_all/bicycle/sparse/0",
+   "val_finish": "<ROOT>/runs/sfm_all/bicycle/register.json",
+   "write_gate": "<ROOT>/runs/sfm_all/bicycle/register.json"
+  }
+ },
+ "bonsai": {
+  "floor/off_path": {
+   "arm_dirs": "runs/refgeom/bonsai/sector",
+   "mask_dir": "runs/refgeom/bonsai/sector/train.txt",
+   "sfm_json": "runs/sfm/bonsai/sector/sfm.json"
+  },
+  "floor/on_path": {
+   "arm_dirs": "runs/refgeom/bonsai/every8",
+   "mask_dir": "runs/refgeom/bonsai/every8/train.txt",
+   "sfm_json": "runs/sfm/bonsai/every8/sfm.json"
+  },
+  "geometry/off_path": "<ROOT>/runs/refgeom/bonsai/depth_laser",
+  "geometry/on_path": "<ROOT>/runs/refgeom/bonsai/depth_laser",
+  "tnt": {
+   "ingest": "<ROOT>/runs/ingest/bonsai/scene_meta.json",
+   "load_tnt": "<ROOT>/runs/sfm_all/bonsai/sparse/0/images.bin",
+   "registration_observations": "<ROOT>/runs/sfm_all/bonsai/sparse/0",
+   "val_finish": "<ROOT>/runs/sfm_all/bonsai/register.json",
+   "write_gate": "<ROOT>/runs/sfm_all/bonsai/register.json"
+  }
+ },
+ "car": {
+  "floor/off_path": {
+   "arm_dirs": "runs/refgeom/car/off_path",
+   "mask_dir": "runs/refgeom/car/off_path/train.txt",
+   "sfm_json": "runs/sfm/car/pass_a/sfm.json"
+  },
+  "floor/on_path": {
+   "arm_dirs": "runs/refgeom/car/on_path",
+   "mask_dir": "runs/refgeom/car/on_path/train.txt",
+   "sfm_json": "runs/sfm/car/pass_a/sfm.json"
+  },
+  "geometry/off_path": "<ROOT>/runs/refgeom/car/depth_laser",
+  "geometry/on_path": "<ROOT>/runs/refgeom/car/depth_laser",
+  "tnt": {
+   "ingest": "<ROOT>/runs/ingest/car/scene_meta.json",
+   "load_tnt": "<ROOT>/runs/sfm_all/car/sparse/0/images.bin",
+   "registration_observations": "<ROOT>/runs/sfm_all/car/sparse/0",
+   "val_finish": "<ROOT>/runs/sfm_all/car/register.json",
+   "write_gate": "<ROOT>/runs/sfm_all/car/register.json"
+  }
+ },
+ "century": {
+  "floor/off_path": {
+   "arm_dirs": "runs/refgeom/century/off_path",
+   "mask_dir": "runs/refgeom/century/off_path/train.txt",
+   "sfm_json": "runs/sfm/century/pass_a/sfm.json"
+  },
+  "floor/on_path": {
+   "arm_dirs": "runs/refgeom/century/on_path",
+   "mask_dir": "runs/refgeom/century/on_path/train.txt",
+   "sfm_json": "runs/sfm/century/pass_a/sfm.json"
+  },
+  "geometry/off_path": "<ROOT>/runs/refgeom/century/depth_laser",
+  "geometry/on_path": "<ROOT>/runs/refgeom/century/depth_laser",
+  "tnt": {
+   "ingest": "<ROOT>/runs/ingest/century/scene_meta.json",
+   "load_tnt": "<ROOT>/runs/sfm_all/century/sparse/0/images.bin",
+   "registration_observations": "<ROOT>/runs/sfm_all/century/sparse/0",
+   "val_finish": "<ROOT>/runs/sfm_all/century/register.json",
+   "write_gate": "<ROOT>/runs/sfm_all/century/register.json"
+  }
+ },
+ "counter": {
+  "floor/off_path": {
+   "arm_dirs": "runs/refgeom/counter/sector",
+   "mask_dir": "runs/refgeom/counter/sector/train.txt",
+   "sfm_json": "runs/sfm/counter/sector/sfm.json"
+  },
+  "floor/on_path": {
+   "arm_dirs": "runs/refgeom/counter/every8",
+   "mask_dir": "runs/refgeom/counter/every8/train.txt",
+   "sfm_json": "runs/sfm/counter/every8/sfm.json"
+  },
+  "geometry/off_path": "<ROOT>/runs/refgeom/counter/depth_laser",
+  "geometry/on_path": "<ROOT>/runs/refgeom/counter/depth_laser",
+  "tnt": {
+   "ingest": "<ROOT>/runs/ingest/counter/scene_meta.json",
+   "load_tnt": "<ROOT>/runs/sfm_all/counter/sparse/0/images.bin",
+   "registration_observations": "<ROOT>/runs/sfm_all/counter/sparse/0",
+   "val_finish": "<ROOT>/runs/sfm_all/counter/register.json",
+   "write_gate": "<ROOT>/runs/sfm_all/counter/register.json"
+  }
+ },
+ "courtyard": {
+  "floor/off_path": {
+   "arm_dirs": "runs/refgeom/courtyard/sector",
+   "mask_dir": "runs/refgeom/courtyard/sector/train.txt",
+   "sfm_json": "runs/sfm/courtyard/sector/sfm.json"
+  },
+  "floor/on_path": {
+   "arm_dirs": "runs/refgeom/courtyard/every8",
+   "mask_dir": "runs/refgeom/courtyard/every8/train.txt",
+   "sfm_json": "runs/sfm/courtyard/every8/sfm.json"
+  },
+  "geometry/off_path": "<ROOT>/runs/refgeom/courtyard/depth_laser",
+  "geometry/on_path": "<ROOT>/runs/refgeom/courtyard/depth_laser",
+  "tnt": {
+   "ingest": "<ROOT>/runs/ingest/courtyard/scene_meta.json",
+   "load_tnt": "<ROOT>/runs/sfm_all/courtyard/sparse/0/images.bin",
+   "registration_observations": "<ROOT>/runs/sfm_all/courtyard/sparse/0",
+   "val_finish": "<ROOT>/runs/sfm_all/courtyard/register.json",
+   "write_gate": "<ROOT>/runs/sfm_all/courtyard/register.json"
+  }
+ },
+ "delivery_area": {
+  "floor/off_path": {
+   "arm_dirs": "runs/refgeom/delivery_area/sector",
+   "mask_dir": "runs/refgeom/delivery_area/sector/train.txt",
+   "sfm_json": "runs/sfm/delivery_area/sector/sfm.json"
+  },
+  "floor/on_path": {
+   "arm_dirs": "runs/refgeom/delivery_area/every8",
+   "mask_dir": "runs/refgeom/delivery_area/every8/train.txt",
+   "sfm_json": "runs/sfm/delivery_area/every8/sfm.json"
+  },
+  "geometry/off_path": "<ROOT>/runs/refgeom/delivery_area/depth_laser",
+  "geometry/on_path": "<ROOT>/runs/refgeom/delivery_area/depth_laser",
+  "tnt": {
+   "ingest": "<ROOT>/runs/ingest/delivery_area/scene_meta.json",
+   "load_tnt": "<ROOT>/runs/sfm_all/delivery_area/sparse/0/images.bin",
+   "registration_observations": "<ROOT>/runs/sfm_all/delivery_area/sparse/0",
+   "val_finish": "<ROOT>/runs/sfm_all/delivery_area/register.json",
+   "write_gate": "<ROOT>/runs/sfm_all/delivery_area/register.json"
+  }
+ },
+ "electro": {
+  "floor/off_path": {
+   "arm_dirs": "runs/refgeom/electro/sector",
+   "mask_dir": "runs/refgeom/electro/sector/train.txt",
+   "sfm_json": "runs/sfm/electro/sector/sfm.json"
+  },
+  "floor/on_path": {
+   "arm_dirs": "runs/refgeom/electro/every8",
+   "mask_dir": "runs/refgeom/electro/every8/train.txt",
+   "sfm_json": "runs/sfm/electro/every8/sfm.json"
+  },
+  "geometry/off_path": "<ROOT>/runs/refgeom/electro/depth_laser",
+  "geometry/on_path": "<ROOT>/runs/refgeom/electro/depth_laser",
+  "tnt": {
+   "ingest": "<ROOT>/runs/ingest/electro/scene_meta.json",
+   "load_tnt": "<ROOT>/runs/sfm_all/electro/sparse/0/images.bin",
+   "registration_observations": "<ROOT>/runs/sfm_all/electro/sparse/0",
+   "val_finish": "<ROOT>/runs/sfm_all/electro/register.json",
+   "write_gate": "<ROOT>/runs/sfm_all/electro/register.json"
+  }
+ },
+ "flowers": {
+  "floor/off_path": {
+   "arm_dirs": "runs/refgeom/flowers/off_path",
+   "mask_dir": "runs/refgeom/flowers/off_path/train.txt",
+   "sfm_json": "runs/sfm/flowers/pass_a/sfm.json"
+  },
+  "floor/on_path": {
+   "arm_dirs": "runs/refgeom/flowers/on_path",
+   "mask_dir": "runs/refgeom/flowers/on_path/train.txt",
+   "sfm_json": "runs/sfm/flowers/pass_a/sfm.json"
+  },
+  "geometry/off_path": "<ROOT>/runs/refgeom/flowers/depth_laser",
+  "geometry/on_path": "<ROOT>/runs/refgeom/flowers/depth_laser",
+  "tnt": {
+   "ingest": "<ROOT>/runs/ingest/flowers/scene_meta.json",
+   "load_tnt": "<ROOT>/runs/sfm_all/flowers/sparse/0/images.bin",
+   "registration_observations": "<ROOT>/runs/sfm_all/flowers/sparse/0",
+   "val_finish": "<ROOT>/runs/sfm_all/flowers/register.json",
+   "write_gate": "<ROOT>/runs/sfm_all/flowers/register.json"
+  }
+ },
+ "garden": {
+  "floor/off_path": {
+   "arm_dirs": "runs/refgeom/garden/sector",
+   "mask_dir": "runs/refgeom/garden/sector/train.txt",
+   "sfm_json": "runs/sfm/garden/sector/sfm.json"
+  },
+  "floor/on_path": {
+   "arm_dirs": "runs/refgeom/garden/every8",
+   "mask_dir": "runs/refgeom/garden/every8/train.txt",
+   "sfm_json": "runs/sfm/garden/every8/sfm.json"
+  },
+  "geometry/off_path": "<ROOT>/runs/refgeom/garden/depth_laser",
+  "geometry/on_path": "<ROOT>/runs/refgeom/garden/depth_laser",
+  "tnt": {
+   "ingest": "<ROOT>/runs/ingest/garden/scene_meta.json",
+   "load_tnt": "<ROOT>/runs/sfm_all/garden/sparse/0/images.bin",
+   "registration_observations": "<ROOT>/runs/sfm_all/garden/sparse/0",
+   "val_finish": "<ROOT>/runs/sfm_all/garden/register.json",
+   "write_gate": "<ROOT>/runs/sfm_all/garden/register.json"
+  }
+ },
+ "kitchen": {
+  "floor/off_path": {
+   "arm_dirs": "runs/refgeom/kitchen/sector",
+   "mask_dir": "runs/refgeom/kitchen/sector/train.txt",
+   "sfm_json": "runs/sfm/kitchen/sector/sfm.json"
+  },
+  "floor/on_path": {
+   "arm_dirs": "runs/refgeom/kitchen/every8",
+   "mask_dir": "runs/refgeom/kitchen/every8/train.txt",
+   "sfm_json": "runs/sfm/kitchen/every8/sfm.json"
+  },
+  "geometry/off_path": "<ROOT>/runs/refgeom/kitchen/depth_laser",
+  "geometry/on_path": "<ROOT>/runs/refgeom/kitchen/depth_laser",
+  "tnt": {
+   "ingest": "<ROOT>/runs/ingest/kitchen/scene_meta.json",
+   "load_tnt": "<ROOT>/runs/sfm_all/kitchen/sparse/0/images.bin",
+   "registration_observations": "<ROOT>/runs/sfm_all/kitchen/sparse/0",
+   "val_finish": "<ROOT>/runs/sfm_all/kitchen/register.json",
+   "write_gate": "<ROOT>/runs/sfm_all/kitchen/register.json"
+  }
+ },
+ "room": {
+  "floor/off_path": {
+   "arm_dirs": "runs/refgeom/room/sector",
+   "mask_dir": "runs/refgeom/room/sector/train.txt",
+   "sfm_json": "runs/sfm/room/sector/sfm.json"
+  },
+  "floor/on_path": {
+   "arm_dirs": "runs/refgeom/room/every8",
+   "mask_dir": "runs/refgeom/room/every8/train.txt",
+   "sfm_json": "runs/sfm/room/every8/sfm.json"
+  },
+  "geometry/off_path": "<ROOT>/runs/refgeom/room/depth_laser",
+  "geometry/on_path": "<ROOT>/runs/refgeom/room/depth_laser",
+  "tnt": {
+   "ingest": "<ROOT>/runs/ingest/room/scene_meta.json",
+   "load_tnt": "<ROOT>/runs/sfm_all/room/sparse/0/images.bin",
+   "registration_observations": "<ROOT>/runs/sfm_all/room/sparse/0",
+   "val_finish": "<ROOT>/runs/sfm_all/room/register.json",
+   "write_gate": "<ROOT>/runs/sfm_all/room/register.json"
+  }
+ },
+ "stump": {
+  "floor/off_path": {
+   "arm_dirs": "runs/refgeom/stump/sector",
+   "mask_dir": "runs/refgeom/stump/sector/train.txt",
+   "sfm_json": "runs/sfm/stump/sector/sfm.json"
+  },
+  "floor/on_path": {
+   "arm_dirs": "runs/refgeom/stump/every8",
+   "mask_dir": "runs/refgeom/stump/every8/train.txt",
+   "sfm_json": "runs/sfm/stump/every8/sfm.json"
+  },
+  "geometry/off_path": "<ROOT>/runs/refgeom/stump/depth_laser",
+  "geometry/on_path": "<ROOT>/runs/refgeom/stump/depth_laser",
+  "tnt": {
+   "ingest": "<ROOT>/runs/ingest/stump/scene_meta.json",
+   "load_tnt": "<ROOT>/runs/sfm_all/stump/sparse/0/images.bin",
+   "registration_observations": "<ROOT>/runs/sfm_all/stump/sparse/0",
+   "val_finish": "<ROOT>/runs/sfm_all/stump/register.json",
+   "write_gate": "<ROOT>/runs/sfm_all/stump/register.json"
+  }
+ }
+}
