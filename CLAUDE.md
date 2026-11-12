@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-11 23:35 — owner asked to iterate on the clip's processing: 4 camera rounds done, a stitched-scene job is queued; 55c / 52f / 61 recorded, 52f merged; nothing frozen.
+**Last updated:** 2026-11-12 00:30 — clip iteration: 5 rounds, the connected scene stays at ~53 % of the clip (stop rule reached); the two middle pieces are queued as separate scenes; nothing frozen.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -34,6 +34,31 @@ only tester · static places first (moving scenes = measurement-only lane).
   (5) blur-aware training; (6) generative repair last (it invents).
 - The session scratchpad of the 22:35 / 22:50 screenshots is gone: `shot_owner.mjs` and `shot_owner_honest.mjs` must be rewritten.
 - Executors 55c / 52f / 61: as in the 22:55 block (at 23:01 52f's report had verification lines while its STATE said running).
+
+## Current state (2026-11-12 00:30 — the clip iteration reached its stop rule; one last job is queued: the two middle pieces as SEPARATE scenes)
+- **Resume with `/prompt-queue --resume pq-20261111-stages`**; first command `bash ~/.claude/skills/afterframe-status/status.sh`.
+- **Result of the stitched job** (`20261112-042838-3ef5f4`, exit 0; `runs/make/owner_passA_stitch/{sfm/stitch.json,model,bundle,shots}`):
+  the gate REJECTED both middle pieces (68 frames: rotation residual median 15.8 deg, leave-half-out scale 3.14 / 0.63 ·
+  61 frames: 26.5 deg, scale 9.35 / 2.67), so the two methods disagree about the middle of the clip and nothing says which
+  is right. Only the main piece went in: **214 of 400 frames (53.5 %)**, the same two stretches as the first scene (clip
+  frames 0-85 and 272-399 of 400: the first 8.6 s and the last 12.8 s), three times denser. 30,000 steps, 1,431,676 splats,
+  training wall 1,518.9 s. Main piece's own fit: rotation residual median 2.17 deg, leave-half-out position 2.5-4.0 % of the
+  path extent, scale 1.019 / 0.995.
+- **LOOKED AT (00:25), first scene against new at the same three spots** (same physical distance: 22.9 spacings in the new
+  scene = 10 in the old): no visible gain. Start view: the filmed strip is as recognisable, the flanks carry MORE smears.
+  About 1 m forward: about the same, the upper part slightly cleaner. About 1 m aside: streaks on black in both. At three
+  filmed cameras the render matches the real photo inside the filmed portrait strip; the flanks are smears. Honest view flags
+  74.5 % (first scene 69.3 %). Viewer: `http://localhost:5391/?bundle=owner_stitch`.
+- **Correction owed and given to the owner:** the "2.7 m forward" of the 22:55 report was in the first scene's own units,
+  which are not metres; by MapAnything's metric estimate the move was about 1.0 m (first-to-last camera 4.09 m).
+- **Stop rule reached** (two rounds in a row under +5 points of connected coverage: 51 -> 52-53.5 -> 53.5). Told to the owner.
+- **QUEUED, last lever (a different goal: visit the middle of the walk at all, unconnected):** job `20261112-052637-8d2912`
+  `owner_pieces_chain` (normal priority; script `runs/make/owner_passA_pieces/job.sh`) trains and bundles the two middle
+  pieces as their own scenes: `piece1` (68 frames, clip frames 93-160 of 400), `piece2` (61 frames, 189-249). When done:
+  `ln -sfn $PWD/runs/make/owner_passA_pieces/pieceK/bundle viewer/public/owner_pieceK`, screenshots with the scratchpad
+  `shot_bundle.mjs` (run it from `viewer/`, args: out dir, bundle name, spacings), LOOK, tell the owner. piece2's scale
+  against MapAnything was 0.0067 (the camera may be turning on the spot there): expect a flat, fragile scene; say what is seen.
+- Everything else as the 23:35 block below (55c / 52f / 61 recorded, 52f merged; not written: 52i, A3m chain, 55d, 52h).
 
 ## Current state (2026-11-11 23:35 — the owner wants the SAME clip iterated "until diminishing returns"; 55c / 52f / 61 are done and recorded; no executor running)
 - **Resume with `/prompt-queue --resume pq-20261111-stages`**; first command `bash ~/.claude/skills/afterframe-status/status.sh`.
