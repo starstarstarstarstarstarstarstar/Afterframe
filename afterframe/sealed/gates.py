@@ -97,9 +97,25 @@ def g2(repo):
     return rec
 
 
-def g3(repo, rec):
+def own_toplevel(repo):
+    """The folder must be the top level of ITS OWN git repository. Afterframe sits inside an unrelated repository: a folder with
+    no `.git` of its own answers every git command with the parent's history, so tag, HEAD and status would be the parent's."""
+    p = Path(repo)
+    rc, top = git(p, "rev-parse", "--show-toplevel")
+    if rc != 0 or not top or Path(top).resolve() != p.resolve():
+        raise Refusal("G3", f"{p} is not the top level of its own git repository (git says {top or 'no repository'})")
+
+
+def run_name(seed: int, rerun: int = 0) -> str:
+    """The folder name of a sealed run: seed7, then seed7_rerun1 ... The driver and the door both derive it from here."""
+    return f"seed{seed}" if not rerun else f"seed{seed}_rerun{rerun}"
+
+
+def g3(repo, rec, tag_repo=None, strict=False):
+    """tag_repo: where the tag is looked up (default `repo`); strict: an untracked, non-ignored file is also a failure."""
+    own_toplevel(repo)
     tag, commit = rec.get("tag"), rec.get("commit")
-    rc, tagc = git(repo, "rev-parse", "-q", "--verify", f"refs/tags/{tag}^{{commit}}")
+    rc, tagc = git(tag_repo if tag_repo is not None else repo, "rev-parse", "-q", "--verify", f"refs/tags/{tag}^{{commit}}")
     if rc != 0 or not tag:
         raise Refusal("G3", f"the tag {tag!r} named in the freeze record does not exist")
     if tagc != commit:
@@ -107,9 +123,9 @@ def g3(repo, rec):
     rc, head = git(repo, "rev-parse", "HEAD")
     if head != commit:
         raise Refusal("G3", f"HEAD {head[:12]} is not the frozen commit {commit[:12]}")
-    rc, st = git(repo, "status", "--porcelain", "--untracked-files=no")
+    rc, st = git(repo, "status", "--porcelain", "--untracked-files=" + ("all" if strict else "no"))
     if st:
-        raise Refusal("G3", f"tracked files have uncommitted changes ({st.splitlines()[0].strip()}; {len(st.splitlines())} in all)")
+        raise Refusal("G3", f"files differ from the frozen commit ({st.splitlines()[0].strip()}; {len(st.splitlines())} in all)")
 
 
 def g4(seed_text):

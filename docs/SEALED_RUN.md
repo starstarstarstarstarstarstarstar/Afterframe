@@ -126,3 +126,15 @@ qualified pool pair in the frozen `docs/DATA_SPLIT.md`. Else one line `REFUSED T
   fetch_data `check_allowed` + `data_root`). Row 8 (`dev_table`) deliberately untouched. NOT done: the recipe commands, the
   shell chains (`a1_dev_chain.sh`, `refgeom_scene_chain.sh` refuse a qualified id with exit 3 until step 52), the 360-extra
   loader (layout never read: `scene_dir` raises), the driver's stub `data_dir` still points at `<origin>/data` (rehearsal only).
+
+## What the door checks (step 44b)
+A TEST scene opens only when all of these hold, re-read from files at every call. Each refusal is one line, `REFUSED TEST door (a|b|c): ...`.
+- (a) The code asking is the frozen code: it sits in `<run>/code`, a clone with its own git root, at the commit the origin's freeze record names, with the origin tag on that commit, no modified or untracked file, a PREREG that passes G1 and whose sha256 equals the record's. The clone and origin must be the same kind of world (the project's own history, or a rehearsal).
+- (b) The origin ledger holds exactly one `sealed_start` for this folder after the freeze line, a `sealed_draw` equal to the draw recomputed from the seed and the clone's pool, replacements in `next_after` order, and no `sealed_done` / `sealed_refused`. In the real world the start must not be a rehearsal and must carry the draw's N and cap. The run folder must be an absolute path.
+- (c) The pool is the clone's own `docs/DATA_SPLIT.md`; ids are qualified (`dataset/scene`).
+- `tools/fetch_data.py` refuses a mixed TEST + non-TEST call (exit 2), refuses a rehearsal world, and writes TEST output and caches only inside the run folder.
+
+## What the door does not stop
+- A process with the owner's file permissions can forge a whole frozen repository (see docs/PLAN.md "Known risks"); the door raises the cost of an accident, not of a forgery.
+- `tools/fetch_partial_zip.py` has its own command line with no role check; the TEST paths in `refgeom_scene.py`, `run_dev.py`, `sfm_dev.py`, `normalise.py` and the chain scripts are step 52's.
+- After `sealed_refused` the door is shut; the driver can still `--resume` after one (rehearsal does), so a real score stage that calls the door on resume would be refused.

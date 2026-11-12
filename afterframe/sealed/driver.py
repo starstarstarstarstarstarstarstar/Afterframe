@@ -141,7 +141,8 @@ class Run:
             shutil.rmtree(clean)                      # a stage that was interrupted is redone from nothing
         log = self.run / "logs" / f"{key}__{stage}.log"
         log.parent.mkdir(parents=True, exist_ok=True)
-        env = dict(os.environ, PYTHONPATH=str(self.code), PYTHONDONTWRITEBYTECODE="1", SEALED_RUN="1")
+        env = dict(os.environ, PYTHONPATH=str(self.code), PYTHONDONTWRITEBYTECODE="1", SEALED_RUN="1",
+                   AFTERFRAME_SEALED_RUN=str(self.run.resolve()))
         cmd = self.fill(tmpl, pair, method, methods)
         r = subprocess.run(cmd, cwd=self.code, env=env, capture_output=True, text=True)
         log.write_text(self.hdr + "\n$ " + " ".join(cmd) + f"\n{r.stdout}{r.stderr}[exit {r.returncode}]\n")
@@ -161,7 +162,7 @@ class Run:
             G.ledger_append(self.origin, {"kind": "sealed_start", "seed": self.seed, "rerun": self.info["rerun"],
                                           "reason": self.info.get("reason"), "folder": self.run.name,
                                           "freeze_sha256": self.info["freeze"]["sha256"], "commit": self.info["freeze"]["commit"],
-                                          "rehearsal": self.rehearsal})
+                                          "rehearsal": self.rehearsal, "n": self.n, "cap": self.cap})
             r = subprocess.run(["git", "clone", "--local", "--quiet", str(self.origin), str(self.code)], capture_output=True, text=True)
             if r.returncode:
                 raise SystemExit(f"git clone --local failed: {r.stderr.strip()}")
@@ -205,11 +206,12 @@ class Run:
             st = {"seed": self.seed, "rehearsal": self.rehearsal, "initial": first, "active": [list(p) for p in first],
                   "failed": {}, "replacements": [], "method_failed": {}}
             self.save_state(st)
-            write_test_rows(self.run, first)
             G.ledger_append(self.origin, {"kind": "sealed_draw", "run": self.run.name, "seed": self.seed, "scenes": first})
+            write_test_rows(self.run, first)             # the rows are written only for scenes the ledger now names
             say(f"draw seed {self.seed}: " + ", ".join(f"{a}/{b}" for a, b in first))
         else:
             say("resuming: state read from " + str(self.statep))
+            write_test_rows(self.run, st["active"])      # idempotent: a crash between the ledger line and the rows is repaired
         # 1. fetch + cameras, with replacement
         while True:
             pending = [tuple(p) for p in st["active"] if not ((self.done(keyof(p), "cameras") or {}).get("status") == "done")]
@@ -228,10 +230,10 @@ class Run:
             if repl:
                 st["active"].append(list(repl))
             self.save_state(st)
-            if repl:
-                write_test_rows(self.run, [repl])
             G.ledger_append(self.origin, {"kind": "sealed_replace", "run": self.run.name, "failed": list(pair), "reason": why,
                                           "replacement": list(repl) if repl else None})
+            if repl:
+                write_test_rows(self.run, [repl])
             say(f"REPLACED {pair[0]}/{pair[1]} ({why}) by " + (f"{repl[0]}/{repl[1]}" if repl else "nothing (order used up)"))
         # 2. chains
         for p in st["active"]:
@@ -346,7 +348,7 @@ def run_sealed(origin, seed_text, *, rerun=None, resume=False, rehearsal=False, 
     if resume and not rerun:
         folder = origin / "runs" / "sealed" / G.unfinished(origin, seed)["folder"]
     else:
-        folder = origin / "runs" / "sealed" / (f"seed{seed}" if info["rerun"] == 0 else f"seed{seed}_rerun{info['rerun']}")
+        folder = origin / "runs" / "sealed" / G.run_name(seed, info["rerun"])
         if folder.exists():
             print(f"REFUSED G6: {folder} exists; a sealed run's folder is never overwritten", file=sys.stderr)
             return G.CODES["G6"]

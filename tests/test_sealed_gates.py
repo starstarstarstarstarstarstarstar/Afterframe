@@ -56,7 +56,7 @@ def test_g2_no_freeze_record(tmp_path):
 def test_g3_tag_missing_moved_head_moved_or_dirty(repo):
     (repo / "VERSION.txt").write_text("dirty\n")
     e = refusal(repo)
-    assert e.code == 13 and "uncommitted" in e.line
+    assert e.code == 13 and "files differ" in e.line
     git(repo, "checkout", "--", "VERSION.txt")
     G.check_all(repo, "1", POOL)
     (repo / "new.txt").write_text("x")                           # untracked files are not changes to tracked files

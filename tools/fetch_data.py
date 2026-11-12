@@ -51,27 +51,62 @@ def read_roles(doc: Path = SPLIT_DOC) -> dict[tuple[str, str], tuple[str, str]]:
     return roles
 
 
-def _sealed_pass(dset: str, scene: str) -> bool:
-    """True only if the TEST door (gates G1-G3, this run's draw, the pool) passes for dset/scene. No env var alone opens it."""
+def _refuse2(line: str):
+    """One line on stderr, exit 2. Used only where nothing has been opened or created yet."""
+    print(line, file=sys.stderr)
+    raise SystemExit(2)
+
+
+def _sealed_ctx():
     import os
     sys.path.insert(0, str(ROOT))
     from afterframe.sealed import context as C
     if not os.environ.get(C.ENV):
-        return False
+        return None
+    return C.SealedContext.from_env()
+
+
+def _sealed_pass(dset: str, scene: str) -> bool:
+    """True only if the TEST door (condition a, b, c) passes for dset/scene. No env var alone opens it."""
+    sys.path.insert(0, str(ROOT))
+    from afterframe.sealed import context as C
     try:
-        C.SealedContext.from_env().require(f"{dset}/{scene}")
+        ctx = _sealed_ctx()
+        if ctx is None:
+            return False
+        ctx.require(f"{dset}/{scene}")
     except C.SealedRefusal as e:
         print(str(e), file=sys.stderr)
         return False
     return True
 
 
+def sealed_plan(dset: str, scenes, roles):
+    """None when no named scene is in the TEST pool. Otherwise EVERY named scene must be a TEST-pool scene that passes the door
+    (else exit 2, one line, nothing opened or created) and the context is returned: its run folder is the only place bytes may land."""
+    test = [s for s in scenes if roles.get((dset, s), ("", ""))[0] == "TEST pool"]
+    if not test:
+        return None
+    if len(test) != len(scenes):
+        _refuse2(f"REFUSED {dset}: a TEST-pool scene and a non-TEST scene in one call; a TEST fetch names TEST scenes only")
+    sys.path.insert(0, str(ROOT))
+    from afterframe.sealed import context as C
+    try:
+        ctx = _sealed_ctx()
+        if ctx is None:
+            _refuse2(f"REFUSED {dset}/{test[0]}: role is 'TEST pool' and no sealed run is named")
+        for s in scenes:
+            ctx.require(f"{dset}/{s}")
+    except C.SealedRefusal as e:
+        _refuse2(str(e))
+    return ctx
+
+
 def data_root(dset: str, scenes) -> Path:
-    """data/<dset> for DEV/VAL; <run folder>/data/<dset> when every scene went through the door."""
-    if scenes and all(read_roles().get((dset, s), ("", ""))[0] == "TEST pool" and _sealed_pass(dset, s) for s in scenes):
-        from afterframe.sealed import context as C
-        return C.SealedContext.from_env().run_dir / "data" / dset
-    return ROOT / "data" / dset
+    """data/<dset> for DEV/VAL; <run folder>/data/<dset> for TEST scenes through the door. A TEST scene that does not pass, or a
+    mixed call, exits 2: there is no path from a TEST-pool scene to <repo>/data."""
+    ctx = sealed_plan(dset, list(scenes), read_roles())
+    return ctx.run_dir / "data" / dset if ctx is not None else ROOT / "data" / dset
 
 
 def check_allowed(dset: str, scene: str, roles) -> None:
@@ -142,7 +177,7 @@ NERFBUSTERS_WRAPPER = "nerfbusters-dataset"
 NERFBUSTERS_ALL = ("aloe", "art", "car", "century", "flowers", "garbage", "picnic", "pikachu", "pipe", "plant", "roses", "table")
 
 
-def fetch_nerfbusters(scenes: list[str], roles, max_gb: float, dry_run: bool = False, out=None) -> dict:
+def fetch_nerfbusters(scenes: list[str], roles, max_gb: float, dry_run: bool = False, out=None, sparse=None) -> dict:
     """Gate every scene through check_allowed, then fetch only those scenes' byte spans."""
     for s in scenes:
         check_allowed("nerfbusters", s, roles)
@@ -155,7 +190,7 @@ def fetch_nerfbusters(scenes: list[str], roles, max_gb: float, dry_run: bool = F
     out = Path(out) if out else ROOT / "data" / "nerfbusters"
     prefixes = [f"{NERFBUSTERS_WRAPPER}/{s}/" for s in scenes]
     reader = pz.HttpReader(NERFBUSTERS_URL)
-    sparse = ROOT / "runs" / "fetch" / "nerfbusters.sparse"
+    sparse = Path(sparse) if sparse else ROOT / "runs" / "fetch" / "nerfbusters.sparse"
     rows, rep = pz.run(reader, prefixes, sparse, out / "_extract", max_gb * 1e9, dry_run=dry_run, expect_folders=[NERFBUSTERS_WRAPPER])
     if dry_run:
         return rep
@@ -198,14 +233,18 @@ def main() -> None:
     ap.add_argument("--check-only", action="store_true", help="only check roles, download nothing")
     a = ap.parse_args()
     roles = read_roles()
+    ctx = sealed_plan(a.dataset, a.scenes, roles)          # TEST scenes: all of them through the door, or exit 2 before anything else
     for s in a.scenes:  # check every scene before touching the network
         check_allowed(a.dataset, s, roles)
     if a.check_only:
         print("allowed:", *a.scenes)
         return
-    out = data_root(a.dataset, a.scenes)
+    if ctx is not None and not ctx.network_allowed:
+        _refuse2(f"REFUSED {a.dataset}: this is a rehearsal world (not the project's own history); nothing is downloaded through the TEST door")
+    out = ctx.run_dir / "data" / a.dataset if ctx is not None else ROOT / "data" / a.dataset
     if a.dataset == "nerfbusters":
-        print(json.dumps(fetch_nerfbusters(a.scenes, roles, a.max_gb, dry_run=a.dry_run, out=out), indent=1))
+        sparse = ctx.run_dir / "cache" / "nerfbusters.sparse" if ctx is not None else None     # every cache inside the run folder too
+        print(json.dumps(fetch_nerfbusters(a.scenes, roles, a.max_gb, dry_run=a.dry_run, out=out, sparse=sparse), indent=1))
         return
     for s in a.scenes:
         for url in sources(a.dataset, s):
