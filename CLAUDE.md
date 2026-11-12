@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-11 20:15 — TEST door on main; garden off-path 21.92 dB (one scene); 53 / 54 / 56 running; resume `pq-20261111-stages`.
+**Last updated:** 2026-11-11 21:15 — 52 (folder rule) and 57 (stop screen) on main; 55 / 52b / 52c running; nothing frozen; resume `pq-20261111-stages`.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -13,7 +13,93 @@ instead of inventing it, and a benchmark ("OffPath") plus a written report of wh
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
 
-## Current state (2026-11-11 20:15 — sealed-TEST door is on main; first OFF-path baseline number exists (one scene); three executors running; sealed recipe being wired on a branch)
+## Current state (2026-11-11 21:15 — the sealed-scene folder rule and the user-test stop screen are on main; three executors running: 55, 52b, 52c)
+- **Resume with `/prompt-queue --resume pq-20261111-stages`**; first command `bash ~/.claude/skills/afterframe-status/status.sh`.
+- **On main since 20:46** (HEAD `b7eafc4`): step 52 ONE folder rule `registry.place(name, kind)` (fast-forward, merge `edfe468`; after it
+  `run_dev --name eth3d/kicker` and `--name nosuchscene` print `REFUSED: … is not a registered DEV/VAL scene`, exit 2, nothing written) ·
+  step 57 user-test stop screen (`50e6356`; its six pictures were looked at and agree with the report) · `756cc7b` test K8 of the geometry
+  instrument no longer reads the live `runs/` folder (it failed in a checkout without `runs/`; both answers are now pinned) ·
+  `docs/RUN_DEV.md` identity repeats (`b7eafc4`).
+- **Running (sonnet; no hand-back by the stop line = TaskStop + `pq_record.py NN blocked "cap: no verdict"`):**
+  - **55** "prepare one place" by one command, main, port 5398, started 21:01, stop line 22:16. Its uncommitted files in main:
+    `afterframe/study/prep.py`, `tests/test_study_prep.py`, `docs/STUDY_PREP.md` — do not touch. On its hand-back: look at its pictures,
+    and put NO picture or description of aloe / art into a reply, a report or the wiki (the owner is the test's only participant).
+  - **52b** renders written to files and hashed before a scoring stage that loads no model; worktree `.pq/wt/pq44`, branch
+    `pq52-sealed-recipe` (`ecf27b3` at 21:11, dirty), started 21:01, stop line 22:16. Edit nothing in that worktree while it runs.
+  - **52c** the scorer's `scores.json` → the sealed table's `score.json` (`afterframe/sealed/score_file.py`), and `driver.finish` →
+    table → report → `tools/check_report.py`; main, made-up scores only, started 21:12, stop line 22:27. New exit code 32 = failed finish.
+- **After 52b hands back:** merge main into the branch inside the worktree, touched tests there,
+  `python3 ~/.claude/skills/afterframe-merge/premerge.py pq52-sealed-recipe` (smoke line needs `--out <scratch>`), fast-forward main,
+  import + refusal smokes, status SEALS. 52b and 52c touch different files (52c: `afterframe/sealed/driver.py`, `score_file.py`, sealed tests).
+- **Sealed recipe, what is still not written:** 52d (R3 in the pure path helpers + the name-built folders listed in `steps/52.report.md`) ·
+  52e (the four stage commands with the render stage before the manifest, preflight, scrubbed environment) · 52f (fetch loose ends + a
+  real-recipe rehearsal on one DEV scene) · then ONE opus re-review of the 44b door fixes before the freeze.
+- **For the owner to decide (nothing here was decided for them):** PREREG §4 (draft) says a scene with no counting image is "absent from
+  that number and listed", while the sealed table refuses such a scene's score file ("no number is computed around a hole") — 52c pins the
+  converter and reports the mismatch · step 59's report drops the freeze sha / rerun / drawn-list lines the old skeleton had (52c moves
+  them to `RUN_RECORD.md`) · step 57: Ctrl+Shift+P is Firefox's private-window key; no stop path from `x.html` / the A viewer; no
+  "try again" button; it edited `log.py` and `players/common.js` outside its list · everything listed for the owner in the 20:46 block.
+- **Seals at 21:11:** 0 git tags · PREREG "DRAFT — not frozen" · 0 `freeze` / `sealed_*` ledger lines · 0 sealed run folders · 23 TEST-pool
+  names, 0 on disk · `360_extra_scenes.zip` absent.
+- **Machine at 21:11:** load 28.6 of 32 threads · GPU 8,668 MiB, 98% · `afterframe-sfm-fleet2` finished at 21:00 (Result=success, now
+  inactive) · `afterframe-gpuq` and `kervyxa-verifier-worker` active; production journal 0 bad lines in 30 min · queue 1 running
+  (`dev_kitchen_oracle`), 56 pending · garden reference seed-noise result (step 58): no file yet.
+
+### Next (in order) — supersedes every list below
+1. Hand-backs of 55, 52b, 52c: `pq_record.py --check NN`, read `steps/NN.report.md`, look at every named picture, record. 52b: the merge
+   protocol above. Then write 52d (worktree) and 52e; one slot may take the camera-record patch below.
+2. **Do NOT apply step 47's proposed `afterframe/poses/sfm.py:97` patch as written** (checked 21:14). It would write an `sfm.json` with 0
+   registered images after ONE run that found no reconstruction, and the floor rule's E1 (`afterframe/eval/floor_dev.py`; PREREG §4 draft,
+   case (a): fewer than 3 photos placed) would then accept that single run, where case (b) demands "no reconstruction … in two separate
+   runs". If a permanent record is wanted it is a SEPARATE file (one entry per failed run) that only E3 reads; design it inside 52e, where
+   the sealed run's camera stage and its retry are written. Fleet2 is idle, so nothing else blocks it.
+3. `cat runs/ref_noise/garden/result.txt` when it exists → ONE of the two sentences in `docs/REF_NOISE.md`.
+4. Standing follow-ups: candidate resubmits (`bash tools/cand_scene.sh CAND courtyard ARM`) · frame-rate bench when the card is idle ·
+   bundle budget → slot S9 · uncited numbers (482 / 82) · an own-camera A1 courtyard model for the geometry instrument · `codex` audit on a
+   scrubbed export · full pytest sweep once at queue end (the slow batch-B files were not rerun after the step 57 re-merge).
+5. **12**: DEV table over every usable DEV scene, fill PREREG S1–S5, S7, S9, outside audit, freeze = gate G1. Only then VAL.
+
+## Earlier state (2026-11-11 20:46 — four run-helper skills exist; steps 52 / 53 / 54 / 56 / 59 done, 58 waits on a queued job, 57 running; the step 52 branch is tested but NOT yet on main)
+- **Resume with `/prompt-queue --resume pq-20261111-stages`**; first command `bash ~/.claude/skills/afterframe-status/status.sh`.
+- **Skills written this session** (`~/.claude/skills/afterframe-{status,record,brief,merge}/`, see "Resume protocol"): use them instead of
+  hand-typed checks. `<run>/WATCH.txt` lists queued result files; the status prints their last lines.
+- **Step 52 (ONE folder rule, `registry.place(name, kind)`) is on branch `pq52-sealed-recipe`** (worktree `.pq/wt/pq44`, `d6dc05c` = main
+  merged in, clean). Merged-tree tests: batch A exit 0; batch B (`test_eval_run_dev`, `test_eval_floor_dev`, `test_geometry`,
+  `test_moving_methods`, `test_ref_state`, `test_eval_dev_table`) still running at 20:45. **Not fast-forwarded.** If this session ended first:
+  `python3 ~/.claude/skills/afterframe-merge/premerge.py pq52-sealed-recipe` and follow its protocol from step 2.
+- **New numbers since 20:15** (all DEV, descriptive, one scene each, no verdict):
+  - 54 geometry instrument, courtyard: the laser scored as its own method F 0.9724 / 0.9997 / 1.0000 at 1 / 2 / 5 cm (bar 0.99 at 5 cm);
+    the all-images model F 0.0226 / 0.0508 / 0.1328: a finding, nothing tuned; no second check yet separates model from instrument.
+  - 56 "not filmed" signal v2, garden half B: V3+V4 Spearman -0.725 (texture-free -0.645) against the fixed -0.5 line; it tracks
+    "how wrong", not "never filmed"; S5 is decorative on garden (`docs/HONESTY_V2_DEV.md`).
+  - 53 viewer: "up" and ground from evidence; aloe `walk: false` → fly mode with a notice; the snap check still FAILS (0.35 dB).
+  - Identity repeats (same program, on-path): 0.00399 / 0.004167 / 0.014005 / 0.011918 dB — the on-path identity FAIL (0.01179, bar 0.01)
+    is no larger than what one program shows against itself. Verdict not rewritten, bar not moved (`docs/RUN_DEV.md`, edit uncommitted).
+  - 58: aloe prints "not scoreable: no reference geometry"; its chain ended `REFUSED: capped reference not trusted` (queue log `…7f0fc1`);
+    garden seed-noise job `20261112-013213-38045e` pending → `cat runs/ref_noise/garden/result.txt`, then ONE of the two sentences in `docs/REF_NOISE.md`.
+  - 59 sealed TEST table + report skeleton on main (`72db4c6`), tested on made-up scores only.
+- **Running:** 57 user-test stop screen (sonnet, started 20:38, cap 21:38, stop line 21:53, port 5397). Its uncommitted files in main
+  (`afterframe/study/`, `study/web/`, `tests/test_study_stop.py`, `tools/shot_stop.mjs`) are its own — do not touch.
+- **Briefs waiting:** 55 (main, port 5398, after the 52 merge) · 52b (worktree, after the merge; it LISTS what step 59's `score.json` lacks,
+  changes no schema). **Not written:** 52c (stage commands, preflight, scrubbed environment, the `score.json` writer, `driver.finish` →
+  `table.main` / `report.main`, R3 in the pure path helpers, the name-built folders listed in `steps/52.report.md`) · 52d.
+- **Decided by the orchestrator since 20:15 (the owner may overturn each):** step 44's tests on the pure helpers stay, R3 enforced at
+  `registry.place` and the CLI mains · S4 `_open_` in PREREG = no verdict label in the TEST table · the table reads `state.txt`, then `state.json`.
+- **Seals at 20:42:** 0 git tags · PREREG "DRAFT — not frozen" · 0 `freeze` / `sealed_*` ledger lines · 0 sealed run folders · 23 TEST-pool
+  names, 0 on disk · `360_extra_scenes.zip` absent.
+- **Machine at 20:42:** load 115 of 32 threads (the heaviest processes belong to another project's session at nice 0; this project's run
+  at nice 10–19) · GPU 15,979 MiB, 96% · three units active · production journal 0 bad lines in 30 min · queue 1 running, 59 pending.
+
+### Next (in order) — supersedes every list below
+1. Land 52 (skill `afterframe-merge`), then commit this card and `docs/RUN_DEV.md` by explicit path.
+2. Dispatch 55 (main) and 52b (worktree) with `afterframe-brief`; on 57's hand-back `afterframe-record` (look at its pictures first).
+3. After 52b: write 52c and 52d. An independent re-review of the 44b door fixes is still owed before the freeze.
+4. Standing follow-ups: candidate resubmits (`bash tools/cand_scene.sh CAND courtyard ARM`) · `afterframe/poses/sfm.py:97` when fleet2 is
+   idle · frame-rate bench when the card is idle · bundle budget → slot S9 · uncited numbers (482 / 82) · an own-camera A1 courtyard model for
+   the geometry instrument · `codex` audit on a scrubbed export · full pytest sweep once at queue end.
+5. **12**: DEV table over every usable DEV scene, fill PREREG S1–S5, S7, S9, outside audit, freeze = gate G1. Only then VAL.
+
+## Earlier state (2026-11-11 20:15 — sealed-TEST door is on main; first OFF-path baseline number exists (one scene); three executors running; sealed recipe being wired on a branch)
 - **Resume with `/prompt-queue --resume pq-20261111-stages`.** In `.pq/pq-20261111-stages/`: `HANDOFF.md` = freshest record,
   `API.md` = signatures and numbers of finished steps, `STATE.json`, `QUEUE.md` (steps 01–59), `prompts/NN.txt` = briefs.
 - **What exists as a number:** baseline A1 on its own cameras, garden (DEV), one seed: OFF-path 21.92 dB against 15.75 for the
@@ -115,8 +201,12 @@ Rebuild steps and every version: `docs/PINS.md`.
 - Wiki: `~/Documents/OBI/Hermes/WIKI/projects/afterframe.md`.
 
 ## Resume protocol
-1. Read this card; `git -C ~/Projects/Afterframe status --short && git log --oneline | head -5`.
-2. Run the environment check above (expect `OK`); `nvidia-smi` to see who holds the GPU.
+1. Read this card, then `bash ~/.claude/skills/afterframe-status/status.sh` (skill `afterframe-status`: git, worktrees,
+   the seals, running executors and their caps, free slots, waiting briefs, load, GPU, units — one read-only output).
+2. Run the environment check above (expect `OK`).
 3. Take item 1 under "Next". Stages and gates are in `docs/PLAN.md`; a blocked lane is recorded and
    skipped, it never stops the others.
-4. At the end: new `## Current state (date — …)` block above the old one, one-line **Last updated**.
+4. The run's four helper skills (in `~/.claude/skills/`, each read-only except `record`): `afterframe-status` ·
+   `afterframe-record` (one command per hand-back; refuses DONE without pasted verification or with pictures nobody
+   looked at) · `afterframe-brief` (lint + dispatch text) · `afterframe-merge` (pre-merge check + the protocol).
+5. At the end: new `## Current state (date — …)` block above the old one, one-line **Last updated**.

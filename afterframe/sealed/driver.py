@@ -6,8 +6,8 @@
 Order: gates G1..G6 (nothing created, nothing fetched) -> ledger `sealed_start` -> clean `git clone --local` of THIS repository
 checked out at the frozen tag -> the draw (ledger `sealed_draw`) -> per scene: fetch, evaluator cameras + masks (a failure here
 replaces the scene by the next in the order, ledger `sealed_replace`) -> each method's chain writes renders -> renders.sha256 and
-its sha256 in the ledger -> only then scoring (`manifest.verify` before every scene) -> score table -> audit pack index ->
-TEST_REPORT.md. Every stage leaves a marker; a finished stage is not redone. Nothing a method scored can change which scenes run:
+its sha256 in the ledger -> only then scoring (`manifest.verify` before every scene) -> the finish (table.main, report.render,
+tools/check_report.py; TEST_REPORT.md exists only for bytes the checker passed; a failed finish is exit 32) -> audit pack index. Every stage leaves a marker; a finished stage is not redone. Nothing a method scored can change which scenes run:
 the draw functions take no result.
 
 Stage commands come from a recipe (a JSON file `sealed_recipe.json` in the frozen tree, else REAL_RECIPE below, which is NOT
@@ -16,8 +16,11 @@ WIRED yet: exit 97 aborts the whole run with exit 31 and burns no scene). See do
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -28,9 +31,11 @@ from afterframe.sealed import context as C
 from afterframe.sealed import draw as D
 from afterframe.sealed import gates as G
 from afterframe.sealed import manifest as M
+from afterframe.sealed import report as RP
+from afterframe.sealed import table as TB
 
 REPO = Path(__file__).resolve().parents[2]
-EXIT_NOT_WIRED, EXIT_STAGE, EXIT_POOL, EXIT_USAGE = 31, 30, 20, 2
+EXIT_NOT_WIRED, EXIT_STAGE, EXIT_POOL, EXIT_USAGE, EXIT_FINISH = 31, 30, 20, 2, 32
 NOT_WIRED = ["bash", "-c", "echo 'sealed recipe: this stage is not wired yet (docs/SEALED_RUN.md part D)' >&2; exit 97"]
 REAL_RECIPE = {"methods": ["A1"], "fetch": NOT_WIRED, "cameras": NOT_WIRED, "chain": NOT_WIRED, "score": NOT_WIRED}
 
@@ -55,12 +60,25 @@ elif cmd == "chain":                                  # chain SCENE_DIR SCENE ME
     d, sc, m = Path(args[0]), args[1], args[2]
     for k in range(3):
         w(d / "renders" / m / f"{k:03d}.render", f"render {sc} {m} {k} code={ver}\n")
-elif cmd == "score":                                  # score SCENE_DIR METHODS...
+elif cmd == "score":                                  # score SCENE_DIR METHODS... (the NEW score.json schema, made-up numbers < 60)
+    import json
     d = Path(args[0]); out = {}
+    key = d.name.replace("__", "/", 1)
+    def hx(b): return hashlib.sha256(b).hexdigest()
+    def block(base, lp):
+        off = {f"band{k}": {"psnr": base - 0.5 * k, "lpips": lp, "n_images": 3} for k in range(5)}
+        off["primary"] = {"psnr": base, "lpips": lp, "n_images": 3}
+        return {"off_path": off, "on_path": {"band0": {"psnr": base + 3, "lpips": lp, "n_images": 3}}}
+    hs = hx(key.encode())
+    for i, nm in enumerate(("floor", "N0", "N1", "N1x4")):
+        out[nm] = block(10 + 2 * i + int(hs[:3], 16) / 997, 0.6 - 0.02 * i)
     for m in args[1:]:
-        h = hashlib.sha256(b"".join(p.read_bytes() for p in sorted((d / "renders" / m).glob("*")))).hexdigest() if (d / "renders" / m).exists() else None
-        out[m] = {"primary": None if h is None else round(int(h[:4], 16) / 1000, 3)}
-    import json; w(d / "score.json", json.dumps(out) + "\n", "# REHEARSAL made-up file, not a result\n")
+        if (d / "renders" / m).exists():
+            h = hx(b"".join(p.read_bytes() for p in sorted((d / "renders" / m).glob("*"))))
+            out[m] = block(25 + int(h[:3], 16) / 397, 0.2 + int(h[3:6], 16) / 19997)
+    if os.environ.get("STUB_BAD_SCORE") == key:
+        del out["floor"]
+    w(d / "score.json", json.dumps(out) + "\n", "# REHEARSAL made-up file, not a result\n")
 '''
 STUB_RECIPE = {"methods": ["A1", "A2"],
                "fetch": ["{py}", "stub.py", "fetch", "{set}", "{scene}", "{data_dir}"],
@@ -292,34 +310,57 @@ class Run:
                                       "scored": len(scores)})
         return 0
 
+    def fail_finish(self, code, line):
+        """A failed finish: one ledger line `sealed_finish_failed` (no sealed_done), exit EXIT_FINISH. Resumable: every stage is marked done."""
+        G.ledger_append(self.origin, {"kind": "sealed_finish_failed", "run": self.run.name, "code": code, "line": line})
+        shown = line[len("REFUSED: "):] if line.startswith("REFUSED: ") else line
+        raise SystemExit_(EXIT_FINISH, f"REFUSED: finish: {shown}")
+
     def finish(self, st, recipe, scores, sha):
-        methods = recipe["methods"]
-        rows = [f"| scene | " + " | ".join(methods) + " |", "|---|" + "---|" * len(methods)]
-        for sc, s in scores.items():
-            rows.append(f"| {sc} | " + " | ".join(("floor (method failed)" if f"{sc}:{m}" in st["method_failed"] else
-                                                   str((s.get(m) or {}).get("primary"))) for m in methods) + " |")
-        table = "\n".join(rows)
-        write_atomic(self.run / "score_table.md", self.hdr + "\n" + table + "\n")
+        """a. table.main -> RUN/table; b. report.render -> docs/TEST_REPORT.md.pending; c. tools/check_report.py on it (output ->
+        docs/check_report.txt); d. only if c passed, the pending file takes the name TEST_REPORT.md; e. RUN_RECORD.md. The code that runs
+        here is the launching checkout's (docs/SEALED_SCORE.md, D8)."""
         idx = []
         for p in st["active"]:
             sd = Path("scenes") / keyof(p)
-            for sub in ("renders", "masks", "novelty"):
-                idx += sorted(q.relative_to(self.run).as_posix() for q in (self.run / sd / sub).glob("**/*") if q.is_file())
+            for sub_ in ("renders", "masks", "novelty"):
+                idx += sorted(q.relative_to(self.run).as_posix() for q in (self.run / sd / sub_).glob("**/*") if q.is_file())
         write_atomic(self.run / "audit" / "index.txt", self.hdr + "\n" + "\n".join(idx) + "\n")
+        tdir, docs = self.run / "table", self.run / "docs"
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            rc = TB.main(["--run", str(self.run), "--out", str(tdir)])
+        if rc != 0:
+            self.fail_finish(rc, (err.getvalue().strip().splitlines() or [f"table exit {rc}"])[-1])
+        try:
+            text = RP.render(TB.build(self.run))
+        except (TB.Refusal, ValueError) as e:
+            self.fail_finish(TB.EXIT_REFUSED, getattr(e, "line", f"REFUSED: {e}"))
+        pending = docs / "TEST_REPORT.md.pending"
+        write_atomic(pending, text)
+        chk = subprocess.run([sys.executable, str(REPO / "tools" / "check_report.py"), str(pending), "--table", f"test={tdir / 'test_table.json'}",
+                              "--sealed-manifest", str(self.run / M.NAME), "--prereg", str(self.code / "docs" / "PREREG.md")],
+                             capture_output=True, text=True, cwd=REPO)
+        write_atomic(docs / "check_report.txt", chk.stdout + chk.stderr)
+        last = (chk.stdout + chk.stderr).strip().splitlines()[-1:] or [""]
+        if chk.returncode != 0:
+            self.fail_finish(chk.returncode, f"check_report exit {chk.returncode}: {last[0]} (docs/check_report.txt)")
+        os.replace(pending, docs / "TEST_REPORT.md")
         n = len(scores)
-        rep = [self.hdr, "", "# TEST report (skeleton: the numbers are filled by part 2, the words by a person)", "",
-               f"- seed: {self.seed}", f"- freeze: PREREG sha256 {self.info['freeze']['sha256']}, commit {self.info['freeze']['commit']}, tag {self.info['freeze']['tag']}",
+        f = self.info["freeze"]
+        rec = [self.hdr, "", "# Run record (what the report does not say)", "",
+               f"- seed: {self.seed}", f"- freeze: PREREG sha256 {f['sha256']}, commit {f['commit']}, tag {f['tag']}",
                f"- rerun number: {self.info['rerun']}" + (f" (reason: {self.info.get('reason')})" if self.info["rerun"] else ""),
                f"- renders.sha256: {sha}", f"- scored scenes: {n}" + ("  UNDERPOWERED (fewer than 8): no 'better' verdict" if n < 8 else ""), "",
                "## Drawn list", ""]
-        rep += [f"- {a}/{b}" for a, b in st["initial"]]
-        rep += ["", "## Replacements (only for a failed download or failed reference cameras)", ""]
-        rep += [f"- {r['failed'][0]}/{r['failed'][1]} -> " + (f"{r['replacement'][0]}/{r['replacement'][1]}" if r["replacement"] else "none") + f": {r['reason']}"
+        rec += [f"- {a}/{b}" for a, b in st["initial"]]
+        rec += ["", "## Replacements (only for a failed download or failed reference cameras)", ""]
+        rec += [f"- {r['failed'][0]}/{r['failed'][1]} -> " + (f"{r['replacement'][0]}/{r['replacement'][1]}" if r["replacement"] else "none") + f": {r['reason']}"
                 for r in st["replacements"]] or ["- none"]
-        rep += ["", "## Methods that failed a scene", ""] + ([f"- {k}: {v}" for k, v in st["method_failed"].items()] or ["- none"])
-        rep += ["", "## Table", "", table, "", f"Audit pack index: audit/index.txt ({len(idx)} paths)", ""]
-        write_atomic(self.run / "docs" / "TEST_REPORT.md", "\n".join(rep))
-        say(f"report: {self.run / 'docs' / 'TEST_REPORT.md'}")
+        rec += ["", "## Methods that failed a scene", ""] + ([f"- {k}: {v}" for k, v in st["method_failed"].items()] or ["- none"])
+        rec += ["", f"Audit pack index: audit/index.txt ({len(idx)} paths)", f"Checker (docs/check_report.txt), last line: {last[0]}", ""]
+        write_atomic(docs / "RUN_RECORD.md", "\n".join(rec))
+        say(f"report: {docs / 'TEST_REPORT.md'} (checker: {last[0]})")
 
 
 class SystemExit_(Exception):
@@ -404,7 +445,12 @@ def make_made_up_repo(root, pool, frozen=True, tag="freeze-rehearsal") -> Path:
     root = Path(root); root.mkdir(parents=True, exist_ok=True)
     (root / "docs").mkdir(exist_ok=True)
     status = "**Status: FROZEN 2026-01-01.** REHEARSAL made-up file." if frozen else "**Status: DRAFT: not frozen.** REHEARSAL made-up file."
-    (root / "docs" / "PREREG.md").write_text(f"# PREREG (REHEARSAL, made up)\n\n{status}\n")
+    sec10 = ""
+    real = REPO / "docs" / "PREREG.md"          # the verdict table the checker reads is copied, so a rehearsal report can be checked
+    if real.exists():
+        m = re.search(r"^## 10\. .*?(?=^## 11\. )", real.read_text(), re.M | re.S)
+        sec10 = ("\n" + m.group(0)) if m else ""
+    (root / "docs" / "PREREG.md").write_text(f"# PREREG (REHEARSAL, made up)\n\n{status}\n{sec10}")
     rows = ["# DATA_SPLIT (REHEARSAL, made up)", "", "| set | scene | role | status |", "|---|---|---|---|"]
     rows += [f"| {s} | {sc} | TEST pool | name only |" for s, sc in pool]
     (root / "docs" / "DATA_SPLIT.md").write_text("\n".join(rows) + "\n")
@@ -427,7 +473,7 @@ def make_made_up_repo(root, pool, frozen=True, tag="freeze-rehearsal") -> Path:
 def sub(origin, seed, extra=(), env=None, rehearsal_n=None) -> subprocess.CompletedProcess:
     cmd = [sys.executable, "-m", "afterframe.sealed.driver", "--rehearsal-run", "--origin", str(origin), *extra, str(seed)]
     e = dict(os.environ, PYTHONPATH=str(REPO), PYTHONDONTWRITEBYTECODE="1")
-    for k in ("SEALED_DIE_MID", "SEALED_STOP_AFTER", "SEALED_TOUCH_AFTER_CLONE", "STUB_FAIL_FETCH"):
+    for k in ("SEALED_DIE_MID", "SEALED_STOP_AFTER", "SEALED_TOUCH_AFTER_CLONE", "STUB_FAIL_FETCH", "STUB_BAD_SCORE"):
         e.pop(k, None)
     e.update(env or {})
     r = subprocess.run(cmd, capture_output=True, text=True, env=e, cwd=REPO)
