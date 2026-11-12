@@ -564,6 +564,18 @@ one of its depth pictures had been looked at, and its two numbers (5%, a 9×9 ne
 by the step that measured the problem. They were fixed on a synthetic two-wall test before the masks were
 rebuilt, and the rebuild moved courtyard's unknown share by 0.2 points. No method had been scored on
 courtyard, and no VAL or TEST laser scene had been opened, when the rule was fixed.
+The out-of-memory rule of §4 reads the error message's own list of other processes, and that list is
+incomplete (disclosed 2026-11-11 19:00; the 3,072 MiB line is not moved because of it). In both failures
+seen so far the listed numbers do not fill the card: garden's off-path training (job
+`20261111-194024-2bb215`) — card 24,074 MiB, the training 14,797, the listed others 3,694, free 1,096,
+leaving about 4,490 MiB held by something the message does not name; the evaluator's all-images training
+on aloe (job `20261111-195606-86b792`) — the training 16,650, the listed others 1,992, free 223, leaving
+about 5,210 MiB unnamed. The rule therefore undercounts the company a training had, which can only push a
+failure toward "counts against the method", never away from it. It is kept because the message's list is
+the one record written at the moment of failure that every method gets alike. The report must print the
+unnamed share beside any failure the rule counts, so a reader can weigh it (`failure_cause` does not
+compute it yet on 2026-11-11: open work, and a counted failure is not reported without it). The second failure above is the
+evaluator's own model, not a method's: it falls under §3 (capped reference), not under §4.
 
 ## 21. Moving scenes (Stage 4) — measured, never claimed
 - This lane is outside the sealed TEST and outside the verdict of section 10. Every moving-scene number is DEV,
