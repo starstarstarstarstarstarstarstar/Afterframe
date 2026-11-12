@@ -6,11 +6,12 @@ file has been turned into a TEST-labelled row.
 
 ## The converter
 ```
-python -m afterframe.sealed.score_file --nulls OFF.json ON.json --method NAME OFF.json ON.json [--method NAME2 OFF.json ON.json ...] --out SCENE_DIR/score.json
+python -m afterframe.sealed.score_file --nulls OFF.json ON.json --method NAME SEED OFF.json ON.json [--method NAME SEED2 OFF.json ON.json ...] --out SCENE_DIR/score.json
 ```
 Inputs are `scores.json` of today's schema (`afterframe/eval/run_dev.py`: `{"meta", "images"}`); OFF = the off_path arm, ON = the on_path arm.
 Output = the schema of `docs/SEALED_TABLE.md`: for floor, N0, N1, N1x4 (read from the `--nulls` files under their own slot names) and for each
-`--method NAME` (read from slot `a1` of ITS files): `off_path.band0..band4` and `off_path.primary`, `on_path.band0`, each
+`--method NAME SEED` (read from slot `a1` of ITS files; SEED exactly 0, 1 or 2, step 59b): a method is `{"seeds": {"0": BLOCK, ...}}`, a null is a BLOCK
+without seed. A BLOCK is `off_path.band0..band4` and `off_path.primary`, `on_path.band0`, each
 `{"psnr", "lpips", "n_images"}` = `curves.scene_values(images, slot, dev_table.HEADLINE)[mask]` (the one function that makes a scene value: per-image
 cap at 60 dB, then the mean over the images that count). No option picks a variant, mask, band edge, cap or image subset; no environment is read.
 - A mask no image counts in is written `{"psnr": null, "lpips": null, "n_images": 0}` (also `primary` and the on-path `band0`), exit 0. Never filled.
@@ -18,10 +19,10 @@ cap at 60 dB, then the mean over the images that count). No option picks a varia
   infinity in any field the aggregation reads (psnr, ssim, lpips, n_pixels); `meta.arm` not off_path (OFF) / on_path (ON); `meta.name` not the same in
   every file; a method's file whose test set is not the nulls file's of that arm (photo names and order, what each photo counts in, pixel counts of slot
   `floor` per mask); a method file identical to another method's file of the same arm; a NAME that is a null name, repeated, empty, or contains `/`, `:`
-  or whitespace; `--out` already existing; `--out`'s folder missing. Usage errors (an unknown option such as `--variant`, a missing part): exit 2.
+  or whitespace; the same (NAME, SEED) twice; a meta seed that differs from SEED (a meta without a seed is accepted: Gap, `run_dev.meta_core` carries none); a method file identical to another method's file (identical files across SEEDS of ONE method are allowed and print `note: <method>: seeds <a> and <b> are identical on <arm>`); `--out` already existing; `--out`'s folder missing. Usage errors (an unknown option such as `--variant`, a missing part, a SEED outside 0/1/2, the old three-value `--method NAME OFF ON`): exit 2.
 - Written once (temp name in the same folder, hard-linked to the final name, temp removed), `json.dumps(indent=1, sort_keys=True, allow_nan=False)`:
   the same inputs give the same bytes.
-- `convert(nulls, methods)` is importable and pure (dicts in, dict out, raises `Refusal`).
+- `convert(nulls, methods, labels=None, notes=None)` (methods = `[(NAME, SEED, OFF, ON)]`) is importable and pure (dicts in, dict out, raises `Refusal`).
 
 ## The finish (`driver.Run.finish`)
 In this order, in the driver's process: (a) `table.main(["--run", RUN, "--out", RUN/table])`; (b) `report.render(table.build(RUN))` ->
@@ -46,8 +47,8 @@ a made-up repository, so the code is the launching checkout's, not that reposito
 Rehearsal repositories copy section 10 of the real `docs/PREREG.md` into their made-up PREREG so the checker can read the verdict table.
 
 ## Rehearsal stub (`driver.STUB`, command `score`)
-Writes the new schema (floor, N0, N1, N1x4, every method it was given; off_path band0..band4 + primary, on_path band0), made-up numbers below 60 that depend
-on the sha256 of that method's render files, first line `# REHEARSAL made-up file, not a result`. Rehearsal-only failure switch beside `STUB_FAIL_FETCH`:
+Writes the new schema (floor, N0, N1, N1x4; every method it was given as `{"seeds": ...}`: A1 seeds 0, 1, 2, any other method seed 0; off_path band0..band4 +
+primary, on_path band0), made-up numbers below 60 that depend on the sha256 of that method's render files and on the seed, first line `# REHEARSAL made-up file, not a result`. Rehearsal-only failure switch beside `STUB_FAIL_FETCH`:
 `STUB_BAD_SCORE=<set>/<scene>` writes that scene's score.json without `floor`. Neither opens the TEST door, admits a scene or allows a download.
 
 ## What `score.json` still lacks (a report may want it)
@@ -55,3 +56,8 @@ SSIM; the unobserved-pixel numbers (`curves.pooled_unobserved`); per-image value
 candidate headline variant `cand_table.headline_variant` (cand_table.py:127) would pick for a candidate that does not reach refined: the converter has no
 such option, so a candidate whose headline would be `colour` is not expressible and is a Gap for a later step. Neither `score.json` nor `RUN/table` is listed
 in `renders.sha256`: they are products of the manifest-protected renders, not part of what the manifest seals.
+
+## Seeds, step 59b (gaps for step 52f)
+The driver's chain stage still writes a seedless failure marker `<set>/<scene>:<method>` (driver.py, `method_failed`), and the table now REFUSES a
+seedless marker ("names no seed"). 52f must write `<set>/<scene>:<method>:<seed>` and decide which stage runs seeds 1 and 2 of a candidate (PREREG
+section 11: only for a candidate that looks better than A1 on seed 0). `run_dev.meta_core` must carry `"seed": a.seed` so the converter's meta check bites.

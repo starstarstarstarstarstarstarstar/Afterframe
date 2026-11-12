@@ -40,7 +40,7 @@ def base_value(i):
 
 
 def make_run(tmp, n=10, gain=1.0, on_delta=0.0, lpips_delta=-0.02, cand_failed=(), replaced=None, sigma_line="0.05", cand="A2",
-             manifest=True, extra_scene=None, order=None):
+             manifest=True, extra_scene=None, order=None, cand_seeds=("0", "1", "2")):
     run = Path(tmp) / "run"
     ps = pairs(n)
     st = {"seed": 7, "rehearsal": True, "initial": [list(p) for p in ps], "active": [list(p) for p in ps], "failed": {},
@@ -52,7 +52,8 @@ def make_run(tmp, n=10, gain=1.0, on_delta=0.0, lpips_delta=-0.02, cand_failed=(
         st["replacements"] = [{"failed": list(failed), "reason": replaced, "replacement": list(repl)}]
         ps = ps[:-1] + [repl]
     for i in cand_failed:
-        st["method_failed"][f"{ps[i][0]}/{ps[i][1]}:{cand}"] = "stub: no renders"
+        for sd in cand_seeds:
+            st["method_failed"][f"{ps[i][0]}/{ps[i][1]}:{cand}:{sd}"] = "stub: no renders"
     run.mkdir(parents=True)
     (run / "state.txt").write_text(MADE_UP + json.dumps(st, indent=1) + "\n")
     (run / "code" / "docs").mkdir(parents=True)
@@ -66,9 +67,11 @@ def make_run(tmp, n=10, gain=1.0, on_delta=0.0, lpips_delta=-0.02, cand_failed=(
         b = base_value(i)
         sc = {"floor": method_block(b - 3.0, b + 4.5, 0.60, (8.0, 6.0, 3.0, 6.0, 6.0)),
               "N0": method_block(b - 5.0, b + 4.0, 0.55),
-              "A1": method_block(b, b + 5.0, 0.30)}
-        if f"{p[0]}/{p[1]}:{cand}" not in st["method_failed"]:
-            sc[cand] = method_block(b + gain, b + 5.0 + on_delta, 0.30 + lpips_delta)
+              "A1": {"seeds": {sd: method_block(b, b + 5.0, 0.30) for sd in ("0", "1", "2")}}}
+        ok = {sd: method_block(b + gain, b + 5.0 + on_delta, 0.30 + lpips_delta) for sd in cand_seeds
+              if f"{p[0]}/{p[1]}:{cand}:{sd}" not in st["method_failed"]}
+        if ok:
+            sc[cand] = {"seeds": ok}
         (d / "score.json").write_text(MADE_UP + json.dumps(sc, indent=1) + "\n")
     if extra_scene:
         d = run / "scenes" / "fakeset__scene_stray"

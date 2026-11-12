@@ -53,9 +53,20 @@ def render(t: dict) -> str:
     L += [f"- Scenes drawn: {t['n_initial']}<!--c {T_NAME} run n_initial-->; scored: {t['n_scored_scenes']}<!--c {T_NAME} run n_scored_scenes-->.",
           "- Scenes in the scored list: " + ", ".join(_code(s) for s in t["scenes"]) + ".",
           f"- The renders are hashed in `renders.sha256` (sha256 {_code(t['manifest_sha256'])}); that hash is the table's `manifest_sha256`.", ""]
+    L += [f"- Seeds run per method (a scene's value is the mean over a method's seeds, a failed seed counting as the floor, PREREG sections 4, 5, 11): "
+          + _code(T.seeds_sentence(t)) + "."]
+    for k in ("primary", "guard"):
+        if t["absent"][k]:
+            L += [f"- {_code(T.absent_sentence(k, t['absent'][k]))}; those scenes are in no mean, difference, resampling or scene count of that number."]
+    L += [""]
     if t["underpowered"]:
-        L += [f"**UNDERPOWERED.** {t['n_scored_scenes']}<!--c {T_NAME} run n_scored_scenes--> scored scenes is fewer than "
-              f"{B.MIN_SCENES} scenes<!--t 10-->: every label below is prefixed underpowered and the top label is never printed.", ""]
+        if t["n_scored_scenes"] < B.MIN_SCENES:
+            L += [f"**UNDERPOWERED.** {t['n_scored_scenes']}<!--c {T_NAME} run n_scored_scenes--> scored scenes is fewer than "
+                  f"{B.MIN_SCENES} scenes<!--t 10-->: every label below is prefixed underpowered and the top label is never printed.", ""]
+        else:
+            L += [f"**UNDERPOWERED.** {t['n_behind']['primary']}<!--c {T_NAME} run n_behind_primary--> scenes behind the primary number and "
+                  f"{t['n_behind']['guard']}<!--c {T_NAME} run n_behind_guard--> behind the guard: fewer than {B.MIN_SCENES} scenes<!--t 10--> "
+                  f"behind one of them, so every label below is prefixed underpowered and the top label is never printed.", ""]
     L += ["## Scenes replaced", ""]
     L += [f"- {_code(str(r['failed'][0]) + '/' + str(r['failed'][1]))} replaced by " +
           (_code(f"{r['replacement'][0]}/{r['replacement'][1]}") if r["replacement"] else "nothing") + f", reason {_code(r['reason'])}."
@@ -72,6 +83,8 @@ def render(t: dict) -> str:
             r = next((x for x in t["rows"] if x["scene"] == s and x["method"] == m and x["mask"] == D.PRIMARY), None)
             if r is None:
                 cells.append("not scored")
+            elif r["psnr"] is None:
+                cells.append("absent")
             else:
                 cells.append(f"{r['psnr']:.2f} dB<!--n {T_NAME} rows[id={r['id']}] psnr 2-->" + ("" if r["source"] == "scored" else " (floor, method failed)"))
         L.append(f"| {_code(s)} | " + " | ".join(cells) + " |")
@@ -86,7 +99,9 @@ def render(t: dict) -> str:
                      f"or the seed noise S4 is still open).")
             continue
         v = c["verdict"]
-        L.append(f"- {c['candidate']} against A1: {v['verdict']}<!--l {T_NAME} {p}-->. " + ("Underpowered, gain " if v["underpowered"] else "Gain ") + f"{n(p, 'verdict.gain_db', v['gain_db'])} dB, "
+        # a one-seed candidate's label carries the prefix (D6): the checker only knows the section 10 labels, so that label is printed untagged
+        lab = f"{c['label']}." if c["one_seed"] else f"{v['verdict']}<!--l {T_NAME} {p}-->."
+        L.append(f"- {c['candidate']} against A1: {lab} " + ("Underpowered, gain " if v["underpowered"] else "Gain ") + f"{n(p, 'verdict.gain_db', v['gain_db'])} dB, "
                  f"interval lower bound {n(p, 'verdict.interval[0]', v['interval'][0])} dB, behind {v['n_scenes']['primary']}<!--c {T_NAME} {p} verdict.n_scenes.primary--> scenes; "
                  f"on-path change {n(p, 'guard_diff_db', c['guard_diff_db'])} dB.")
         L.append(f"  Parts that fail: " + (", ".join(c["failed_parts"]) if c["failed_parts"] else "none") + "." +
@@ -105,7 +120,8 @@ def render(t: dict) -> str:
     L += ["", "## What this does not show", "",
           "- Only the scenes drawn by the owner's seed; nothing about any other place.",
           "- Only pixels the cameras did observe are scored; unobserved pixels are never credited as reconstruction.",
-          "- One capture per scene, one run; the seed noise is the DEV-fixed value of slot S4, not measured here.",
+          "- One capture per scene; the seeds each method ran are in the seeds line above and nothing was run beyond them; the seed noise is the "
+          "DEV-fixed value of slot S4, not measured here.",
           "- Nothing about whether a person finds the result usable; the user test is a separate record.",
           "- A scene that failed and was replaced says something about that dataset's download or reference cameras, not about any method.", ""]
     return "\n".join(L)

@@ -16,14 +16,23 @@ anything but a run folder; the sources contain no `os.environ`, no `runs/ledger`
 ## What is read from a run folder
 - `RUN/state.txt` (the driver writes `state.txt`: one comment line then JSON; `state.json` is accepted as a fallback). Keys: `active`,
   `initial`, `replacements`, `failed`, `method_failed`, `seed`, `rehearsal`.
-- `RUN/scenes/<dataset>__<scene>/score.json`, one per active scene: `{METHOD: {"off_path": {"band0".."band4": {...}, "primary": {"psnr",
-  "lpips", "n_images"}}, "on_path": {"band0": {...}}}}`. `floor` is required; nulls are floor, N0, N1, N1x4. NaN, a missing primary or
-  guard value, PSNR above 60 dB (`metrics.PSNR_CAP_DB`), a score for a scene not in `active`, or a score for a method listed failed on that scene: REFUSED.
+- `RUN/scenes/<dataset>__<scene>/score.json`, one per active scene (step 59b schema): nulls (floor, N0, N1, N1x4) are a BLOCK; every method is
+  `{"seeds": {"0": BLOCK, "1": BLOCK, "2": BLOCK}}`. BLOCK = `{"off_path": {"band0".."band4": {...}, "primary": {"psnr", "lpips", "n_images"}},
+  "on_path": {"band0": {...}}}`. `floor` is required. Seed sets: the baseline A1 exactly {0, 1, 2}, any other method {0} or {0, 1, 2}. For every
+  scene and seed of a method exactly one holds: the block is in score.json, or the state's `method_failed` lists `<set>/<scene>:<method>:<seed>`
+  (a marker with no seed is refused). Refused: NaN; a counting entry with a null; a number beside n_images 0; entries that disagree on n_images;
+  PSNR above 60 dB (`metrics.PSNR_CAP_DB`); a score for a scene not in `active`.
+- Absence: when EVERY entry of a scene (nulls and all seeds) has n_images 0 and null values for the primary (or for the guard), the scene is ABSENT
+  from that number: listed in `absent`, in no mean, difference, resampling or scene count of it (`n_behind`). A mixed state is a hole and refuses.
 - `RUN/renders.sha256` and the render files it lists (self-consistency only; the ledger is not opened). Missing or changed: REFUSED.
 - `RUN/code/docs/PREREG.md`, line `- S4 seed noise σ (dB): <number>`. If it is `_open_` or absent, the comparison reads "needs S4" and gets no label.
 
 ## Rules applied
-- A method that failed a scene is scored with the floor's own numbers, marked `floor (method failed)` (PREREG section 4).
+- A scene value of a method is the mean over its seeds S(m); a seed that failed contributes the floor's own PSNR and LPIPS, marked `floor (method failed)`
+  (PREREG section 4); per-seed values stay in the JSON (`per_seed`).
+- A one-seed candidate's label reads `one seed: <label>`, `better` as `candidate ahead` (`one seed: underpowered: candidate ahead` below 8 scenes).
+  `tools/check_report.py` cannot trace that label to a PREREG section 10 label, so the report prints it untagged (Gap, checker unchanged; it passes).
+- If no scene is behind the primary number or the guard, the comparison has a status line and no label (exit 0; no new exit code).
 - A scene that failed and was replaced is in no number and is named in the report. A scene with no score.json: "incomplete: k of m scenes", no label.
 - Fewer than 8 scored scenes: every label is prefixed underpowered and the top label is never printed.
 - Explorable range and band rules come from `dev_table.explorable_range` (min 3 scenes per band).
