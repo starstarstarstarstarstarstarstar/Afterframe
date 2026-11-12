@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-11 22:55 — owner's clip: raw AND honest view looked at (honest view greys out 69 % of it); 55b recorded (arm A cannot load); 55c / 52f / 61 running; nothing frozen.
+**Last updated:** 2026-11-11 23:35 — owner asked to iterate on the clip's processing: 4 camera rounds done, a stitched-scene job is queued; 55c / 52f / 61 recorded, 52f merged; nothing frozen.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -12,6 +12,67 @@ pipeline (video → scene bundle), a browser viewer that shows what was never fi
 instead of inventing it, and a benchmark ("OffPath") plus a written report of what failed.
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
+
+## Current state (2026-11-11 23:10 — why the owner's clip looks bad: four pipeline losses measured; a 400-frame camera run started)
+- The owner asked how to improve the result WITHOUT re-filming. Measured on `runs/make/owner_passA` (numbers only):
+  - frames written at **540 x 960** from a 1080 x 1920 clip (`frames.json` `reduction_factor` 2: the "long side <= 1600 by a
+    whole factor" rule halves every 1080p phone clip); the model trained at 537 x 957, a quarter of the pixels.
+  - 150 of 1,202 decoded frames picked; **80 of 150 got no camera** (files 30-107 = 7.9 s to 28.4 s, and 141-142). 30 of those
+    80 are at least as sharp as the median placed frame (medians 170.5 placed, 92.3 lost): blur is not the whole reason.
+    COLMAP built a SECOND piece (`prepared/sfm/models/1`: 16 frames, files 74-92, 447 points) that `poses/sfm.py` drops.
+  - 4,571 starting points (the aloe test clip: 54,317, `docs/VIDEO_INGEST.md`).
+  - one frame covers 36.4 deg horizontally (60.7 vertically); the viewer explores at 60 deg vertical (`main.ts:10`), about
+    91 deg horizontally on a 16:9 window: about two thirds of the screen width at a filmed position was outside that frame.
+  - camera search = SIFT + exhaustive on CPU (`poses/sfm.py:62-78`); the installed pycolmap also has ALIKED, LightGlue and a
+    sequential matcher (unused). The stock trainer has no camera refinement and no exposure model.
+- **Started 23:08 (CPU only):** `tools/afterframe make data/owner/passA/IMG_1052.MOV --out runs/make/owner_passA_f400
+  --max-frames 400 --seed 0 --stage cameras`. Read `frames_placed` in `runs/make/owner_passA_f400/make.json`.
+- **Order proposed to the owner (nothing built, nothing decided):** (1) cameras for the lost half: 400 frames, then
+  ALIKED + LightGlue, then MapAnything cameras for frames still unplaced; (2) full-resolution frames in `make` (the PREREG
+  section 8 rule is the owner's to change before the freeze); (3) viewer / bundle: cull long thin splats and low-support
+  splats, never draw black for "nothing here"; (4) the A2 switches + camera refinement + a depth prior on this clip;
+  (5) blur-aware training; (6) generative repair last (it invents).
+- The session scratchpad of the 22:35 / 22:50 screenshots is gone: `shot_owner.mjs` and `shot_owner_honest.mjs` must be rewritten.
+- Executors 55c / 52f / 61: as in the 22:55 block (at 23:01 52f's report had verification lines while its STATE said running).
+
+## Current state (2026-11-11 23:35 — the owner wants the SAME clip iterated "until diminishing returns"; 55c / 52f / 61 are done and recorded; no executor running)
+- **Resume with `/prompt-queue --resume pq-20261111-stages`**; first command `bash ~/.claude/skills/afterframe-status/status.sh`.
+- **THE TASK IN HAND (owner, 23:00: "can't we just reiterate on this clip", "iterate on the processing until there is diminishing
+  returns").** Stop rule told to the owner: score = share of the clip's frames in ONE connected scene; stop after two rounds
+  in a row that add under 5 points; then train once on the best and LOOK. The orchestrator does this itself (private footage).
+  - Rounds so far (camera finding only; outputs under `runs/make/owner_tries/`, scripts in the session scratchpad
+    `sfm_try.py`, `sfm_try_pinhole.py`, `show_try.py`, `cmp_cams.py`, `stitch.py`):
+    150 frames stock: 70 placed (47 %), a second piece of 16 dropped · **400 frames stock** (`runs/make/owner_passA_f400`):
+    pieces 204 / 59 / 57 / 2, best 51 % · 400 + sturdier features (affine shape, DSP, guided matching; `r2a`): pieces
+    208 / 63 / 61 / 26, best 52 % · 400 + looser acceptance (`r2b`): 31 % (shatters into 18 pieces) · all 1,202 frames,
+    neighbours only (`r3`): best 19 % (225), 977 placed in 15 pieces. Reading: feature matching cannot bridge the blurred
+    stretches however many frames it gets; the pieces themselves hold 80-90 % of the clip.
+  - MapAnything on the 150 picked frames, one pass, offline (`runs/make/owner_passA_ff/ff.npz`): placed 150 of 150. Against
+    COLMAP on the 70 shared frames: position residual median 2.9 % of the path extent, **rotation median 7.2 deg (over the
+    5 deg bar): NOT trained on directly.** Used only to place pieces against each other.
+  - `stitch.py` (dry run on the 150-frame data): per piece, rotation from the chordal mean of orientations, scale + shift
+    from centres. The 70-frame piece: rotation residual median 2.25 deg; fit on one half in time, predict the other: position
+    median 2.4 % of the extent, rotation 1.0 deg, scale ratio 1.006. The 16-frame piece is degenerate (scale ratio -25 / +42).
+    **Gate fixed at 23:30 before the real run:** rotation residual median <= 5 deg, leave-half-out scale in [0.8, 1.25] and
+    position median <= 5 %, both ways; else the piece is left out.
+  - **QUEUED: job `20261112-042838-3ef5f4` `owner_stitch_chain`** (normal priority, behind `a1dev_bicycle_on_path_s0`;
+    script `runs/make/owner_passA_stitch/job.sh`): MapAnything on 150 of the 400 frames -> stitch the pieces of `r4`
+    (sturdier features + the stock PINHOLE camera; falls back to the stock 400-frame pieces if `r4.out` is not valid) ->
+    30,000 steps -> bundle `runs/make/owner_passA_stitch/bundle`. Read `…/stitch.out`, `…/sfm/stitch.json` and the queue log.
+  - **Then:** link the bundle as `viewer/public/owner_stitch`, screenshots with the scratchpad scripts (raw + honest, same
+    three positions), LOOK, tell the owner what changed against the first scene. Next lever if it helps: frames not in any
+    piece could be added with a pose refinement during training; if it does not help, say so and stop (that IS the answer).
+  - Privacy as before: no picture or description of the place outside this project folder.
+- **Recorded this stretch:** **55c** `d1022ba` done (arm A loads from the study server: `/players/a/app/`, `/bundles/<id>/`;
+  precheck 36 loads 0 failed; OPEN: X is turned 66.2 deg against V and A because the shipped viewer drops the camera's roll,
+  fix = re-export X's ply rotated; A shows one leftover line "range: not measured yet"; before a sitting run
+  `npm --prefix viewer run build:study`) · **52f** `b30b95a` done, MERGED to main (fast-forward after merging main into the
+  branch; tests rerun in the worktree and on main, exit 0; `{seed}` is now the method seed, the run draw is `{run_seed}`) ·
+  **61** `f9e4d82` done with findings (AnySplat: B1 PASS on 41 photos only, median 3.726 deg; B2 3 of 6 MISSED; fx / fy ratio
+  1.38 unexplained; VGGT-1B was NOT fetched; the mapanything env freeze hash before != after, unexplained).
+- **Not written:** 52i (real stage commands + `sealed_recipe.json` + `mipnerf360_extra` source rule) · A3m chain · 55d (X's roll;
+  the leftover line in A) · 52h. Three executor slots free.
+- **For the owner:** as the 22:55 list below, plus: whether AnySplat becomes a candidate of its own.
 
 ## Current state (2026-11-11 22:55 — 55b recorded: arm A of the user test cannot load; three executors running: 55c, 52f, 61)
 - **Resume with `/prompt-queue --resume pq-20261111-stages`**; first command `bash ~/.claude/skills/afterframe-status/status.sh`.
