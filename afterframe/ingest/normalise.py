@@ -284,7 +284,7 @@ def normalise(name: str, out_root: Path = INGEST_DIR, threads: int = 8, verbose:
     raw = load_raw(name)
     rects, used, pre, f = plan(raw)
     # a TEST id ('dataset/scene', through the door) is written under its run folder, keyed by dataset AND scene
-    out = registry._ctx(name).ingest_dir(name) if registry.is_sealed_id(name) else out_root / name
+    out = registry._where(name, "ingest", None) if registry.is_sealed_id(name) else out_root / name
     img_dir = out / IMAGES_R
     img_dir.mkdir(parents=True, exist_ok=True)
     out_wh = rects[used[0]].out_wh
@@ -352,6 +352,8 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.scene:
         try:
+            from afterframe.ingest import registry
+            registry.refuse_bare_in_sealed(a.scene)
             normalise(a.scene, threads=a.threads)
         except ValueError as e:
             print(f"REFUSED {a.scene}: {e}")

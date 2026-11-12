@@ -41,11 +41,11 @@ cmd, args = sys.argv[1], sys.argv[2:]
 ver = Path("VERSION.txt").read_text().strip()
 def w(p, text, pre="REHEARSAL made-up file, not a result\n"):
     p = Path(p); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(pre + text)
-if cmd == "fetch":                                    # fetch SET SCENE ORIGIN
-    s, sc, origin = args
+if cmd == "fetch":                                    # fetch SET SCENE DATA_DIR (inside the run folder)
+    s, sc, data_dir = args
     if f"{s}/{sc}" in os.environ.get("STUB_FAIL_FETCH", "").split(","):
         print(f"stub fetch: {s}/{sc}: simulated download failure"); sys.exit(3)
-    w(Path(origin) / "data" / s / sc / "stub.txt", "fetched\n")
+    w(Path(data_dir) / "stub.txt", "fetched\n")
 elif cmd == "cameras":                                # cameras SCENE_DIR SCENE
     d, sc = Path(args[0]), args[1]
     w(d / "cameras.txt", f"cameras of {sc}\n")
@@ -63,7 +63,7 @@ elif cmd == "score":                                  # score SCENE_DIR METHODS.
     import json; w(d / "score.json", json.dumps(out) + "\n", "# REHEARSAL made-up file, not a result\n")
 '''
 STUB_RECIPE = {"methods": ["A1", "A2"],
-               "fetch": ["{py}", "stub.py", "fetch", "{set}", "{scene}", "{origin}"],
+               "fetch": ["{py}", "stub.py", "fetch", "{set}", "{scene}", "{data_dir}"],
                "cameras": ["{py}", "stub.py", "cameras", "{scene_dir}", "{scene}"],
                "chain": ["{py}", "stub.py", "chain", "{scene_dir}", "{scene}", "{method}"],
                "score": ["{py}", "stub.py", "score", "{scene_dir}", "{methods}"]}
@@ -124,7 +124,7 @@ class Run:
         v = dict(py=sys.executable, code=str(self.code), origin=str(self.origin), run=str(self.run), seed=str(self.seed))
         if pair:
             v.update({"set": pair[0], "scene": pair[1], "scene_dir": str(self.run / "scenes" / keyof(pair)),
-                      "data_dir": str(self.origin / "data" / pair[0] / pair[1])})
+                      "data_dir": str(C.SealedContext(self.run.resolve()).data_dir(f"{pair[0]}/{pair[1]}"))})
         if method:
             v["method"] = method
         out = []

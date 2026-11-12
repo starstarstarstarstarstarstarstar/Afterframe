@@ -37,12 +37,6 @@ def refuse_unless_dev(name: str) -> dict:
     return row
 
 
-def _root(name, root, kind):
-    """A TEST id works inside its run folder (runs/sealed/<run>/<kind>/<dataset>__<scene>), never under `root`."""
-    from afterframe.ingest import registry
-    return str(registry.sealed_subdir(name, kind).parent) if registry.is_sealed_id(name) else root
-
-
 def own_dir(name: str, arm: str, seed: int = 0, root: str = SFM_ROOT) -> Path:
     """Folder of the own-camera run. One-pass: `<root>/<name>/<every8|sector>` (seed 0, the layout of the ten runs
     that already exist); two-pass: ONE folder `<root>/<name>/pass_a` for both arms (one training list); seed S > 0
@@ -56,7 +50,7 @@ def own_dir(name: str, arm: str, seed: int = 0, root: str = SFM_ROOT) -> Path:
     leaf = ONE_PASS_FOLDER[arm] if kind == "one-pass" else TWO_PASS_FOLDER
     if seed:
         leaf += f"_s{int(seed)}"
-    return Path(_root(name, root, "sfm")) / registry.folder_key(name) / leaf
+    return registry._where(name, "sfm", root) / leaf
 
 
 A1_ROOT = "runs/a1"
@@ -69,7 +63,7 @@ def a1_dir(name: str, arm: str, seed: int = 0, root: str = A1_ROOT) -> Path:
     if arm not in ARMS:
         raise ValueError(f"arm must be one of {ARMS}, got {arm!r}")
     leaf = ONE_PASS_FOLDER[arm] if registry.capture_kind(name) == "one-pass" else arm
-    return Path(_root(name, root, "a1")) / registry.folder_key(name) / leaf / f"seed{int(seed)}"
+    return registry._where(name, "a1", root) / leaf / f"seed{int(seed)}"
 
 
 def a1_model_dir(name: str, arm: str, seed: int = 0, root: str = A1_ROOT) -> Path:
@@ -78,7 +72,7 @@ def a1_model_dir(name: str, arm: str, seed: int = 0, root: str = A1_ROOT) -> Pat
     from afterframe.ingest import registry
     if registry.capture_kind(name) == "one-pass":
         return a1_dir(name, arm, seed, root) / "model"
-    return Path(_root(name, root, "a1")) / registry.folder_key(name) / TWO_PASS_FOLDER / f"seed{int(seed)}" / "model"
+    return registry._where(name, "a1", root) / TWO_PASS_FOLDER / f"seed{int(seed)}" / "model"
 
 
 def train_list(name: str, arm: str) -> list[str]:
@@ -128,6 +122,7 @@ def fit_summary(name: str, arm: str, seed: int = 0, out=None) -> dict:
 
 
 def main(argv=None) -> int:
+    from afterframe.ingest import registry
     ap = argparse.ArgumentParser()
     ap.add_argument("--name", required=True)
     ap.add_argument("--arm", required=True, choices=ARMS)
@@ -139,6 +134,8 @@ def main(argv=None) -> int:
     ap.add_argument("--print-a1-dir", action="store_true")
     ap.add_argument("--print-model-dir", action="store_true")
     ap.add_argument("--print-mask-dir", action="store_true")
+    ap.add_argument("--print-dev-dir", action="store_true", help="the scene's `dev` folder (lists, all-images model)")
+    ap.add_argument("--print-refgeom-dir", action="store_true", help="the scene's `refgeom` folder (depth, masks)")
     ap.add_argument("--refgeom-root", default="runs/refgeom")
     ap.add_argument("--check-list", default=None, help="exit 0 only if FILE holds exactly the arm's training list")
     ap.add_argument("--write-registered-list", default=None,
@@ -146,12 +143,22 @@ def main(argv=None) -> int:
     ap.add_argument("--report", action="store_true", help="after the run, print the fit against the reference cameras")
     a = ap.parse_args(argv)
     try:
-        refuse_unless_dev(a.name)
+        registry.refuse_bare_in_sealed(a.name)
+        if a.print_dev_dir or a.print_refgeom_dir:
+            registry.row(a.name)                  # folders only: registered (or drawn) is enough, usability is not asked
+        else:
+            refuse_unless_dev(a.name)
     except (ValueError, KeyError) as e:
         print(f"REFUSED {a.name}: {e}")
         return 2
     if a.print_dir:
         print(own_dir(a.name, a.arm, a.seed))
+        return 0
+    if a.print_dev_dir:
+        print(registry._where(a.name, "dev"))
+        return 0
+    if a.print_refgeom_dir:
+        print(registry._where(a.name, "refgeom", a.refgeom_root))
         return 0
     if a.print_a1_dir:
         print(a1_dir(a.name, a.arm, a.seed))

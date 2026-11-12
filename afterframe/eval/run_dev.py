@@ -347,9 +347,9 @@ def readiness_row(name, refgeom_root="runs/refgeom"):
     sc = load_colmap_scene(d, images=folder)
     a = scene_splits.arms(name)
     dirs = refgeom_scene.arm_dirs(name, refgeom_root)
-    sfm = Path("runs/sfm") / name
+    sfm = registry._where(name, "sfm")
     own = sorted(p.parent.name for p in sfm.glob("*/sfm.json")) if sfm.exists() else []
-    oracle = Path("runs/dev") / name / "ref_oracle_s0" / "ckpt.pt"
+    oracle = registry._where(name, "dev") / "ref_oracle_s0" / "ckpt.pt"
     if name == "garden" and not oracle.exists():
         oracle = Path("runs/oracle_garden/ckpt.pt")
     rows, findings = [], []
@@ -417,6 +417,12 @@ def main(argv=None):
         readiness(a.refgeom_root)
         return 0
     assert a.name and a.out, "--name and --out are required"
+    from afterframe.ingest import registry
+    try:
+        registry.refuse_bare_in_sealed(a.name)
+    except ValueError as e:
+        print(f"REFUSED: {e}", file=sys.stderr)
+        raise DevRefusal(str(e))
     refuse_unless_dev(a.name)
     if a.pose_check:
         res = pose_check(a)

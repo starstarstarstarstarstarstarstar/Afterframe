@@ -69,7 +69,7 @@ def registration_usable(name: str):
     (runs/sfm_all/NAME/gate.json, field gate_95) AND the saved ingest checks (runs/ingest/NAME/checks.json, field
     usable). Only booleans are read, so a VAL scene leaks nothing."""
     import json
-    g, c = SFM_ALL / name / "gate.json", INGEST / name / "checks.json"
+    g, c = bare_place(name, "sfm_all") / "gate.json", bare_place(name, "ingest") / "checks.json"
     if not g.exists():
         return False, "registration not run yet"
     if not json.loads(g.read_text()).get("gate_95", False):
@@ -121,13 +121,67 @@ def sealed_subdir(name: str, kind: str) -> Path:
     return _ctx(name).subdir(name, kind)
 
 
+# ------------------------------------------------------------------------------------------------ the ONE folder rule
+# "Where does kind K of scene X live" is answered here and nowhere else (step 52, rule R1). Kinds: every folder the DEV chain of
+# the baseline reads or writes. A registered bare name (DEV / VAL) gets today's path; a qualified id 'dataset/scene' gets a folder
+# inside the sealed run folder, and only after `row()` answered through the door.
+KINDS = ("data", "ingest", "sfm_all", "dev", "refgeom", "sfm", "a1")
+_BARE_ROOT = {"dev": "runs/dev", "refgeom": "runs/refgeom", "sfm": "runs/sfm", "a1": "runs/a1"}
+
+
+def bare_place(name: str, kind: str, root=None) -> Path:
+    """Today's folder of a DEV / VAL scene: nothing about the sealed run is consulted. `root` replaces the relative root
+    (the `--root` options of the CLIs); the absolute kinds (data, ingest, sfm_all) take none."""
+    if kind not in KINDS:
+        raise ValueError(f"unknown folder kind {kind!r}; the kinds are {KINDS}")
+    if kind == "data":
+        return DATA / row(name)["src"]
+    if kind == "ingest":
+        return INGEST / name
+    if kind == "sfm_all":
+        return SFM_ALL / name
+    return Path(root if root is not None else _BARE_ROOT[kind]) / name
+
+
+def _where(name: str, kind: str, root=None) -> Path:
+    """The path functions of the modules (own_dir, arm_dirs, source_dir, ...) end here. A qualified id passes `row()` (the door:
+    with no sealed run in the environment that is today's refusal, before any file is opened) and lives in its run folder; a
+    bare name is today's path, unchanged even while a sealed run is named (those pure path functions are pinned by the step 44
+    tests; the entry points call `refuse_bare_in_sealed`)."""
+    if kind not in KINDS:
+        raise ValueError(f"unknown folder kind {kind!r}; the kinds are {KINDS}")
+    if isinstance(name, str) and "/" in name:
+        row(name)
+        ctx = _ctx(name)
+        if kind == "data":
+            return ctx.data_dir(name)
+        if kind == "ingest":
+            return ctx.ingest_dir(name)
+        return ctx.subdir(name, kind)
+    return bare_place(name, kind, root)
+
+
+def refuse_bare_in_sealed(name) -> None:
+    """R3: while a sealed run is named in the environment a bare (DEV / VAL) name is refused: that run does not read them."""
+    import os
+    from afterframe.sealed.context import ENV, SealedRefusal
+    if os.environ.get(ENV) and not (isinstance(name, str) and "/" in name):
+        raise SealedRefusal("b", f"{name!r} is a DEV / VAL name and a sealed run does not read DEV or VAL folders")
+
+
+def place(name: str, kind: str, root=None) -> Path:
+    """THE rule: the folder of `kind` for scene `name` (a bare DEV / VAL name, or a qualified TEST id through the door)."""
+    refuse_bare_in_sealed(name)
+    return _where(name, kind, root)
+
+
 def _sealed_row(name: str, dataset: str | None) -> dict:
     ctx = _ctx(name)
     r = ctx.overlay_row(name)
     if dataset is not None and r["dataset"] != dataset:
         raise KeyError(f"{name!r} is not a {dataset} scene")
     if r["dataset"] == "tanksandtemples":
-        g = ctx.subdir(name, "sfm_all") / "gate.json"
+        g = _where(name, "sfm_all") / "gate.json"
         import json
         ok = g.exists() and bool(json.loads(g.read_text()).get("gate_95", False))
         r["usable"], r["usable_note"] = ok, "" if ok else "registration gate not passed / not run"
@@ -151,15 +205,13 @@ def row(name: str, dataset: str | None = None) -> dict:
 
 
 def scenes(set: str | None = None, dataset: str | None = None, usable_only: bool = False) -> list[str]:  # noqa: A002
-    return [n for n, r in _T.items() if (set is None or r["set"] == set) and (dataset is None or r["dataset"] == dataset)
+    return [n for n, r in _T.items() if r["set"] != "TEST" and (set is None or r["set"] == set) and (dataset is None or r["dataset"] == dataset)
             and (not usable_only or row(n)["usable"])]
 
 
 def source_dir(name: str) -> Path:
     """Where the downloaded source of a scene lives (data/...)."""
-    if is_sealed_id(name):
-        return _ctx(name).data_dir(name)
-    return DATA / row(name)["src"]
+    return _where(name, "data")
 
 
 def scene_dir(name: str, dataset: str | None = None) -> tuple[Path, str]:
@@ -172,13 +224,13 @@ def scene_dir(name: str, dataset: str | None = None) -> tuple[Path, str]:
     if r["set"] == "TEST":                       # only reachable through the door (row() passed it)
         if r["dataset"] == "mipnerf360_extra":
             raise ValueError(f"{name}: the 360-extra layout was never read; wired in the sealed recipe (step 52)")
-        d = _ctx(name).ingest_dir(name)
+        d = _where(name, "ingest")
         if not (d / "sparse" / "0" / "images.bin").exists():
             raise FileNotFoundError(f"{name}: not normalised yet (run folder ingest {d})")
         return d, "images_r"
     if r["dataset"] == "mipnerf360":
-        return DATA / r["src"], r["folder"]
-    d = INGEST / name
+        return _where(name, "data"), r["folder"]
+    d = _where(name, "ingest")
     if not (d / "sparse" / "0" / "images.bin").exists():
         raise FileNotFoundError(f"{name}: not normalised yet; run python -I -m afterframe.ingest.normalise --scene {name}")
     return d, "images_r"

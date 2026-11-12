@@ -4,9 +4,11 @@
 # Refuses with exit 3 and ONE line naming the missing thing, before any GPU work, in this order:
 #   scene not DEV . run_dev.py absent . own cameras absent . training list file absent . masks / test.txt absent .
 #   all-images model absent.   Last line on success: A1DEV DONE NAME ARM SEED
-# Test hook: A1DEV_REPO overrides the repo root (the tests run it in a temporary tree), A1DEV_DRY=1 stops before the GPU.
+# The repository is the one this script lives in (a frozen clone runs its own code). Every folder is asked of the folder rule
+# (`sfm_dev --print-*`); a TEST id (dataset/scene) is let in by the rule only through the sealed door, a bare name never inside a
+# sealed run. Test hook: A1DEV_REPO overrides the repo root (the tests run it in a temporary tree), A1DEV_DRY=1 stops before the GPU.
 set -u
-REPO=${A1DEV_REPO:-/home/star/Projects/Afterframe}
+REPO=${A1DEV_REPO:-$(cd "$(dirname "$0")/.." && pwd)}
 cd "$REPO" || exit 3
 NAME=${1:?name}; ARM=${2:?arm}; SEED=${3:?seed}
 PY=${A1DEV_PY:-.venv/bin/python}
@@ -14,17 +16,17 @@ STEPS=30000
 refuse() { echo "REFUSED $NAME $ARM $SEED: $1"; exit 3; }
 dev() { PYTHONPATH=${A1DEV_PYPATH:-$REPO} $PY -m afterframe.poses.sfm_dev --name "$NAME" --arm "$ARM" --seed "$SEED" "$@"; }
 
-case "$NAME" in */*) refuse "a TEST id (dataset/scene) is not run by this DEV chain; the sealed recipe does it (step 52, not wired)";; esac
 case "$ARM" in on_path|off_path) ;; *) refuse "arm must be on_path or off_path";; esac
 case "$SEED" in ''|*[!0-9]*) refuse "seed must be a non-negative integer";; esac
 # 1 scene must be DEV (refused by the registry before any scene file is opened)
-dev --print-dir >/dev/null 2>&1 || refuse "scene is not a usable DEV scene"
+PD=$(dev --print-dir 2>&1) || refuse "scene is not a usable DEV scene: $(echo "$PD" | tail -1)"
+DEVD=$(dev --print-dev-dir)
 # 2 the scorer
 [ -f afterframe/eval/run_dev.py ] || refuse "afterframe/eval/run_dev.py is absent"
 # 3 own cameras
 OWN=$(dev --print-dir) ; [ -f "$OWN/sfm.json" ] || refuse "own cameras absent: $OWN/sfm.json"
 # 4 the arm's training list file (refgeom_scene.write_lists names; Mip-NeRF 360 scenes use every8_/sector_)
-L=runs/dev/$NAME/lists
+L=$DEVD/lists
 if [ "$ARM" = on_path ]; then ALT=every8; else ALT=sector; fi
 LIST=
 for f in "$L/${ARM}_train.txt" "$L/${ALT}_train.txt"; do [ -f "$f" ] && { LIST=$f; break; }; done
@@ -34,7 +36,7 @@ MASKS=$(dev --print-mask-dir) || refuse "cannot name the mask folder"
 [ -d "$MASKS" ] || refuse "mask folder absent: $MASKS"
 [ -f "$MASKS/test.txt" ] || refuse "mask folder has no test.txt: $MASKS/test.txt"
 # 6 the all-images (oracle) model
-ORACLE=runs/dev/$NAME/ref_oracle_s0
+ORACLE=$DEVD/ref_oracle_s0
 [ -f "$ORACLE/ckpt.pt" ] || refuse "all-images model absent: $ORACLE/ckpt.pt"
 # the list on disk must be exactly the rule's list (a wrong list is the quiet failure)
 D=$(dev --check-list "$LIST") || refuse "training list $LIST differs from scene_splits ($D)"

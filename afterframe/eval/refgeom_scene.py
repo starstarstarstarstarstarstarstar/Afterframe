@@ -29,7 +29,7 @@ ARM_LISTS = ("on_path_train", "on_path_test", "off_path_train", "off_path_test")
 def arm_dirs(name: str, root="runs/refgeom") -> dict:
     """Names the two arm directories of a scene (creates nothing)."""
     from afterframe.ingest import registry
-    base = (registry.sealed_subdir(name, "refgeom") if registry.is_sealed_id(name) else Path(root) / name)
+    base = registry._where(name, "refgeom", root)
     if registry.capture_kind(name) == "two-pass":
         return {"on_path": base / "on_path", "off_path": base / "off_path"}
     return {"on_path": base / "every8", "off_path": base / "sector"}
@@ -55,7 +55,8 @@ def write_lists(name: str, out_root="runs/dev", arms_dict=None, all_names=None) 
         assert not (set(tr) & set(te)), f"{name}/{arm}: train and test overlap"
     for k, v in lists.items():
         assert set(v) <= allset, f"{name}/{k}: names not in the scene"
-    d = Path(out_root) / name / "lists"
+    from afterframe.ingest import registry
+    d = registry._where(name, "dev", out_root) / "lists"
     d.mkdir(parents=True, exist_ok=True)
     for k, v in lists.items():
         (d / f"{k}.txt").write_text("".join(n + "\n" for n in v))
@@ -173,6 +174,7 @@ def main(argv=None):
     ap.add_argument("--laser-drop-see-through", action=argparse.BooleanOptionalAction, default=True)
     ap.add_argument("--shift-control", type=int, default=0, help="also run the control with depth maps shifted by N frames")
     a = ap.parse_args(argv)
+    registry.refuse_bare_in_sealed(a.name)
     torch.set_num_threads(8)
     name = a.name
     depth = a.depth or default_depth(name)
@@ -183,7 +185,7 @@ def main(argv=None):
     scene = load_colmap_scene(d, images=folder)
     arms = scene_splits.arms(name)
     dirs = arm_dirs(name, a.root)
-    base = registry.sealed_subdir(name, "refgeom") if registry.is_sealed_id(name) else Path(a.root) / name
+    base = registry._where(name, "refgeom", a.root)
     ddir = base / f"depth_{depth}"
     names = sorted({n for arm in ("on_path", "off_path") for part in arms[arm] for n in part})
     if depth == "laser":
@@ -224,7 +226,7 @@ def check_picture(name, root="runs/refgeom", arm="off_path", pick=None):
     stem = _stem(pick or test[len(test) // 2])
     z = np.load(d / f"{stem}.npz")
     nm = next(n for n in test if _stem(n) == stem)
-    img = cv2.imread(str(registry.INGEST / name / "images_r" / nm)) if registry.row(name)["dataset"] != "mipnerf360" else None
+    img = cv2.imread(str(registry._where(name, "ingest") / "images_r" / nm)) if registry.row(name)["dataset"] != "mipnerf360" else None
     obs, unk, nov = z["observed"], z["unknown"], z["novelty_deg"]
     m = np.zeros(obs.shape + (3,), np.uint8)
     m[:] = (0, 0, 200)
@@ -241,7 +243,7 @@ def check_picture(name, root="runs/refgeom", arm="off_path", pick=None):
         cv2.putText(n_img, lab, (30 + k * 120, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
     row = np.hstack([img, m, n_img])
     row = cv2.resize(row, None, fx=1200 / row.shape[1], fy=1200 / row.shape[1])
-    out = Path(root) / name / "check"
+    out = registry._where(name, "refgeom", root) / "check"
     out.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(out / f"{arm}_{stem}.png"), row)
     return out / f"{arm}_{stem}.png"
