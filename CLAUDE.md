@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-11 21:15 — 52 (folder rule) and 57 (stop screen) on main; 55 / 52b / 52c running; nothing frozen; resume `pq-20261111-stages`.
+**Last updated:** 2026-11-11 22:08 — 52b / 52c / 52e on main (`b176b2f`); 59b / 52d / 52g running; 55 waits on queued jobs; nothing frozen; resume `pq-20261111-stages`.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -13,7 +13,62 @@ instead of inventing it, and a benchmark ("OffPath") plus a written report of wh
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
 
-## Current state (2026-11-11 21:15 — the sealed-scene folder rule and the user-test stop screen are on main; three executors running: 55, 52b, 52c)
+## Current state (2026-11-11 22:08 — renders-to-files scoring, the score-file glue and the pre-draw check are on main; three executors running: 59b, 52d, 52g)
+- **Resume with `/prompt-queue --resume pq-20261111-stages`**; first command `bash ~/.claude/skills/afterframe-status/status.sh`.
+- **On main** (HEAD `b176b2f`, fast-forward 21:57):
+  - 52b (`723bef9`): renders are written as 16-bit PNG files and hashed; scoring reads files only and loads no model
+    (`afterframe/eval/render_files.py`; `run_dev --render-only --renders-out DIR` / `--from-renders DIR`). Largest PSNR
+    difference against the old in-memory path 0.000212 dB (bar 0.001, not moved).
+  - 52c (`d634e97`): `afterframe/sealed/score_file.py` (scorer's `scores.json` → the table's `score.json`) and
+    `driver.finish` → table → report → `tools/check_report.py`; a failed finish is exit 32.
+  - 52e (`d55c28a`): a preflight before the draw (exit 31, nothing drawn, nothing written); each stage gets an environment
+    built from the short list `ENV_KEEP` (names kept / set / dropped in `<run>/env.json`, a dropped value written nowhere);
+    gate G3 refuses an untracked `.py` / `.pth` in the launching checkout (exit 13).
+  - 55 (`1f686bf`): `afterframe/study/prep.py` (`place`, `manifest`), 14 tests; BLOCKED "job queued" (see below).
+- **Running (sonnet; cap 60 min; no hand-back 15 min after the cap = TaskStop + `pq_record.py NN blocked "cap: no verdict"`):**
+  - **59b** main, started 21:55: the sealed table and the converter follow PREREG (draft) on seeds (`a1` needs {0,1,2}; a
+    scene's value = mean over seeds; a failed seed counts as the floor) and on a scene with no counting image (absent from
+    that number and listed; a hole still refuses). Its uncommitted files in main:
+    `afterframe/sealed/{driver,report,score_file,table}.py`, `tests/test_sealed_{score_file,table,seeds}.py` — do not touch.
+  - **52d** worktree `.pq/wt/pq44` (branch `pq52-sealed-recipe`, `5324a2a` at 22:01, dirty), started 21:57:
+    `registry.dev_only(name, tool)` and no folder glued from a scene name. Edit nothing in that worktree while it runs.
+  - **52g** main, started 22:06: `tools/fetch_partial_zip.py` loses its command line (library for `fetch_data.py` only); a
+    layout-blind reader for the `mipnerf360_extra` zip, tested on made-up zips only, no network. Its files:
+    `tools/fetch_data.py`, `tools/fetch_partial_zip.py`, `tests/test_fetch_extra.py`, `docs/SEALED_FETCH.md`.
+- **After 52d hands back:** `git -C .pq/wt/pq44 merge --no-edit main`, touched tests there,
+  `python3 ~/.claude/skills/afterframe-merge/premerge.py pq52-sealed-recipe`, fast-forward main, import + refusal smokes,
+  status SEALS. The worktree has no `viewer/node_modules` (git-ignored): `tests/test_study_prep.py` fails there with
+  FileNotFoundError unless a temporary link to main's `viewer/node_modules` is made, and removed after the run.
+- **Step 55 resume:** when gpuq jobs `20261112-023841-04e590` (aloe bundle) and `…f64eb2` (art model) are done, run the
+  commands in `steps/55.report.md` (X cut, entry, precheck, 3 screenshots, the 12-place manifest). Look at the pictures;
+  put no picture or description of aloe / art into a reply, a report or the wiki.
+- **Not written:** 52f (`sealed_recipe.json` + the four REAL stage commands; take 59b's Gaps: per-seed failure markers, the
+  seed in `meta`, which stage decides a candidate's seeds 1 and 2; a separate one-entry-per-failed-camera-run record, NOT
+  step 47's patch) · 52h (a real-recipe rehearsal on ONE DEV scene, then ONE opus re-review before the freeze).
+- **For the owner to decide (nothing here was decided for them):** every item of the 21:15 block, plus: 52b's seal is
+  "hash the files, then score the hashed files" (GPU renders are not bit-identical; 16-bit rounding could flip a pixel whose
+  alpha is near 0.5) · the finish runs the launching checkout's code · 52e's preflight checks only `{code}/` tokens · an
+  untracked `.py` in the checkout stops a real launch (exit 13) · 55: the aloe clip is 26.5 s against the 180 s explore
+  clock, and there is no recognition item for aloe / art.
+- **Still missing from the owner:** the `jq` line for `~/.claude/settings.json` (`.autoMode.allow` is null; the line is on
+  line 80 of the wiki page) — without it the repo-only candidates stay "unsupported here" · pass A footage of a place per
+  `docs/CAPTURE.md` · optional: `hf auth login`; a Google sign-in for the Tanks and Temples laser pack.
+- **Seals at 22:01:** 0 git tags · PREREG "DRAFT — not frozen" · 0 `freeze` / `sealed_*` ledger lines · 0 sealed run folders ·
+  23 TEST-pool names, 0 on disk · `360_extra_scenes.zip` absent.
+- **Machine at 22:01:** load 11.7 of 32 threads · GPU 6,759 MiB, 95% · `afterframe-gpuq` and `kervyxa-verifier-worker` active,
+  `afterframe-sfm-fleet2` inactive; production journal 0 bad lines in 30 min · queue 1 running (`refgeom_bonsai`), 53 pending ·
+  garden reference seed-noise result (step 58): no file yet.
+
+### Next (in order) — supersedes every list below
+1. Hand-backs of 59b, 52d, 52g: `pq_record.py --check NN`, read `steps/NN.report.md`, record. 52d: the merge protocol above.
+2. Write 52f (after 59b + 52d are on main) and dispatch it; then 52h.
+3. Step 55 resume · `cat runs/ref_noise/garden/result.txt` when it exists → ONE of the two sentences in `docs/REF_NOISE.md`.
+4. Standing follow-ups: candidate resubmits (`bash tools/cand_scene.sh CAND courtyard ARM`) · frame-rate bench when the card is
+   idle · bundle budget → slot S9 · uncited numbers (482 / 82) · an own-camera A1 courtyard model for the geometry instrument ·
+   `codex` audit on a scrubbed export · full pytest sweep once at queue end.
+5. **12**: DEV table over every usable DEV scene, fill PREREG S1–S5, S7, S9, outside audit, freeze = gate G1. Only then VAL.
+
+## Earlier state (2026-11-11 21:15 — the sealed-scene folder rule and the user-test stop screen are on main; three executors running: 55, 52b, 52c)
 - **Resume with `/prompt-queue --resume pq-20261111-stages`**; first command `bash ~/.claude/skills/afterframe-status/status.sh`.
 - **On main since 20:46** (HEAD `b7eafc4`): step 52 ONE folder rule `registry.place(name, kind)` (fast-forward, merge `edfe468`; after it
   `run_dev --name eth3d/kicker` and `--name nosuchscene` print `REFUSED: … is not a registered DEV/VAL scene`, exit 2, nothing written) ·
