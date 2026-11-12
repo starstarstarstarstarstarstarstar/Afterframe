@@ -189,7 +189,7 @@ def refusal_case(world, third, tmp_path, tweak, needle):
 
 def test_k4_missing_file(world, third, tmp_path):
     msg = refusal_case(world, third, tmp_path, lambda d: (d / "a1" / "t2.refined.png").unlink(), "t2.refined.png")
-    assert "missing" in msg
+    assert "render file missing:" in msg
 
 
 def test_k4_truncated_file(world, third, tmp_path):
