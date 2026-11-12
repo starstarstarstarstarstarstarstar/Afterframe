@@ -39,6 +39,74 @@ EXIT_NOT_WIRED, EXIT_STAGE, EXIT_POOL, EXIT_USAGE, EXIT_FINISH = 31, 30, 20, 2, 
 NOT_WIRED = ["bash", "-c", "echo 'sealed recipe: this stage is not wired yet (docs/SEALED_RUN.md part D)' >&2; exit 97"]
 REAL_RECIPE = {"methods": ["A1"], "fetch": NOT_WIRED, "cameras": NOT_WIRED, "chain": NOT_WIRED, "score": NOT_WIRED}
 
+STAGES = ("fetch", "cameras", "chain", "score")
+# The ONLY names a stage inherits from the launching shell (D2). Everything else is dropped; the DEV tools obey switches read from the
+# environment (A1DEV_DRY, A1DEV_REPO, A1DEV_PY), so a leftover variable would silently change what the sealed run computes.
+ENV_KEEP = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "CUDA_HOME",
+            "CUDA_VISIBLE_DEVICES", "XDG_CACHE_HOME", "TORCH_HOME")
+
+
+def stage_env(base: dict, code: Path, run: Path, rehearsal: bool) -> tuple[dict, list[str]]:
+    """The environment of one stage: a short list from `base`, four names set by the driver, and (rehearsal only) the made-up
+    stages' STUB_* fault switches. Returns (environment, sorted names that were dropped). Pure: no os.environ in here."""
+    env = {k: base[k] for k in ENV_KEEP if k in base}
+    setv = {"PYTHONPATH": str(code), "PYTHONDONTWRITEBYTECODE": "1", "SEALED_RUN": "1", "AFTERFRAME_SEALED_RUN": str(Path(run).resolve())}
+    env.update(setv)
+    if rehearsal:
+        env.update({k: v for k, v in base.items() if k.startswith("STUB_")})
+    dropped = sorted(k for k in base if k not in env)
+    return env, dropped
+
+
+def _bad_recipe(text: str):
+    """P1: why this text is not a usable recipe, or None."""
+    try:
+        r = json.loads(text)
+    except ValueError as e:
+        return f"sealed_recipe.json is not JSON ({e})"
+    if not isinstance(r, dict):
+        return "sealed_recipe.json is not a JSON object"
+    m = r.get("methods")
+    if not isinstance(m, list) or not m or not all(isinstance(x, str) and x for x in m):
+        return "recipe 'methods' is missing or is not a non-empty list of strings"
+    for st in STAGES:
+        v = r.get(st)
+        if not isinstance(v, list) or not v or not all(isinstance(x, str) and x for x in v):
+            return f"recipe stage '{st}' is missing or is not a non-empty list of strings"
+    return None
+
+
+def preflight(origin, info: dict, rehearsal: bool) -> dict:
+    """D1: read the recipe from the FREEZE COMMIT of the origin (never the working tree) and refuse, before anything is drawn or
+    written, a recipe the run could never finish. `rehearsal` changes nothing here: the same checks hold for the made-up repository."""
+    sha = info["freeze"]["commit"]
+
+    def refuse(what):
+        raise SystemExit_(EXIT_NOT_WIRED, f"REFUSED: preflight: {what}; nothing was drawn, nothing was written")
+    rc, _ = G.git(origin, "cat-file", "-e", f"{sha}:sealed_recipe.json")
+    if rc != 0:
+        recipe = REAL_RECIPE
+    else:
+        rc, text = G.git(origin, "show", f"{sha}:sealed_recipe.json")
+        if rc != 0:
+            refuse("sealed_recipe.json at the freeze commit could not be read")
+        bad = _bad_recipe(text)
+        if bad:
+            refuse(bad)
+        recipe = json.loads(text)
+    for st in STAGES:
+        if recipe[st] == NOT_WIRED:
+            refuse(f"recipe stage '{st}' is not wired (docs/SEALED_RUN.md part D)")
+    for st in STAGES:
+        for tok in recipe[st]:
+            if tok.startswith("{code}/"):
+                path = tok[len("{code}/"):]
+                rc, _ = G.git(origin, "cat-file", "-e", f"{sha}:{path}")
+                if rc != 0:
+                    refuse(f"recipe stage '{st}' names {path}, which does not exist at the freeze commit {sha[:12]}")
+    return recipe
+
+
 STUB = r'''# REHEARSAL stub stage commands: made-up data only. Run from the clean clone, so VERSION.txt is the frozen one.
 import hashlib, os, sys
 from pathlib import Path
@@ -159,8 +227,7 @@ class Run:
             shutil.rmtree(clean)                      # a stage that was interrupted is redone from nothing
         log = self.run / "logs" / f"{key}__{stage}.log"
         log.parent.mkdir(parents=True, exist_ok=True)
-        env = dict(os.environ, PYTHONPATH=str(self.code), PYTHONDONTWRITEBYTECODE="1", SEALED_RUN="1",
-                   AFTERFRAME_SEALED_RUN=str(self.run.resolve()))
+        env, _ = stage_env(dict(os.environ), self.code, self.run, self.rehearsal)
         cmd = self.fill(tmpl, pair, method, methods)
         r = subprocess.run(cmd, cwd=self.code, env=env, capture_output=True, text=True)
         log.write_text(self.hdr + "\n$ " + " ".join(cmd) + f"\n{r.stdout}{r.stderr}[exit {r.returncode}]\n")
@@ -193,6 +260,11 @@ class Run:
         if head != self.info["freeze"]["commit"]:
             raise SystemExit(f"the clone's HEAD {head[:12]} is not the frozen commit")
         say(f"clone at the frozen commit {head[:12]} ({self.info['freeze']['tag']}) in {self.code}")
+        if not resume:                                  # what the stages inherit: names and values kept, names only of what was dropped
+            env, dropped = stage_env(dict(os.environ), self.code, self.run, self.rehearsal)
+            setn = ("PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "SEALED_RUN", "AFTERFRAME_SEALED_RUN")
+            write_atomic(self.run / "env.json", json.dumps({"kept": {k: v for k, v in env.items() if k not in setn},
+                                                            "set": {k: env[k] for k in setn}, "dropped": dropped}, indent=1) + "\n")
 
     def load_recipe(self):
         p = self.code / "sealed_recipe.json"
@@ -386,6 +458,12 @@ def run_sealed(origin, seed_text, *, rerun=None, resume=False, rehearsal=False, 
         return e.code
     seed = int(seed_text)
     info["reason"] = rerun
+    if not (resume and not rerun):                       # a fresh launch: the recipe is judged before any folder, clone or ledger line
+        try:
+            preflight(origin, info, rehearsal)
+        except SystemExit_ as e:
+            print(e.line, file=sys.stderr)
+            return e.code
     if resume and not rerun:
         folder = origin / "runs" / "sealed" / G.unfinished(origin, seed)["folder"]
     else:
