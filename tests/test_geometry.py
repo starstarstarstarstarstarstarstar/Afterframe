@@ -196,6 +196,14 @@ def test_K8_refusals(monkeypatch, capsys):
     assert opened == []                                   # no file was opened before the refusal
     err = capsys.readouterr().err
     assert "REFUSED" in err
+    # Barn's "usable" is read from runs/sfm_all/Barn/gate.json on the live disk. A checkout without runs/ (a worktree,
+    # a sealed run's clean clone) has none, so both answers are pinned here and neither depends on the disk.
+    monkeypatch.setattr(registry, "registration_usable", lambda name: (False, "registration not run yet"))
+    with pytest.raises(SystemExit) as e:
+        G.main(["--scene", "Barn", "--laser-as-method", "--out", "/nonexistent/x"])
+    assert e.value.code == 2
+    assert "'Barn' is not usable" in capsys.readouterr().err
+    monkeypatch.setattr(registry, "registration_usable", lambda name: (True, ""))
     rc = G.main(["--scene", "Barn", "--laser-as-method", "--out", "/nonexistent/x"])
     assert rc == 0
     assert "geometry: no laser on this disk" in capsys.readouterr().out
