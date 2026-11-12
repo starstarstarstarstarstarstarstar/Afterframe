@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-11 22:08 — 52b / 52c / 52e on main (`b176b2f`); 59b / 52d / 52g running; 55 waits on queued jobs; nothing frozen; resume `pq-20261111-stages`.
+**Last updated:** 2026-11-11 22:20 — owner added the cloned-repo permission rule (22:08); 52g on main; 59b / 52d / 60 (MapAnything) running; nothing frozen; resume `pq-20261111-stages`.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -32,9 +32,16 @@ only tester · static places first (moving scenes = measurement-only lane).
     `afterframe/sealed/{driver,report,score_file,table}.py`, `tests/test_sealed_{score_file,table,seeds}.py` — do not touch.
   - **52d** worktree `.pq/wt/pq44` (branch `pq52-sealed-recipe`, `5324a2a` at 22:01, dirty), started 21:57:
     `registry.dev_only(name, tool)` and no folder glued from a scene name. Edit nothing in that worktree while it runs.
-  - **52g** main, started 22:06: `tools/fetch_partial_zip.py` loses its command line (library for `fetch_data.py` only); a
-    layout-blind reader for the `mipnerf360_extra` zip, tested on made-up zips only, no network. Its files:
-    `tools/fetch_data.py`, `tools/fetch_partial_zip.py`, `tests/test_fetch_extra.py`, `docs/SEALED_FETCH.md`.
+  - **60** main, started 22:17: the FIRST candidate built from a cloned repository (MapAnything, Apache checkpoint, "A3m"):
+    clone `third_party/map-anything`, environment `third_party/envs/mapanything`, `afterframe/poses/ff_mapanything.py` writing
+    the same .npz as `ff_da3.py`, then A3's known answer B1 on garden through the GPU queue. Nothing trained, nothing scored.
+    Plain downloads only (clone, packages, one checkpoint). It may hand back BLOCKED "job queued".
+- **Done since the 22:08 block was written:** 52g (`9d3fd3d`): `tools/fetch_partial_zip.py` has no command line any more (any
+  arguments: one REFUSED line, exit 2; checked by hand); `fetch_mipnerf360_extra` finds a scene's folder by exact name at depth
+  <= 1 and refuses when it is not unique; the role check comes before any reader is made; 46 tests pass (rerun by the
+  orchestrator). Open: `afterframe/ingest/registry.py:225` and `normalise.py:265` still raise "layout never read" for that set
+  (a drawn extra scene would be fetched but not scored: a line for 52f); `docs/SEALED_RUN.md:139` is stale (fix after 52d
+  merges); `fetch_nerfbusters` leaves `_extract` behind when a scene folder already exists.
 - **After 52d hands back:** `git -C .pq/wt/pq44 merge --no-edit main`, touched tests there,
   `python3 ~/.claude/skills/afterframe-merge/premerge.py pq52-sealed-recipe`, fast-forward main, import + refusal smokes,
   status SEALS. The worktree has no `viewer/node_modules` (git-ignored): `tests/test_study_prep.py` fails there with
@@ -50,9 +57,8 @@ only tester · static places first (moving scenes = measurement-only lane).
   alpha is near 0.5) · the finish runs the launching checkout's code · 52e's preflight checks only `{code}/` tokens · an
   untracked `.py` in the checkout stops a real launch (exit 13) · 55: the aloe clip is 26.5 s against the 180 s explore
   clock, and there is no recognition item for aloe / art.
-- **Still missing from the owner:** the `jq` line for `~/.claude/settings.json` (`.autoMode.allow` is null; the line is on
-  line 80 of the wiki page) — without it the repo-only candidates stay "unsupported here" · pass A footage of a place per
-  `docs/CAPTURE.md` · optional: `hf auth login`; a Google sign-in for the Tanks and Temples laser pack.
+- **Still missing from the owner:** pass A footage of a place per `docs/CAPTURE.md` · optional: `hf auth login`; a Google
+  sign-in for the Tanks and Temples laser pack. (The permission rule is no longer missing: see "Gotchas".)
 - **Seals at 22:01:** 0 git tags · PREREG "DRAFT — not frozen" · 0 `freeze` / `sealed_*` ledger lines · 0 sealed run folders ·
   23 TEST-pool names, 0 on disk · `360_extra_scenes.zip` absent.
 - **Machine at 22:01:** load 11.7 of 32 threads · GPU 6,759 MiB, 95% · `afterframe-gpuq` and `kervyxa-verifier-worker` active,
@@ -60,8 +66,12 @@ only tester · static places first (moving scenes = measurement-only lane).
   garden reference seed-noise result (step 58): no file yet.
 
 ### Next (in order) — supersedes every list below
-1. Hand-backs of 59b, 52d, 52g: `pq_record.py --check NN`, read `steps/NN.report.md`, record. 52d: the merge protocol above.
+1. Hand-backs of 59b, 52d, 60: `pq_record.py --check NN`, read `steps/NN.report.md`, record. 52d: the merge protocol above.
 2. Write 52f (after 59b + 52d are on main) and dispatch it; then 52h.
+2b. Candidates from cloned repositories, one own environment each, in this order: 60 MapAnything-Apache (running) → name the
+   entrant "A3m" in PREREG §13 (draft) BEFORE it has a score, then its chain (copy of A3's, only the camera model swapped) ·
+   61 AnySplat (MIT; not written) · then Shape of Motion (moving lane), an A7 wildcard, Fixer (its README wants docker: not
+   installed). The plan gives each candidate 3 hours of integration; past that it is logged "unsupported here" with the error.
 3. Step 55 resume · `cat runs/ref_noise/garden/result.txt` when it exists → ONE of the two sentences in `docs/REF_NOISE.md`.
 4. Standing follow-ups: candidate resubmits (`bash tools/cand_scene.sh CAND courtyard ARM`) · frame-rate bench when the card is
    idle · bundle budget → slot S9 · uncited numbers (482 / 82) · an own-camera A1 courtyard model for the geometry instrument ·
@@ -230,12 +240,18 @@ Rebuild steps and every version: `docs/PINS.md`.
   process to free the GPU. The local Qwen worker (17 GB VRAM) cannot share the card with training.
 
 ## Gotchas that keep biting
-- **Building/running code from a cloned GitHub repo is refused by the permission classifier**
-  (denied 2026-11-11: `uv pip install --no-build-isolation -e third_party/gsplat`). PyPI installs are
-  fine. Do not retry or route around it. Candidates that are repo-only (2DGS/PGSR, AnySplat,
-  MapAnything, Depth Anything 3, Shape of Motion, NVIDIA Fixer, a COLMAP source build, SuperSplat
-  self-host) need the owner: `! <command>` in the prompt, or a permission rule. Until then they are
-  logged "unsupported here — owner permission pending", not silently dropped.
+- **Building code from a cloned GitHub repo: allowed since 2026-11-11 22:08 by a rule the OWNER added**
+  (they ran the `jq` line themselves; `jq '.autoMode.allow | length' ~/.claude/settings.json` = 2). Before
+  that the classifier refused it (`uv pip install --no-build-isolation -e third_party/gsplat`), and
+  Claude's own edit of `~/.claude/settings.json` was refused too: never retry that edit. The rule's limit,
+  in the owner's words: clones of public research repositories under `third_party/` at recorded commits,
+  build / install into the project `.venv` or a project-local env, run locally on the GPU. NOT covered:
+  sudo or system packages, writes outside this project (so caches go to `third_party/cache/`), sending
+  local files or credentials to outside services. Each candidate gets its OWN environment under
+  `third_party/envs/` (never installed into `.venv`: gsplat `main` there would break the 1.5.3 pin), a
+  `docs/PINS_<NAME>.md`, a licence quote before any weight download, and a known answer before any score.
+  A refusal that still comes is not retried in another form. A candidate not yet built stays logged
+  "unsupported here", with the reason.
 - Anything importing gsplat needs `CUDA_HOME=/usr/local/cuda PATH=/usr/local/cuda/bin:$PATH`.
 - gsplat's first import after an environment rebuild compiles for ~72 s and needs `packaging` +
   `setuptools` installed (the wheel does not declare them).
