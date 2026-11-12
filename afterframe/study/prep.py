@@ -34,7 +34,6 @@ RECOG_FILMED_MIN = 0.80                          # section 16: >= 80 % of the pi
 RECOG_NEVER_MAX = 0.20                           # section 16: <= 20 %
 RECOG_MIN_PHOTOS = 3
 OTHER_PHOTOS = 12
-VIEWER_URL = "http://127.0.0.1:5391/"
 NAME_OK = re.compile(r"^[a-z0-9_]+$")
 STAGES = ("clip", "recognition", "questions", "make", "x", "entry")
 
@@ -377,16 +376,7 @@ def prepare(scene: Scene, seed: int, out, video=None, steps=30000, priority="nor
 
     def f_entry():
         (priv / "place_entry.json").write_text(json.dumps(entry, indent=1, sort_keys=True))
-        vp = Path(viewer_public) if viewer_public else ROOT / "viewer" / "public"
-        link = ""
-        if mk["outcome"] == "done" and vp.is_dir():
-            ln = vp / pid
-            if ln.is_symlink() or ln.exists():
-                ln.unlink() if ln.is_symlink() else None
-            if not ln.exists():
-                ln.symlink_to((mdir / "bundle").resolve())
-            link = str(ln)
-        return {"entry_sha256": hashlib.sha256((priv / "place_entry.json").read_bytes()).hexdigest(), "viewer_link": link}
+        return {"entry_sha256": hashlib.sha256((priv / "place_entry.json").read_bytes()).hexdigest()}     # no link under viewer/public: arm A is served from bundle_dir (step 55c)
     P.run("entry", _key(entry), [priv / "place_entry.json"], f_entry)
     P.d["outcome"] = "nothing_to_show for A and X" if nts else "ready"
     P.d["total_seconds"] = round(sum(s.get("seconds", 0) for s in P.d["stages"].values() if not s.get("rerun")), 1)
@@ -445,6 +435,7 @@ def build_manifest(place_dirs, seed: int, out, participant="owner", arms=("V", "
             other = []                                    # no recognition item for this place: nothing to ask
         rc["other_place"] = other
         nts = e["nothing_to_show"]
+        a_bundle = None
         ex = {"V": f"/players/v.html?src=/clips/{i}.webm&t0=0&t1={e['clip_duration_s']:.3f}"}
         _link(clips / f"{i}.webm", d / e["clip"])
         if "X" not in nts:
@@ -452,9 +443,12 @@ def build_manifest(place_dirs, seed: int, out, participant="owner", arms=("V", "
             _link(clips / f"{i}_x_settings.json", d / "x" / "settings.json")
             ex["X"] = f"/players/x.html?content=/clips/{i}_x.ply&settings=/clips/{i}_x_settings.json&noanim=1"
         if "A" not in nts:
-            ex["A"] = f"{VIEWER_URL}?bundle={i}"
+            ex["A"] = f"/players/a/app/index.html?bundle=bundles/{i}&study=1"     # same origin as the explore page; no host, no port
+            a_bundle = rel(d / e["bundle_dir"]) if e.get("bundle_dir") else None
         pl = {"id": i, "photos_dir": rel(d / e["photos_dir"]), "cameras": rel(d / e["cameras"]), "recognition": rc,
               "explore": {a: u for a, u in ex.items() if a in arms}, "nothing_to_show": nts}
+        if a_bundle:
+            pl["a_bundle"] = a_bundle
         if other:
             pl["other_photos_dir"] = rel(nd / "photos")
         places.append(pl)

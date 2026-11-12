@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-11 22:38 — owner's first clip made and LOOKED at (true on the filmed strip, falls apart a few steps off it); MapAnything passes its camera check; 52d / 59b / 52g on main; 55b running; nothing frozen.
+**Last updated:** 2026-11-11 22:55 — owner's clip: raw AND honest view looked at (honest view greys out 69 % of it); 55b recorded (arm A cannot load); 55c / 52f / 61 running; nothing frozen.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -12,6 +12,48 @@ pipeline (video → scene bundle), a browser viewer that shows what was never fi
 instead of inventing it, and a benchmark ("OffPath") plus a written report of what failed.
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
+
+## Current state (2026-11-11 22:55 — 55b recorded: arm A of the user test cannot load; three executors running: 55c, 52f, 61)
+- **Resume with `/prompt-queue --resume pq-20261111-stages`**; first command `bash ~/.claude/skills/afterframe-status/status.sh`.
+- **Running (all sonnet, dispatched 22:44, cap 23:44; no hand-back by 23:59 = TaskStop + BLOCKED "cap: no verdict"):**
+  - **55c** (main; port 5398): arm A served by the study server itself (`/players/a/app/` from `viewer/dist-study`,
+    `/bundles/<id>/`), the viewer posts ready / error / stop_key in study mode (`study=1`) and hides its readout; X forwards
+    the stop key; why X does not start at the clip's first camera. On hand-back LOOK at `runs/study/prep/aloe/shots/{A,X}.png`.
+  - **52f** (worktree `.pq/wt/pq44`, branch `pq52-sealed-recipe`, fast-forwarded to `5547d5f`): NARROWED to the driver side:
+    one chain stage per (scene, method, seed), seeds from the frozen recipe's `seeds` field, per-seed failure markers,
+    exit code 41 = "own cameras failed" -> `<run>/camera_failures.json`, tokens `{seed}` `{render_dir}` `{runs}`,
+    `meta_core` seed, `docs/SEALED_RUN.md:139`. Made-up stages only. Merge with `afterframe-merge` (run its tests on MAIN too).
+  - **61** (main; GPU through the queue): AnySplat (MIT tag; comparator only) in `third_party/envs/anysplat`; every run-time
+    fetch listed BEFORE the first run, source code never fetched by the package, jobs offline; B1 on garden.
+- **55b recorded done-with-findings** (`0c4997d`; its five pictures were looked at): V 12/12 and X 12/12 load, **A 0/12**
+  (`prep.VIEWER_URL` = `http://127.0.0.1:5391/`, a dev server that answers on `localhost` only; and the explore page hears
+  its own origin only while the viewer posts nothing). X does not start at the clip's first camera. The readout strip of
+  the viewer would be on the participant's screen. Cost of preparing one place: 1,369.97 s (x 12 = 4.57 h, a lower bound:
+  7,000-step rehearsal model). The "stop screen is dark, not red" line is NOT a defect: the brief's word was wrong (the
+  page shown after a stop is the app's own, dark by design; `explore.html`'s `#300` layer is under it).
+- **The owner's clip, second look (22:50):** three more pictures in `runs/make/owner_passA/shots/` (`6_`, `7_`, `8_…_honest.png`,
+  state in `shots_honest.json`): the honest view flags **69.3 %** of the splats as "not filmed" (`fadedShare` 0.6925). At the
+  first filmed camera it turns most of the picture grey, INCLUDING parts the raw view shows correctly, and it leaves black
+  streaks at one side untouched; 10 spacings forward it keeps a smeared region as "filmed". So on this clip the layer is
+  neither a clean mask of the bad parts nor harmless: a finding, no number (no held-out photo of this place exists).
+  The one-off scripts are in the session scratchpad (`shot_owner.mjs`, `shot_owner_honest.mjs`); `tools/shot_viewer.mjs`
+  still cannot reach the 15:09 server (it answers on `localhost`, not `127.0.0.1`).
+- **PREREG §11 (draft, `656e8de`, 22:45):** in the sealed TEST run a method's seeds are fixed in the frozen recipe (A1
+  [0,1,2]; the VAL-selected candidate [0,1,2]; a method that rides along [0] with the `one seed:` label); no stage chooses
+  seeds from a score, because the renders are hashed once before scoring. FOR THE OWNER to accept or change.
+- **Not written:** **52i** (after 52f): `sealed_recipe.json` + the four REAL stage commands + a source rule for set
+  `mipnerf360_extra` (`registry.py:225`, `normalise.py:265`) · the **A3m chain** (hash check of the DINOv2 hub folder +
+  offline first) · **52h** rehearsal on ONE DEV scene, then ONE opus re-review before the freeze.
+- **For the owner (added now):** the seeds rule above · whether X must start at the clip's first camera (55c reports why
+  it does not) · re-film (landscape, light, half speed, no bare wall filling the frame) and whether the 40 s clip was pass A.
+- **Seals at 22:38:** 0 tags · PREREG DRAFT · 0 freeze / sealed lines · 0 sealed run folders · 23 pool names, 0 on disk ·
+  extra zip absent · production journal 0 bad lines in 30 min.
+
+### Next (in order) — supersedes every list below
+1. Hand-backs of 55c, 52f, 61: `pq_record.py --check NN`, look at every picture, record; merge 52f (`afterframe-merge`).
+2. Write and dispatch 52i; then the A3m chain brief; then 52h.
+3. `cat runs/ref_noise/garden/result.txt` when it exists -> ONE of the two sentences in `docs/REF_NOISE.md`.
+4. Standing follow-ups: as item 5 of the 22:30 list below. Then **12**: DEV table, PREREG slots, outside audit, freeze = G1.
 
 ## Current state (2026-11-11 22:30 — the owner's first clip is in the pipeline; the first cloned-repository candidate passes its camera check; 52d / 59b / 52g on main; 55b running)
 - **Resume with `/prompt-queue --resume pq-20261111-stages`**; first command `bash ~/.claude/skills/afterframe-status/status.sh`.

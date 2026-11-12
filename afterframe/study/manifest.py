@@ -95,7 +95,12 @@ def validate(m: dict, base: Path) -> dict:
             if a in nts:
                 continue
             _need(isinstance(ex.get(a), str) and ex[a], f"{k}.explore.{a}", "needs a URL string")
-        out.append({"id": p["id"], "photos_dir": pd, "other_photos_dir": od, "names": cj["names"],
+        ab = None                                    # arm A's bundle folder (relative to the manifest); the study server serves it at /bundles/<id>/
+        if p.get("a_bundle") is not None:
+            _need(isinstance(p["a_bundle"], str) and p["a_bundle"], f"{k}.a_bundle", "needs a folder path string")
+            ab = (base / p["a_bundle"]).resolve()
+            _need(ab.is_dir(), f"{k}.a_bundle", f"{ab} is not a folder")
+        out.append({"id": p["id"], "a_bundle": ab, "photos_dir": pd, "other_photos_dir": od, "names": cj["names"],
                     "c2w": cj["c2w"], "recognition": r, "explore": {a: ex[a] for a in arms if a not in nts},
                     "nothing_to_show": list(nts),
                     "explore_photos": _names(p.get("explore_photos", r["filmed"]), f"{k}.explore_photos")})

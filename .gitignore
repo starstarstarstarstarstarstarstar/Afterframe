@@ -12,4 +12,5 @@ dist/
 # viewer
 viewer/public/bundle
 viewer/dist/
+viewer/dist-study/
 .venv-da3/

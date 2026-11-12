@@ -294,6 +294,13 @@ No threshold above is changed after a number has been seen.
 ## 11. Seeds
 VAL and TEST: seeds 0, 1, 2 for A1 on every scene, and for any candidate that looks better than A1 on
 seed 0. The seed drives camera estimation and training alike.
+In the sealed TEST run the seeds of each method are fixed in the frozen recipe (`sealed_recipe.json`, field
+`seeds`); no stage of the run chooses them. A1: [0, 1, 2]. The candidate VAL selected (it looked better than A1
+on VAL seed 0, or it would not be in the run): [0, 1, 2]. Any other method that rides along: [0], and its
+comparison then carries the label `one seed:` and no verdict (§10). Reason: the renders are hashed once, before
+any score is computed, so nothing inside the run may depend on a score. (Added 2026-11-11 22:45, in this draft,
+before any VAL or TEST scene was trained or scored; the earlier sentence could be read as "decide on TEST seed
+0", which the hash-before-score order forbids. For the owner to accept or change before the freeze.)
 DEV: seed 0 everywhere; seeds 1 and 2 only for A1's OFF-PATH arm on a fixed subset — the first 4 DEV scenes
 usable at the freeze in ASCII order of `dataset/scene` (the registry's dataset folder, then the scene name;
 with today's registry: eth3d/courtyard, mipnerf360/bicycle, mipnerf360/bonsai, mipnerf360/counter — computed

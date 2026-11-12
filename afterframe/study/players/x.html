@@ -10,6 +10,12 @@ const WAIT_MS = 25000;
 const q = new URLSearchParams(location.search);
 const post = (m) => { window.__player.messages.push(m); if (parent !== window) parent.postMessage(m, location.origin); };
 window.__player = { kind: "X", ready: false, error: null, messages: [], t0: Date.now() };
+// The participant's "technical problem" key (PREREG section 16): the keyboard focus is inside the shipped viewer's own frame, so neither
+// this page nor the page above sees it. Listen on that frame's window (same origin; nothing in node_modules is edited) and forward the
+// one combination, exactly as players/common.js does for V and P. Nothing else is forwarded.
+const isStopKey = (e) => e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.code === "KeyP";
+const forwardStop = (e) => { if (isStopKey(e) && parent !== window) { e.preventDefault(); parent.postMessage({ type: "stop_key" }, location.origin); } };
+addEventListener("keydown", forwardStop, true);
 const fail = (r) => { if (window.__player.ready || window.__player.error) return; window.__player.error = r; post({ type: "error", reason: r }); };
 if (!q.get("content")) fail("no content in the URL");
 else {
@@ -22,7 +28,7 @@ else {
   const t = setInterval(() => {
     try {
       if (typeof f.contentWindow.scrubTo === "function") {
-        clearInterval(t); window.__player.ready = true; window.__player.load_ms = Date.now() - window.__player.t0; post({ type: "ready" });
+        clearInterval(t); f.contentWindow.addEventListener("keydown", forwardStop, true); window.__player.ready = true; window.__player.load_ms = Date.now() - window.__player.t0; post({ type: "ready" });
       } else if (Date.now() - window.__player.t0 > WAIT_MS) { clearInterval(t); fail(`no first frame within ${WAIT_MS / 1000} s`); }
     } catch (e) { clearInterval(t); fail("viewer frame unreachable: " + e.message); }
   }, 100);
