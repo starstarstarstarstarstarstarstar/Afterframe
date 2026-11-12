@@ -599,3 +599,19 @@ def test_T15_end_to_end_no_monkeypatch(tmp_path):
     print("T15 undrawn:", no.returncode, no.stderr.strip().splitlines()[-1:])
     assert ok.returncode == 0 and str(clone) in ok.stdout
     assert no.returncode != 0 and "REFUSED TEST door (b)" in no.stderr
+
+
+def test_T12b_mixed_call_in_the_real_world_exits_2_before_anything(tmp_path, at, monkeypatch):
+    """The rehearsal-world refusal would also stop this call; here the world is real, so only the mixed-call rule can."""
+    origin = DR.make_made_up_repo(tmp_path / "origin", POOL)
+    run = start(origin, n=D.N, cap=D.CAP, rehearsal=False, drawn=D.draw(SEED, POOL, D.CAP, D.N))
+    at(run)
+    monkeypatch.setenv(C.ENV, str(run))
+    _as_real(monkeypatch, origin)
+    fd = _fetch_data()
+    fake = tmp_path / "fakeroot"
+    fake.mkdir()
+    net = Net(fd, monkeypatch, fake)
+    before = net.tree(tmp_path)
+    assert run_fetch(fd, monkeypatch, "eth3d", "facade", "courtyard") == 2
+    assert net.calls == [] and net.tree(tmp_path) == before and not (fake / "data").exists()
