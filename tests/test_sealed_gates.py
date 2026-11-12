@@ -164,4 +164,87 @@ def test_rehearsal_end_to_end(tmp_path, capsys):
     kinds = [l["kind"] for l in G.read_ledger(origin)]
     assert kinds.count("sealed_start") == 2 and kinds.count("sealed_done") == 2 and "sealed_replace" in kinds
     assert kinds.index("sealed_manifest") < kinds.index("sealed_done")
-    assert (origin / "runs" / "sealed" / "seed5" / "docs" / "TEST_REPORT.md").read_text().startswith("# REHEARSAL")
+    assert (origin / "runs" / "sealed" / "seed5" / "docs" / "TEST_REPORT.md").read_text().startswith("REHEARSAL: made-up data, not a result")
+
+
+# ---------------------------------------------------------------------------------------------- step 52c: the finish (K9-K11)
+def _run_dir(origin, seed="5"):
+    return origin / "runs" / "sealed" / f"seed{seed}"
+
+
+def _sealed(origin, resume=False):
+    return DR.run_sealed(origin, "5", resume=resume, rehearsal=True, n=4, cap=2)
+
+
+def _ledger_kinds(origin):
+    return [l["kind"] for l in G.read_ledger(origin)]
+
+
+def _snapshot(run):
+    return sorted((p.relative_to(run).as_posix(), p.stat().st_mtime_ns) for d in ("markers", "logs") for p in (run / d).glob("**/*") if p.is_file())
+
+
+def test_k9_the_finish_runs_the_table_the_report_and_the_checker(repo, capsys):
+    assert _sealed(repo) == 0
+    run = _run_dir(repo)
+    for rel in ("table/test_table.tsv", "table/test_table.md", "table/test_table.json", "docs/TEST_REPORT.md", "docs/RUN_RECORD.md",
+                "docs/check_report.txt", "audit/index.txt"):
+        assert (run / rel).is_file(), rel
+    assert not (run / "score_table.md").exists() and not list(run.glob("**/*.pending"))
+    k = _ledger_kinds(repo)
+    assert k.index("sealed_manifest") < k.index("sealed_done") and "sealed_finish_failed" not in k
+    assert (run / "docs" / "TEST_REPORT.md").read_text().splitlines()[0] == "REHEARSAL: made-up data, not a result."
+    assert (run / "docs" / "check_report.txt").read_text().strip().splitlines()[-1] == "OK"
+    assert (run / "docs" / "RUN_RECORD.md").read_text().startswith("# REHEARSAL: made-up data, not a result\n")
+    sc = json.loads("\n".join(l for l in next(run.glob("scenes/*/score.json")).read_text().splitlines() if not l.startswith("#")))
+    assert {"floor", "N0", "N1", "N1x4", "A1", "A2"} <= set(sc) and sc["A1"]["off_path"]["primary"]["n_images"] == 3
+    assert all(v["off_path"][m]["psnr"] < 60 for v in sc.values() for m in v["off_path"])
+
+
+def test_k10_a_failed_finish_is_exit_32_leaves_nothing_and_resumes_without_a_stage(repo, monkeypatch, capsys):
+    from afterframe.sealed import draw as D
+    s, sc = D.draw(5, POOL, 2, 4)[0]
+    monkeypatch.setenv("STUB_BAD_SCORE", f"{s}/{sc}")
+    assert _sealed(repo) == 32
+    assert "REFUSED: finish:" in capsys.readouterr().err
+    run = _run_dir(repo)
+    assert not (run / "table").exists() and not (run / "docs" / "TEST_REPORT.md").exists() and not (run / "score_table.md").exists()
+    k = _ledger_kinds(repo)
+    assert k.count("sealed_finish_failed") == 1 and "sealed_done" not in k
+    fl = [l for l in G.read_ledger(repo) if l["kind"] == "sealed_finish_failed"][0]
+    assert fl["run"] == "seed5" and fl["code"] == 3 and "floor" in fl["line"]
+    before, kinds_before = _snapshot(run), [x for x in k if x != "sealed_finish_failed"]
+    assert _sealed(repo, resume=True) == 32
+    assert "REFUSED: finish:" in capsys.readouterr().err
+    assert _snapshot(run) == before                              # no stage log written, no marker touched: nothing ran again
+    k2 = _ledger_kinds(repo)
+    assert [x for x in k2 if x != "sealed_finish_failed"] == kinds_before and "sealed_done" not in k2
+
+
+def test_k11_the_checker_decides(repo, monkeypatch, capsys):
+    import re
+    real = DR.RP.render
+
+    def one_figure_changed(t):
+        txt = real(t)
+        m = re.search(r"(\d+\.\d\d)( dB<!--n test rows)", txt)
+        return txt.replace(m.group(0), f"{float(m.group(1)) + 0.01:.2f}{m.group(2)}", 1)
+
+    monkeypatch.setattr(DR.RP, "render", one_figure_changed)
+    assert _sealed(repo) == 32
+    err = capsys.readouterr().err
+    assert "REFUSED: finish:" in err and "check_report" in err
+    run = _run_dir(repo)
+    assert "REFUSED" in (run / "docs" / "check_report.txt").read_text()
+    assert not (run / "docs" / "TEST_REPORT.md").exists()
+    assert "sealed_done" not in _ledger_kinds(repo)
+
+
+def test_k10b_a_table_that_exits_non_zero_stops_the_finish(repo, monkeypatch, capsys):
+    monkeypatch.setattr(DR.TB, "main", lambda argv=None: (print("REFUSED: made-up table refusal", file=sys.stderr), 3)[1])
+    assert _sealed(repo) == 32
+    assert "REFUSED: finish: made-up table refusal" in capsys.readouterr().err
+    run = _run_dir(repo)
+    assert not (run / "docs" / "TEST_REPORT.md").exists() and not list(run.glob("**/*.pending"))
+    k = _ledger_kinds(repo)
+    assert k.count("sealed_finish_failed") == 1 and "sealed_done" not in k
