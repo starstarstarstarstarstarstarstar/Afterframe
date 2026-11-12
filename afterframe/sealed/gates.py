@@ -126,6 +126,10 @@ def g3(repo, rec, tag_repo=None, strict=False):
     rc, st = git(repo, "status", "--porcelain", "--untracked-files=" + ("all" if strict else "no"))
     if st:
         raise Refusal("G3", f"files differ from the frozen commit ({st.splitlines()[0].strip()}; {len(st.splitlines())} in all)")
+    rc, un = git(repo, "status", "--porcelain", "--untracked-files=all")
+    stray = [ln[3:] for ln in un.splitlines() if ln.startswith("?? ") and ln[3:].rstrip('"').endswith((".py", ".pth"))]
+    if stray:                      # the driver and the finish run from this checkout with it on the import path
+        raise Refusal("G3", f"untracked code the freeze never covered: {stray[0]} ({len(stray)} .py/.pth file(s) in all)")
 
 
 def g4(seed_text):

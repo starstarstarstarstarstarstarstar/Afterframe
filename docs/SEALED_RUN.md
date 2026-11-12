@@ -147,3 +147,18 @@ and no training photo, and refuses (exit 2, naming the file, no `scores.json`) w
 has no files. The render stage opens test photos for exactly one thing: the capped camera nudge of `align.refine_test_pose`, the evaluator's own
 step with the same cap for every method. On the GPU two renders of one model are NOT bit-identical (repeat noise: docs/RUN_DEV.md), which is why the
 seal is "hash, then score the hashed files" and never "render again and compare". `DIR` is given by the caller (52c passes `<run>/scenes/<key>/renders`).
+
+## Part D: what is checked before the draw, and what a stage inherits (step 52e)
+`preflight` (driver.py) runs on every fresh launch (first run and `--rerun`, not `--resume`) after gates G1-G6 and before the folder
+check, any clone or any ledger line. It reads `sealed_recipe.json` from the FREEZE COMMIT (`git show <sha>:sealed_recipe.json`, the
+sha the gates established; never the working tree; none there = `REAL_RECIPE`). It refuses with exit 31 and one line
+`REFUSED: preflight: <what>; nothing was drawn, nothing was written` when: (P1) the file is not JSON, `methods` is not a non-empty list
+of strings, or one of fetch / cameras / chain / score is missing or not a non-empty list of strings; (P2) a stage is `NOT_WIRED`;
+(P3) a stage token starting with `{code}/` names a file that is not at the freeze commit. Nothing is written, so an identical second
+launch gives the same refusal and consumes no rerun number. The in-loop exit-97 handling stays as a second line of defence.
+
+A stage runs with ONLY these names from the launching shell (`ENV_KEEP`): `PATH HOME USER LOGNAME LANG LC_ALL LC_CTYPE TZ TMPDIR
+CUDA_HOME CUDA_VISIBLE_DEVICES XDG_CACHE_HOME TORCH_HOME`, plus `PYTHONPATH=<clone>`, `PYTHONDONTWRITEBYTECODE=1`, `SEALED_RUN=1`,
+`AFTERFRAME_SEALED_RUN=<run folder>` set by the driver. In a rehearsal the made-up stages' `STUB_*` switches pass too; in a real run
+they are dropped. `<run>/env.json` ({"kept": {name: value}, "set": {name: value}, "dropped": [names]}) is written once at the start; a dropped
+variable's value is written nowhere. Gate G3 also refuses a launching checkout holding an untracked, not-ignored `.py` or `.pth` file.
