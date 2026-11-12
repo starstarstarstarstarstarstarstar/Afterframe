@@ -177,16 +177,28 @@ NERFBUSTERS_WRAPPER = "nerfbusters-dataset"
 NERFBUSTERS_ALL = ("aloe", "art", "car", "century", "flowers", "garbage", "picnic", "pikachu", "pipe", "plant", "roses", "table")
 
 
+_PZ = None
+
+
+def _load_pz():
+    """The byte-range library, loaded once (tests replace its HttpReader on this module)."""
+    global _PZ
+    if _PZ is None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("fetch_partial_zip", Path(__file__).with_name("fetch_partial_zip.py"))
+        pz = importlib.util.module_from_spec(spec)
+        sys.modules["fetch_partial_zip"] = pz
+        spec.loader.exec_module(pz)
+        _PZ = pz
+    return _PZ
+
+
 def fetch_nerfbusters(scenes: list[str], roles, max_gb: float, dry_run: bool = False, out=None, sparse=None) -> dict:
     """Gate every scene through check_allowed, then fetch only those scenes' byte spans."""
     for s in scenes:
         check_allowed("nerfbusters", s, roles)
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location("fetch_partial_zip", Path(__file__).with_name("fetch_partial_zip.py"))
-    pz = importlib.util.module_from_spec(spec)
-    sys.modules["fetch_partial_zip"] = pz
-    spec.loader.exec_module(pz)
+    pz = _load_pz()
     out = Path(out) if out else ROOT / "data" / "nerfbusters"
     prefixes = [f"{NERFBUSTERS_WRAPPER}/{s}/" for s in scenes]
     reader = pz.HttpReader(NERFBUSTERS_URL)
@@ -207,6 +219,22 @@ def fetch_nerfbusters(scenes: list[str], roles, max_gb: float, dry_run: bool = F
                         "manifest_md5": pz.manifest_md5(sub, f"{NERFBUSTERS_WRAPPER}/{s}/")}
     shutil.rmtree(out / "_extract")
     return {**rep, "scenes": manifests}
+
+
+# Mip-NeRF 360 extra scenes: ONE 4.49 GB zip holding both pool scenes (flowers, treehill). Its inner layout is unknown until the
+# day (the zip may not be listed before the freeze): each scene's folder is found by name, depth <= 1, and refused unless unique.
+MIPNERF360_EXTRA_URL = "https://storage.googleapis.com/gresearch/refraw360/360_extra_scenes.zip"
+
+
+def fetch_mipnerf360_extra(scenes: list[str], roles, max_gb: float, dry_run: bool = False, out=None, sparse=None) -> dict:
+    """Role check of EVERY scene first, only then a reader is made and the scenes' byte spans are fetched."""
+    for s in scenes:
+        check_allowed("mipnerf360_extra", s, roles)
+    pz = _load_pz()
+    out = Path(out) if out else ROOT / "data" / "mipnerf360_extra"
+    sparse = Path(sparse) if sparse else ROOT / "runs" / "fetch" / "mipnerf360_extra.sparse"
+    reader = pz.HttpReader(MIPNERF360_EXTRA_URL)
+    return pz.run_scenes(reader, scenes, sparse, out, max_gb * 1e9, dry_run=dry_run)
 
 
 def unpack_zip(archive: Path, target: Path) -> int:
@@ -245,6 +273,10 @@ def main() -> None:
     if a.dataset == "nerfbusters":
         sparse = ctx.run_dir / "cache" / "nerfbusters.sparse" if ctx is not None else None     # every cache inside the run folder too
         print(json.dumps(fetch_nerfbusters(a.scenes, roles, a.max_gb, dry_run=a.dry_run, out=out, sparse=sparse), indent=1))
+        return
+    if a.dataset == "mipnerf360_extra":
+        sparse = ctx.run_dir / "cache" / "mipnerf360_extra.sparse" if ctx is not None else None
+        print(json.dumps(fetch_mipnerf360_extra(a.scenes, roles, a.max_gb, dry_run=a.dry_run, out=out, sparse=sparse), indent=1))
         return
     for s in a.scenes:
         for url in sources(a.dataset, s):

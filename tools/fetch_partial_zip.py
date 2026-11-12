@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Fetch only chosen top-level folders of a remote zip by HTTP Range, never touching the others (step 15).
+"""Fetch only chosen folders of a remote zip by HTTP Range, never touching the others (step 15; library only since step 52g).
 
-    tools/fetch_partial_zip.py URL --prefix aloe/ --prefix art/ --sparse runs/fetch/x.sparse --target data/x
+This file is a LIBRARY for tools/fetch_data.py. It has NO command line: `main()` reads no argument, opens no file and no
+socket, prints one REFUSED line and exits 2. Reason: one archive (Nerfbusters) mixes DEV / VAL scenes with sealed TEST-pool
+scenes, and a command line here checked no role. Use `tools/fetch_data.py DATASET SCENE [SCENE ...]`, which asks the door first.
 
-Why: a dataset ships as one archive that mixes scenes we may use with sealed TEST-pool scenes. Downloading the
+Why byte ranges: a dataset ships as one archive that mixes scenes we may use with sealed TEST-pool scenes. Downloading the
 archive would put the sealed scenes on disk. A zip is addressable member by member, so we read only
   1. the end record / ZIP64 records / central directory (metadata: names, sizes, offsets; no member data),
   2. the byte span of each wanted member.
@@ -13,7 +15,6 @@ thing reported about them is how many top-level folders there are. Standard libr
 """
 from __future__ import annotations
 
-import argparse
 import hashlib
 import importlib.util
 import json
@@ -358,17 +359,85 @@ def run(reader: Reader, prefixes, sparse, target, max_bytes: float = 9e9, log=pr
     return rows, {"planned": planned, "per": per, "ranges": n}
 
 
+def scene_prefixes(members: list[Member], scenes, max_depth: int = 1) -> dict[str, str]:
+    """scene -> its folder prefix (ends with `/`), found WITHOUT knowing the archive's layout. Pure.
+
+    A candidate is a folder path whose LAST component is exactly the scene name and which has at most `max_depth`
+    components before it. A plain file, `S_old/`, `xS/`, `S.bak/` or another letter case is no candidate. Exactly one
+    candidate is needed; none or several is a SystemExit. No text here ever holds the name of an unwanted member."""
+    folders: set[tuple[str, ...]] = set()
+    for m in members:
+        parts = m.name.split("/")[:-1]          # a member's folders; the last part is the file (or empty for a folder entry)
+        for k in range(1, len(parts) + 1):
+            folders.add(tuple(parts[:k]))
+    out: dict[str, str] = {}
+    for s in scenes:
+        found = sorted(f for f in folders if f[-1] == s and len(f) - 1 <= max_depth)
+        if not found:
+            raise SystemExit(f"BLOCKED: scene {s}: no folder of that name in the archive (depth <= {max_depth})")
+        if len(found) > 1:
+            raise SystemExit(f"BLOCKED: scene {s}: {len(found)} folders of that name in the archive")
+        out[s] = "/".join(found[0]) + "/"
+    return out
+
+
+PHOTO_EXT = (".jpg", ".jpeg", ".png")
+
+
+def run_scenes(reader: Reader, scenes, sparse, target, max_bytes: float, log=print, min_photos: int = 20,
+               dry_run: bool = False, chunk: int = CHUNK) -> dict:
+    """Fetch whole scene folders whose layout is not known: find each folder, the same plan / cap / fetch / seal check /
+    extract as `run`, then move each scene to target/<scene> with the wrapper stripped. Returns {scene: {files, bytes,
+    manifest_md5}} (plus planned / ranges)."""
+    import shutil
+
+    scenes = list(scenes)
+    target = Path(target)
+    idx = read_index(reader)
+    log(f"archive {idx.total} B, {len(idx.members)} members")
+    pref = scene_prefixes(idx.members, scenes)
+    for s in scenes:                                            # every refusal below comes before any member data is asked for
+        if (target / s).exists():
+            raise SystemExit(f"REFUSED: {target / s} already exists")
+    prefixes = [pref[s] for s in scenes]
+    spans = plan(idx.members, prefixes)
+    for s in scenes:
+        log(f"plan {s}: {sum(m.end - m.header_offset for m in idx.members if m.name.startswith(pref[s]))} B")
+    planned = sum(b - a for a, b in spans)
+    log(f"planned total {planned} B in {len(spans)} span(s)")
+    if planned > max_bytes:
+        raise SystemExit(f"STOP: planned {planned} B exceeds the cap of {max_bytes:.0f} B")
+    if dry_run:
+        return {"planned": planned, "scenes": {}}
+    tmp = target / "_extract"
+    try:
+        fetch(reader, spans, sparse, chunk=chunk, log=None, meta=(idx.cd_start, idx.meta))
+        n, bad = seal_check(reader.ledger, idx.members, prefixes)
+        if bad:
+            raise SystemExit(f"SEAL BROKEN: {bad} of {n} requested ranges touch a non-wanted member")
+        log(f"SEAL OK: 0 of {n} requested ranges touch a non-wanted member")
+        rows = extract(sparse, prefixes, tmp)
+        for s in scenes:                                        # all checks first: nothing is moved if one scene fails
+            img = tmp / pref[s] / "images"
+            have = sum(1 for f in img.iterdir() if f.is_file() and f.name.lower().endswith(PHOTO_EXT)) if img.is_dir() else 0
+            if have < min_photos:
+                raise SystemExit(f"BLOCKED: scene {s}: images/ holds {have} photos, fewer than {min_photos}")
+        scene_rep = {}
+        for s in scenes:
+            shutil.move(str(tmp / pref[s]), str(target / s))
+            sub = [r for r in rows if r["name"].startswith(pref[s]) and not r["name"].endswith("/")]
+            scene_rep[s] = {"files": len(sub), "bytes": sum(r["size"] for r in sub), "manifest_md5": manifest_md5(sub, pref[s])}
+            log(f"scene {s}: {scene_rep[s]['files']} files, {scene_rep[s]['bytes']} B")
+        return {"planned": planned, "ranges": n, "scenes": scene_rep}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("url")
-    ap.add_argument("--prefix", action="append", required=True)
-    ap.add_argument("--sparse", required=True)
-    ap.add_argument("--target", required=True)
-    ap.add_argument("--max-gb", type=float, default=9.0)
-    ap.add_argument("--dry-run", action="store_true")
-    a = ap.parse_args()
-    rows, rep = run(HttpReader(a.url), a.prefix, a.sparse, a.target, a.max_gb * 1e9, dry_run=a.dry_run)
-    print(json.dumps({"files": len(rows), **{k: v for k, v in rep.items() if k != "per"}}))
+    """No command line. Reads nothing, opens nothing; whatever the arguments are (also none, also --help)."""
+    print("REFUSED: fetch_partial_zip has no command line: use tools/fetch_data.py DATASET SCENE [SCENE ...], "
+          "which checks every scene's role first", file=sys.stderr)
+    raise SystemExit(2)
 
 
 if __name__ == "__main__":
