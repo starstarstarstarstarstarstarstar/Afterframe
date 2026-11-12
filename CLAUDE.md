@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-11 22:20 — owner added the cloned-repo permission rule (22:08); 52g on main; 59b / 52d / 60 (MapAnything) running; nothing frozen; resume `pq-20261111-stages`.
+**Last updated:** 2026-11-11 22:12 — owner added the cloned-repo permission rule (22:08); 52g on main; 59b / 52d / 60 (MapAnything) running; nothing frozen; resume `pq-20261111-stages`.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -32,7 +32,7 @@ only tester · static places first (moving scenes = measurement-only lane).
     `afterframe/sealed/{driver,report,score_file,table}.py`, `tests/test_sealed_{score_file,table,seeds}.py` — do not touch.
   - **52d** worktree `.pq/wt/pq44` (branch `pq52-sealed-recipe`, `5324a2a` at 22:01, dirty), started 21:57:
     `registry.dev_only(name, tool)` and no folder glued from a scene name. Edit nothing in that worktree while it runs.
-  - **60** main, started 22:17: the FIRST candidate built from a cloned repository (MapAnything, Apache checkpoint, "A3m"):
+  - **60** main, started 23:12: the FIRST candidate built from a cloned repository (MapAnything, Apache checkpoint, "A3m"):
     clone `third_party/map-anything`, environment `third_party/envs/mapanything`, `afterframe/poses/ff_mapanything.py` writing
     the same .npz as `ff_da3.py`, then A3's known answer B1 on garden through the GPU queue. Nothing trained, nothing scored.
     Plain downloads only (clone, packages, one checkpoint). It may hand back BLOCKED "job queued".
