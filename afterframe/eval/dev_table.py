@@ -25,6 +25,7 @@ import numpy as np
 
 from afterframe.eval import bootstrap as B
 from afterframe.eval import curves as C
+from afterframe.eval import failure_cause as FC
 from afterframe.eval import metrics as M
 
 NULLS = ("floor", "N0", "N1", "N1x4")
@@ -38,6 +39,11 @@ MIN_SCENES_BAND = 3       # PREREG section 19, S7
 PERCENTILES = (25, 50, 75)  # PREREG section 17
 LOG_DIR = "runs/queue/logs"
 STOCK_KEYS = ("stock_refposes", "stock")
+
+
+# docs/REPORT_FORMAT.md section 9: units for tools/check_report.py (a leaf name -> unit); every score in this file is a PSNR in dB
+UNITS = {k: "dB" for k in ("psnr", "refined", "colour", "raw", "oracle", "stock_ref", "sigma", "per_scene_sd", "a1_mean", "null_mean",
+                           "mean", "lo", "hi", "gain_db", "guard_diff_db")}
 
 
 class DevTableError(Exception):
@@ -142,28 +148,68 @@ def summarise_arm(data, label="") -> dict:
             "a1_failed": bool(meta.get("a1_failed")), "registered": meta.get("registered"), "given": meta.get("given"),
             "depth_source_masks": meta.get("depth_source_masks"), "capture_kind": meta.get("capture_kind"),
             "rule": si.get("rule"), "ratios": {k: v for k, v in si.items() if k.startswith("ratio")},
-            "n_test": meta.get("n_test"), "git": meta.get("git"), "pictures": meta.get("pictures", [])}
+            "n_test": meta.get("n_test"), "git": meta.get("git"), "pictures": meta.get("pictures", []),
+            "floor_evidence": meta.get("floor_evidence"), "mask_dir": meta.get("mask_dir")}
 
 
 # ------------------------------------------------------------------------------------------------ collecting arms
 def classify_missing(row, root) -> dict:
-    """No scores.json: 'A1 failed - floor not scored' when the queue log of the job carries the chain's exit-4 line
-    (tools/a1_dev_chain.sh: `FAILED <name> <arm> <seed>: only N photos registered (< 3) ...`); other FAILED / REFUSED
-    lines are shown as such; otherwise pending. Only DEV rows reach here."""
+    """No scores.json. Reads the job's queue log and says WHICH kind of "no score" this is (PREREG section 4):
+      a1_failed_floor_unscored  the chain's exit-4 line `FAILED <name> <arm> <seed>: only N photos registered` (the floor is due)
+      environment_failure       an out-of-memory error with the OTHER processes on the card above 3,072 MiB: re-run, never counted
+      scorer_failed             ours: `FAILED ...: scoring`, an evaluator traceback, or `FAILED ...: cannot read own cameras`
+      job_failed                another FAILED / REFUSED line, cause unknown
+      pending                   nothing wrong yet; a training that failed ONCE (out of memory beside <= 3,072 MiB, or the training line)
+                                is still pending: the floor needs two (floor_dev decides), the note says so
+    Only DEV rows reach here."""
     log = Path(root) / LOG_DIR / f"{row['job']}.log"
     if _exists(log):
-        for ln in _read(log).splitlines():
+        text = _read(log)
+        for ln in text.splitlines():
             if ln.startswith(f"FAILED {row['name']} {row['arm']} {row['seed']}: only"):
                 return {"status": "a1_failed_floor_unscored", "note": ln.strip()}
-        for ln in _read(log).splitlines():
+        c = FC.classify(text)
+        if c["kind"] == "oom_environment":
+            return {"status": "environment_failure", "note": FC.describe(c)}
+        if c["kind"] == "scorer_failed" or (c["kind"] == "cameras_failed" and "cannot read own cameras" in (c["line"] or "")):
+            return {"status": "scorer_failed", "note": c["line"]}
+        if c["kind"] in FC.COUNTED:
+            return {"status": "pending", "note": f"job {row['job']}; failed once ({FC.describe(c)}): a second failure is needed for a floor"}
+        for ln in text.splitlines():
             if ln.startswith(("FAILED ", "REFUSED ")):
                 return {"status": "job_failed", "note": ln.strip()}
     return {"status": "pending", "note": f"job {row['job']}"}
 
 
+def _capped(row, root, summary) -> bool:
+    """The arm's mask folder holds `capped_reference.json` (a reference from a capped model: PREREG section 3)."""
+    try:
+        md = summary.get("mask_dir")
+        if md:
+            d = Path(md) if Path(md).is_absolute() else Path(root) / md
+        else:
+            from afterframe.eval import refgeom_scene
+            d = Path(root) / refgeom_scene.arm_dirs(row["name"], "runs/refgeom")[row["arm"]]
+        return (d / "capped_reference.json").exists()
+    except Exception:
+        return False
+
+
+def _evidence_words(ev) -> str:
+    out = []
+    for e in ev or []:
+        if e.get("kind") == "E1":
+            out.append(f"only {e['value']} photos registered")
+        elif e.get("kind") == "E2":
+            out.append("training failed in two queue jobs")
+        elif e.get("kind") == "E3":
+            out.append("no reconstruction in two camera runs")
+    return "; ".join(out) or "evidence not recorded"
+
+
 def collect(rows, reg, root=".") -> dict:
-    """arms[(scene, arm, seed)] = {status, ...}. Expected keys: every usable DEV scene x both arms at seed 0, plus seeds
-    1 and 2 of the off-path arm for the seed scenes."""
+    """arms[(scene, arm, seed)] = {status, state, ...}. Expected keys: every usable DEV scene x both arms at seed 0, plus seeds
+    1 and 2 of the off-path arm for the seed scenes. `state` is the word the table prints (STATE_WORDS / state_word)."""
     refuse_non_dev(rows, reg)
     by_key = {(r["name"], r["arm"], r["seed"]): r for r in rows}
     want = [(n, a, 0) for n in reg.dev() for a in ARMS] + [(n, "off_path", s) for n in reg.seed_scenes() for s in (1, 2)]
@@ -172,13 +218,15 @@ def collect(rows, reg, root=".") -> dict:
         row = by_key.get(key)
         if row is None:
             arms[key] = {"status": "not_submitted"}
-            continue
-        sp = Path(root) / row["out"] / "scores.json"
-        if _exists(sp):
-            s = summarise_arm(json.loads(_read(sp)), f"{key[0]}/{key[1]}/seed{key[2]}")
-            arms[key] = {"status": "scored", "job": row["job"], "out": row["out"], "summary": s}
         else:
-            arms[key] = {**classify_missing(row, root), "job": row["job"], "out": row["out"]}
+            sp = Path(root) / row["out"] / "scores.json"
+            if _exists(sp):
+                s = summarise_arm(json.loads(_read(sp)), f"{key[0]}/{key[1]}/seed{key[2]}")
+                arms[key] = {"status": "scored", "job": row["job"], "out": row["out"], "summary": s,
+                             "capped_reference": _capped(row, root, s)}
+            else:
+                arms[key] = {**classify_missing(row, root), "job": row["job"], "out": row["out"]}
+        arms[key]["state"] = state_word(arms[key])
     return arms
 
 
@@ -544,7 +592,7 @@ def build(manifest, root=".", reg=None) -> dict:
         raise DevTableError("docs/PREREG.md section 7 no longer names 'refined' as the headline variant: the builder's HEADLINE is stale")
     reh = rehearsals(arms, sigma)
     slots = {"S1": slot_s1(root), "S2": slot_s2(root), "S3": s3, "S4": slot_s4(sb), "S5": slot_s5(reg), "S7": slot_s7(t2)}
-    return {"n_arms_expected": sum(1 for k in arms if k[2] == 0), "n_arms_scored": n_main,
+    return {"set": "DEV", "units": UNITS, "n_arms_expected": sum(1 for k in arms if k[2] == 0), "n_arms_scored": n_main,
             "n_extra_expected": sum(1 for k in arms if k[2] > 0), "n_extra_scored": n_extra,
             "dev_scenes": reg.dev(), "seed_scenes": reg.seed_scenes(), "val_names": reg.val_names(),
             "arms": {f"{k[0]}/{k[1]}/seed{k[2]}": {kk: vv for kk, vv in a.items() if kk != "summary"} | (
@@ -570,12 +618,26 @@ def f2(v, nd=2):
     return "-" if v is None else f"{v:.{nd}f}"
 
 
+STATE_WORDS = ("scored", "floor (failed: <evidence>)", "environment failure \u2014 re-run needed", "scorer failed (ours)",
+               "pending (<job id>)", "not submitted")
 STATUS_TEXT = {"pending": "pending", "not_submitted": "not submitted", "job_failed": "job failed",
-               "a1_failed_floor_unscored": "A1 failed - floor not scored yet"}
+               "a1_failed_floor_unscored": "A1 failed - floor not scored yet",
+               "environment_failure": "environment failure \u2014 re-run needed", "scorer_failed": "scorer failed (ours)"}
+
+
+def state_word(a) -> str:
+    """The one phrase a table cell and table.json carry for an arm (PREREG section 4: a failure is recorded as one)."""
+    if a["status"] == "scored":
+        sm = a["summary"]
+        w = f"floor (failed: {_evidence_words(sm.get('floor_evidence'))})" if sm.get("a1_failed") else "scored"
+        return w + (" - capped reference" if a.get("capped_reference") else "")
+    if a["status"] == "pending":
+        return f"pending ({a['job']})"
+    return STATUS_TEXT.get(a["status"], a["status"])
 
 
 def _cell(a):
-    return STATUS_TEXT.get(a["status"], a["status"]) + (f" ({a['job']})" if a["status"] in ("pending",) else "")
+    return a.get("state") or state_word(a)
 
 
 def render_page(t, manifest_arg="runs/a1/manifest.tsv", out_arg="runs/dev_table") -> str:
@@ -584,6 +646,12 @@ def render_page(t, manifest_arg="runs/a1/manifest.tsv", out_arg="runs/dev_table"
     L.append(f"Status: **{t['n_arms_scored']} of {t['n_arms_expected']} arms scored, {t['n_extra_scored']} of {t['n_extra_expected']} extra seed runs.** "
              "This is DEV only, one seed per scene except table 3, and the table decides nothing by itself: nothing here is a "
              "verdict, a freeze or a VAL/TEST number. Generated by `afterframe/eval/dev_table.py`; every cell comes from a file listed at the end.\n")
+    L.append("What a cell without a score says (PREREG section 4; `table.json` carries the same words as `state`): **scored** a score file exists "
+             "(\"capped reference\" added when the arm's mask folder holds `capped_reference.json`) · **floor (failed: evidence)** A1 produced no model "
+             "(only N photos registered / no reconstruction in two camera runs / training failed in two queue jobs) and the scene is scored as the mean-colour floor · "
+             "**environment failure \u2014 re-run needed** an out-of-memory error while OTHER programs held more than 3,072 MiB of the card: not the method's failure, never counted, run again · "
+             "**scorer failed (ours)** the evaluator or its file reading broke after a model existed: our bug, not the method's · "
+             "**pending (job id)** waiting, running, or failed once (a second counted failure is needed) · **not submitted** no row in the manifest.\n")
     L.append(f"Usable DEV scenes from the registry ({len(t['dev_scenes'])}): {', '.join(t['dev_scenes'])}.  "
              f"Seed scenes (computed by `sfm_dev.seed_scenes`): {', '.join(t['seed_scenes'])}.\n")
     L.append(f"Headline variant (PREREG section 7, quoted): \"{t['headline_sentence']}\" Scores are in dB and every per-image PSNR was capped at 60 dB before any mean. "
@@ -601,18 +669,19 @@ def render_page(t, manifest_arg="runs/a1/manifest.tsv", out_arg="runs/dev_table"
         on = t["arms"][f"{r['scene']}/on_path/seed0"]
         if off["status"] == "scored":
             ratio = ", ".join(f"{k.replace('ratio_', '')} {v:.2f}" for k, v in r["ratios"].items()) or "-"
-            a1 = "A1 failed -> floor: " if r["a1_failed"] else ""
+            a1 = f"A1 failed -> {off['state'].split(' - capped')[0]}: " if r["a1_failed"] else ""
             a1 += " / ".join(f2(r["a1"][k]) for k in VARIANTS)
             bn = f"{f2(r['best_null']['psnr'])} ({r['best_null']['name']})" if r["best_null"] else "-"
             placed = f"{r['registered']} / {r['given']}" if r["registered"] is not None else "-"
             fc = f2(r["false_claim"], 3)
-            cells = [r["scene"], r["capture_kind"], str(r["depth_source"]), f"{r['rule']} {ratio}", str(r["n_primary"]), a1, bn,
+            cells = [r["scene"] + (" (capped reference)" if off.get("capped_reference") else ""), r["capture_kind"], str(r["depth_source"]), f"{r['rule']} {ratio}", str(r["n_primary"]), a1, bn,
                      f2(r["oracle"]), f2(r["stock_ref"]), "", f"{f2(r['lpips_a1'], 3)} / {f2(r['lpips_null'], 3)}", placed, fc]
         else:
             cells = [r["scene"], r["capture_kind"], "-", "-", "-", f"off-path: {_cell(off)}", "-", "-", "-", "", "-", "-", "-"]
         if on["status"] == "scored":
             g = r["guard"]
-            cells[9] = ("A1 failed -> floor: " if g["a1_failed"] else "") + f"{f2(g['psnr'])} (n={g['n']})"
+            cells[9] = (f"A1 failed -> {on['state'].split(' - capped')[0]}: " if g["a1_failed"] else "") + f"{f2(g['psnr'])} (n={g['n']})" + \
+                (" (capped reference)" if on.get("capped_reference") else "")
         else:
             cells[9] = f"on-path: {_cell(on)}"
         L.append("| " + " | ".join(cells) + " |")

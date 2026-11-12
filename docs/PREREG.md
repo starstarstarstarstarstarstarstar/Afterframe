@@ -392,6 +392,40 @@ Laser-scanned scenes: accuracy, completeness and F-score at 1, 2 and 5 cm after 
 of §7 only (no fitting of geometry to the scan); camera-path error. Owner footage: 12 taped distances — the
 odd-numbered ones set the scale, the even-numbered ones are the check.
 
+**Additions of 2026-11-11 19:20 — written before any geometry number existed for any method on any scene, before
+any mark was clicked and with no tape sheet seen (draft: the owner may overturn them).** The paragraph above names
+the measures and not what is measured; these lines fix it.
+- **The method's geometry** is what its own depth render shows from its own training cameras: for each training
+  camera the method renders expected depth at the scoring image size; a pixel counts if its accumulated opacity is
+  0.5 or more; its point is back-projected with the method's own camera and moved into the reference frame by the
+  camera-based alignment of §7 — nothing else moves it. One rule for every method. A method that cannot render
+  depth is reported "geometry: no depth render" and has no number.
+- **Where it is judged: only where the laser has an answer.** A method pixel is scored if the evaluator's laser
+  depth map for that training camera (the map of §3, see-through rule included) has a point at that pixel.
+  *Accuracy at τ* = the share of scored method points whose nearest laser point is within τ. *Completeness at τ* =
+  the share of laser points seen by at least 2 training cameras (the §3 rule) whose nearest method point is within
+  τ. *F* = their harmonic mean. τ = 1, 2 and 5 cm. Both clouds are thinned to one point per 5 mm cell before any
+  distance is taken (written down because density changes completeness). Per scene only: nothing is pooled over
+  fewer than 3 laser scenes.
+  *Addition of 2026-11-11 19:41, written before the instrument existed and before any geometry number:* "one
+  point per 5 mm cell" left open WHICH point. It is the mean position of the points that fall in the cell; the
+  cells are the axis-aligned grid of the reference frame (cell index = floor(coordinate / 0.005 m)). The result
+  does not depend on the order of the points.
+- **Camera-path error**: after the §7 alignment, the root-mean-square and the largest distance between the
+  method's training-camera positions and the reference ones, in centimetres, beside the length of the path, and
+  the median rotation difference in degrees. The alignment is fitted on these same cameras, so this is a residual
+  and is called one.
+- **Descriptive only.** Geometry numbers get no §10 label and decide nothing in §13. They are printed for A1 and
+  for every entrant on every laser scene of the set being reported.
+- **Tape (owner footage).** Each numbered mark is clicked in at least 3 pass-A frames and triangulated with the
+  method's own cameras; the click file is hashed into the ledger before the tape sheet leaves the phone. A mark
+  whose reprojection residual is above 4 pixels at the scoring size is dropped and listed; a distance with a
+  dropped end is "not measured", never guessed. Scale = the one factor that minimises the squared error on the
+  odd-numbered distances. Check = the even-numbered distances: error in cm and in % each, their median and their
+  largest. The tape's own repeatability (the two measures of each distance) is printed beside them, and a check
+  error no larger than it is reported as "within the tape". The 4-pixel line and the 3-frame line are not moved
+  after a click exists.
+
 ## 16. User test
 As in `docs/PLAN.md`, Stage 5c, with the design fixed in code (`afterframe/study`, `docs/STUDY.md`; written and
 tested on 2026-11-11, before any place was chosen or reconstructed and before any answer existed).
@@ -443,6 +477,27 @@ the first search for places returned 0 usable of 25 probed (`docs/STUDY_PLACES.m
   changed to get a place through. A place whose exploring started before the stop is flagged "partly seen" and the
   result is given with and without it. A place that still cannot be shown lowers its arm's count (below 4 = "not
   testable"). The number of problem lines per arm is reported beside the results.
+- **A stop after exploring has started** (added 2026-11-11 19:55, before any sitting, any real place and any answer;
+  draft: the owner may overturn it). Two things stop a place once its clock is running: the player itself says
+  "cannot play" (an error message from the player page), or the participant presses the one written key
+  combination for "technical problem" (Ctrl + Shift + P; shown once on the instruction page, never on the explore
+  screen). Both are handled alike: the player is removed, one line is logged (place, arm, reason, seconds explored;
+  reason "reported by the participant" for the key), no answer is recorded, the place is flagged "partly seen" and
+  is offered again with the same arm after the cause is fixed. A stop can therefore never change which arm a place
+  gets or remove a place, and the number of such lines per arm and per reason is reported beside the results.
+  Nothing else stops a place: there is no silent watchdog that decides a picture "looked frozen".
+- **What each arm is built from on a two-pass capture** (added 2026-11-11 20:00, before any place was prepared;
+  draft: the owner may overturn it). One clip per place, made by the rule above from pass A, is the ONLY input of
+  all three arms: V plays that clip; A is what `afterframe make` at the frozen commit turns that clip into, opened
+  in the project's viewer; X is the stock pipeline's model (A1) of the same clip, cut to the same splat budget by
+  the same rule as A's bundle (slot S9), opened in the third-party viewer exactly as shipped. If the frozen
+  pipeline is A1 itself, X and A hold the same model and differ only in the viewer, and the report says so in
+  the sentence that gives the A-against-X result. Where a person starts in X and in A is the first camera of the
+  clip, looking the way it looked; nobody places a start by hand.
+  A place's questions never use the evaluator's masks except for the recognition item, which needs "filmed" and
+  "never filmed" photos: a pass B photo is "filmed" if at least 80% of its pixels with reference depth are
+  observed (section 3), "never filmed" if at most 20% are; photos in between are not used. A place without
+  reference geometry, or with fewer than 3 photos of either kind, has no recognition item (recorded, not padded).
 - **Size of the 360 clip.** 3840 × 1920 if the pre-flight page, in the browser used for the sittings and with the
   graphics card otherwise idle, shows under 2% dropped frames on two runs in a row; otherwise 2880 × 1440 for every
   place. Decided once, before the first sitting. If neither size passes, P runs at 2880 × 1440 and the dropped share
@@ -564,6 +619,18 @@ one of its depth pictures had been looked at, and its two numbers (5%, a 9×9 ne
 by the step that measured the problem. They were fixed on a synthetic two-wall test before the masks were
 rebuilt, and the rebuild moved courtyard's unknown share by 0.2 points. No method had been scored on
 courtyard, and no VAL or TEST laser scene had been opened, when the rule was fixed.
+The out-of-memory rule of §4 reads the error message's own list of other processes, and that list is
+incomplete (disclosed 2026-11-11 19:00; the 3,072 MiB line is not moved because of it). In both failures
+seen so far the listed numbers do not fill the card: garden's off-path training (job
+`20261111-194024-2bb215`) — card 24,074 MiB, the training 14,797, the listed others 3,694, free 1,096,
+leaving about 4,490 MiB held by something the message does not name; the evaluator's all-images training
+on aloe (job `20261111-195606-86b792`) — the training 16,650, the listed others 1,992, free 223, leaving
+about 5,210 MiB unnamed. The rule therefore undercounts the company a training had, which can only push a
+failure toward "counts against the method", never away from it. It is kept because the message's list is
+the one record written at the moment of failure that every method gets alike. The report must print the
+unnamed share beside any failure the rule counts, so a reader can weigh it (`failure_cause` does not
+compute it yet on 2026-11-11: open work, and a counted failure is not reported without it). The second failure above is the
+evaluator's own model, not a method's: it falls under §3 (capped reference), not under §4.
 
 ## 21. Moving scenes (Stage 4) — measured, never claimed
 - This lane is outside the sealed TEST and outside the verdict of section 10. Every moving-scene number is DEV,

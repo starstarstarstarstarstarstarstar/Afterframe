@@ -5,13 +5,14 @@
 #   a1_floor.sh --list            PRINT (never run) the command for every manifest row whose queue log carries the
 #                                 chain's exit-4 line `FAILED NAME ARM SEED: only N photos registered ...`
 # The tool decides from recorded evidence only (own-camera record, or two different queue logs with the training failure);
-# every log in runs/queue/logs with that training line is passed to it. Test hooks: A1FLOOR_REPO, A1FLOOR_PY, A1FLOOR_PYPATH.
+# every log in runs/queue/logs with that training line, and every runs/sfm/fleet*/<scene>_*_s<seed>*.log, is passed to it. Test hooks: A1FLOOR_REPO, A1FLOOR_PY, A1FLOOR_PYPATH.
 set -u
 REPO=${A1FLOOR_REPO:-/home/star/Projects/Afterframe}
 cd "$REPO" || exit 3
 PY=${A1FLOOR_PY:-.venv/bin/python}
 MAN=runs/a1/manifest.tsv
 LOGS=runs/queue/logs
+FLEET=runs/sfm         # camera-estimation logs: $FLEET/fleet*/<scene>_<arm>_s<seed>.log (E3; floor_dev checks the names itself)
 if [ "${1:-}" = "--list" ]; then
   [ -f "$MAN" ] || { echo "no manifest: $MAN"; exit 3; }
   while IFS=$'\t' read -r n a s out job rest; do
@@ -25,6 +26,8 @@ OUT=$(awk -F'\t' -v n="$NAME" -v a="$ARM" -v s="$SEED" '$1==n && $2==a && $3==s 
 [ -n "$OUT" ] || { echo "REFUSED $NAME $ARM $SEED: no row in $MAN"; exit 3; }
 JL=()
 for f in $(grep -lxF "FAILED $NAME $ARM $SEED: training" "$LOGS"/*.log 2>/dev/null); do JL+=(--job-log "$f"); done
+CL=()
+for f in "$FLEET"/fleet*/"${NAME}"_*_s"${SEED}"*.log; do [ -f "$f" ] && CL+=(--camera-log "$f"); done
 PYTHONPATH=${A1FLOOR_PYPATH:-$REPO} taskset -c 0-3 nice -n 10 $PY -m afterframe.eval.floor_dev --name "$NAME" --arm "$ARM" \
-    --seed "$SEED" --out "$OUT" "${JL[@]}" || exit $?
+    --seed "$SEED" --out "$OUT" "${JL[@]}" "${CL[@]}" || exit $?
 echo "A1FLOOR DONE $NAME $ARM $SEED"

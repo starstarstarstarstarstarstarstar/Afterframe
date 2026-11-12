@@ -136,3 +136,78 @@ Strips (photo | stock raw | N1 raw | oracle raw | novelty map: blue = near a tra
   diagnostic, not the A1 baseline.
 - Seeds 1 and 2 were NOT submitted (the orchestrator's dispatch said they are not part of this step).
 
+
+## garden - A1 (own cameras) beside stock-refposes (DEV, one scene, one seed, oracle-depth masks)
+
+Descriptive only: ONE scene, ONE seed, no verdict. **A1** = cameras estimated from the training photos alone, then the stock trainer (PREREG section 6 baseline). **stock-refposes** = the same trainer on the dataset's reference cameras (diagnostic; step 09). Both are scored on the SAME masks and the same test photos, test cameras = the reference test pose moved into the model's frame. 'what own cameras cost' = stock-refposes minus A1 (positive = A1 is worse).
+
+Source (sector): A1 `runs/a1/garden/sector/seed0/scores.json`, stock-refposes + step-09 nulls `runs/offpath/garden/sector/seed0/scores.json`.
+Source (every8): A1 `runs/a1/garden/every8/seed0/scores.json`, stock-refposes + step-09 nulls `runs/offpath/garden/every8/seed0/scores.json`.
+
+### sector: A1 fit, registered counts
+
+- registered 161 / given 161 (failed: none); A1 failed the scene: False
+- fit of reference -> A1 camera centres: photos used 161, centre residual median 0.00013 / max 0.00039 of the scene extent, scale 1.01380, determinant 1.000000 (unforced +1)
+- focal A1 961.15 px vs reference 961.41 px; pose nudge lr 0.001 x <= 100 steps; steps 30000, seed 0, git 7769fdd
+
+PSNR (dB) by novelty band; cells raw / refined. n = counting images.
+
+| row | 0-5 deg | 5-15 deg | 15-30 deg | 30-60 deg | 60+ deg | PRIMARY >=15 deg |
+|---|---|---|---|---|---|---|
+| stock-refposes | 26.26 / 26.24 | 23.70 / 23.99 | 22.00 / 22.48 | 21.40 / 21.73 | no data / no data | 21.77 / 22.20 |
+| A1 (own cameras) | 25.46 / 25.63 | 23.10 / 23.55 | 21.55 / 22.16 | 21.02 / 21.54 | no data / no data | 21.35 / 21.92 |
+| what own cameras cost | 0.80 / 0.60 | 0.60 / 0.44 | 0.45 / 0.32 | 0.39 / 0.19 | no data / no data | 0.42 / 0.28 |
+| n images | 16 | 24 | 22 | 12 | 0 | 23 |
+
+N1 (nearest frame re-projected through a depth source), refined=colour, raw / refined:
+
+| row | 0-5 deg | 5-15 deg | 15-30 deg | 30-60 deg | 60+ deg | PRIMARY >=15 deg |
+|---|---|---|---|---|---|---|
+| N1 on reference-camera depth (step 09) | 17.60 / 17.64 | 17.33 / 17.35 | 15.55 / 15.59 | 14.22 / 14.34 | no data / no data | 15.30 / 15.34 |
+| N1 on A1 depth and A1 cameras | 16.07 / 16.08 | 16.87 / 16.88 | 15.25 / 15.29 | 14.09 / 14.20 | no data / no data | 15.04 / 15.08 |
+| N1x4 on A1 depth and A1 cameras | 16.98 / 17.03 | 17.62 / 17.67 | 16.02 / 16.04 | 14.42 / 14.53 | no data / no data | 15.72 / 15.75 |
+
+Checks (as they came out):
+- **n/a** registered photos / given: 161 / 161; failed to register: none; A1 failed the scene: False
+- **PASS** A1 refined is not more than 0.3 dB ABOVE stock-refposes refined (same band): holds in every band with data (if it failed, the refinement - not the model - would be doing the work)
+- **n/a** raw vs refined gap (do-nothing nudge gain on reference cameras: 0.131 dB, HANDOFF step 08): >=15: A1 refined-raw +0.57 dB vs stock-refposes +0.43 dB; 0-5: A1 refined-raw +0.18 dB vs stock-refposes -0.02 dB; median test-camera centre shift in refinement 0.0043 neighbouring-camera spacings (max 0.0077), median rotation 0.018 deg
+- **PASS** floor is the lowest PSNR in every band (refined): holds in every band with data
+- **PASS** instrument: photo as a method = inf PSNR / LPIPS 0; shifted 2 px = finite drop: holds
+- pictures: `runs/a1/garden/sector/seed0/strips` (photo | A1 raw | A1 refined | stock-refposes refined | novelty map); a reader must check that the A1 panels look like the photo where the table says the dB is high, and that the cost row's sign agrees with which panel is closer.
+
+### every8: A1 fit, registered counts
+
+- registered 161 / given 161 (failed: none); A1 failed the scene: False
+- fit of reference -> A1 camera centres: photos used 161, centre residual median 0.00016 / max 0.00038 of the scene extent, scale 0.99823, determinant 1.000000 (unforced +1)
+- focal A1 961.18 px vs reference 961.41 px; pose nudge lr 0.001 x <= 100 steps; steps 30000, seed 0, git 087b8b3
+
+PSNR (dB) by novelty band; cells raw / refined. n = counting images.
+
+| row | 0-5 deg | 5-15 deg | 15-30 deg | 30-60 deg | 60+ deg | PRIMARY >=15 deg |
+|---|---|---|---|---|---|---|
+| stock-refposes | 28.27 / 28.40 | 27.82 / 28.15 | 24.39 / 26.60 | no data / no data | no data / no data | 24.71 / 26.79 |
+| A1 (own cameras) | 27.77 / 28.27 | 27.53 / 27.92 | 23.90 / 26.55 | no data / no data | no data / no data | 24.29 / 26.69 |
+| what own cameras cost | 0.50 / 0.13 | 0.29 / 0.23 | 0.49 / 0.06 | no data / no data | no data / no data | 0.42 / 0.09 |
+| n images | 24 | 24 | 1 | 0 | 0 | 1 |
+
+N1 (nearest frame re-projected through a depth source), refined=colour, raw / refined:
+
+| row | 0-5 deg | 5-15 deg | 15-30 deg | 30-60 deg | 60+ deg | PRIMARY >=15 deg |
+|---|---|---|---|---|---|---|
+| N1 on reference-camera depth (step 09) | 21.62 / 21.62 | 19.90 / 19.91 | 15.05 / 15.04 | no data / no data | no data / no data | 14.54 / 14.55 |
+| N1 on A1 depth and A1 cameras | 21.39 / 21.39 | 19.81 / 19.81 | 14.97 / 14.95 | no data / no data | no data / no data | 14.50 / 14.51 |
+| N1x4 on A1 depth and A1 cameras | 24.36 / 24.46 | 22.97 / 23.08 | 17.93 / 17.97 | no data / no data | no data / no data | 18.33 / 18.40 |
+
+Checks (as they came out):
+- **n/a** registered photos / given: 161 / 161; failed to register: none; A1 failed the scene: False
+- **PASS** A1 refined is not more than 0.3 dB ABOVE stock-refposes refined (same band): holds in every band with data (if it failed, the refinement - not the model - would be doing the work)
+- **n/a** raw vs refined gap (do-nothing nudge gain on reference cameras: 0.131 dB, HANDOFF step 08): >=15: A1 refined-raw +2.41 dB vs stock-refposes +2.08 dB; 0-5: A1 refined-raw +0.50 dB vs stock-refposes +0.13 dB; median test-camera centre shift in refinement 0.0025 neighbouring-camera spacings (max 0.0050), median rotation 0.014 deg
+- **PASS** floor is the lowest PSNR in every band (refined): holds in every band with data
+- **PASS** instrument: photo as a method = inf PSNR / LPIPS 0; shifted 2 px = finite drop: holds
+- pictures: `runs/a1/garden/every8/seed0/strips` (photo | A1 raw | A1 refined | stock-refposes refined | novelty map); a reader must check that the A1 panels look like the photo where the table says the dB is high, and that the cost row's sign agrees with which panel is closer.
+
+### Identity null (own-camera path fed the reference cameras; must reproduce step 09 to 0.01 dB)
+
+- every8: `runs/a1/garden/null_identity/every8/result.txt`: IDENTITY NULL PASS (worst scene-mean diff 0.00301 dB at a1:refined:primary; tolerance 0.01; 24 of the split's test images)
+- sector: `runs/a1/garden/null_identity/sector/result.txt`: IDENTITY NULL PASS (worst scene-mean diff 0.00026 dB at a1:refined:band3; tolerance 0.01; 24 of the split's test images)
+
