@@ -477,6 +477,15 @@ the first search for places returned 0 usable of 25 probed (`docs/STUDY_PLACES.m
   changed to get a place through. A place whose exploring started before the stop is flagged "partly seen" and the
   result is given with and without it. A place that still cannot be shown lowers its arm's count (below 4 = "not
   testable"). The number of problem lines per arm is reported beside the results.
+- **A stop after exploring has started** (added 2026-11-11 19:55, before any sitting, any real place and any answer;
+  draft: the owner may overturn it). Two things stop a place once its clock is running: the player itself says
+  "cannot play" (an error message from the player page), or the participant presses the one written key
+  combination for "technical problem" (Ctrl + Shift + P; shown once on the instruction page, never on the explore
+  screen). Both are handled alike: the player is removed, one line is logged (place, arm, reason, seconds explored;
+  reason "reported by the participant" for the key), no answer is recorded, the place is flagged "partly seen" and
+  is offered again with the same arm after the cause is fixed. A stop can therefore never change which arm a place
+  gets or remove a place, and the number of such lines per arm and per reason is reported beside the results.
+  Nothing else stops a place: there is no silent watchdog that decides a picture "looked frozen".
 - **Size of the 360 clip.** 3840 × 1920 if the pre-flight page, in the browser used for the sittings and with the
   graphics card otherwise idle, shows under 2% dropped frames on two runs in a row; otherwise 2880 × 1440 for every
   place. Decided once, before the first sitting. If neither size passes, P runs at 2880 × 1440 and the dropped share
