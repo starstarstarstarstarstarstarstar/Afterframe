@@ -12,6 +12,17 @@
 //   onPath     at the same cameras with the layer on: r = 1, no composite, picture identical to the layer off
 //   offPath    3 and 8 camera spacings off the path: r < 1, share > 0, fps >= 20 (finished frames, bench)
 //   pictures   OUT/layer_off.png, OUT/mark_on.png, OUT/mark_off.png at the 3-spacing pose, *_8.png at 8 (to be LOOKED AT; this script cannot)
+// Review-fix checks (REVIEW_2 findings; fixtures served next to the bundle, names below, made by .pq/pq-20261114-guess/steps/FV_fixtures.py):
+//   modesEq    F inside the composite = today's canvas in EVERY mode: forced composite at r = 1 equals the direct draw exactly (0 / 255)
+//              in raw, honest (H), clean (C), tidy (T) at 2 filmed cameras and 1 off-path pose, path line ON; and tidy + base layer (B)
+//              off the path on BASE_BUNDLE with BASE_GUESS. G is drawn plain (no support data), so in H / C / T only this r = 1 equality
+//              is required; "G = F gives share 0" is required in raw.
+//   selfRaw    G = F (SELF_GUESS = the parent's own splats), raw, off the path: share 0, composite equals the direct draw; HUD never "0 %"
+//   brokenSpz  BROKEN_GUESS (scene.json valid, scene.spz missing): viewer ready, F drawn, layer off, the reason in the HUD
+//   wrongBundle WRONGB_GUESS (parent.bundle names another bundle): layer off, the reason in the HUD
+//   shareLag   loop running, marking OFF: off path -> a filmed camera for 2 frames -> off path; the first composite frame already has
+//              share > 0 and the HUD never says 0 % while G (here the couch fixture, different nearly everywhere) is on screen
+//   helpLine   a HUD line of its own starting "G guess layer · X AI marking" lies wholly inside the 1280 px window
 import { createRequire } from "node:module";
 import fs from "node:fs";
 const require = createRequire("/tmp/claude-1000/pw/package.json");
@@ -23,6 +34,8 @@ fs.mkdirSync(out, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const CAMS = [0, 300, 600, 900, 1199];      // the filmed cameras tried (indices into scene.json cameras)
 const OFF_CAM = 600;
+const EQ_CAMS = [300, 900];                 // modesEq: filmed cameras; plus offPath(OFF_CAM, 8 spacings) with r forced to 1
+const SELF_GUESS = "g_self", BROKEN_GUESS = "g_nospz", WRONGB_GUESS = "g_wrongbundle", BASE_BUNDLE = "owner_land1_thin4", BASE_GUESS = "g_land_self";
 const res = { url, checks: {}, fails: [] };
 const fail = (what) => res.fails.push(what);
 
@@ -64,6 +77,12 @@ const PAGE_HELPERS = `
       for (let i = 0; i < a.length; i += 4) { const d = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]));
         if (d <= 1) within++; if (d === 0) exact++; if (d > maxd) maxd = d; }
       return { within1: within / n, exact: exact / n, maxDiff: maxd }; },
+    diff(a, b) { let n = 0, mx = 0; for (let i = 0; i < a.length; i += 4) { const d = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]));
+      if (d > 0) n++; if (d > mx) mx = d; } return { diffShare: n / (a.length / 4), maxDiff: mx }; },
+    // forced composite at r = 1 against the direct draw, same pose, same task (same sorts)
+    eqR1() { const api = window.__afterframeApi, G = api.guess, gv = window.__gv; const s0 = G.state();
+      api.drawDirect(); const F = gv.read(); G.set(true, true); G.forceComposite(true, 1); const st = G.drawNow(); const C = gv.read();
+      G.forceComposite(false); G.set(s0.on, s0.mark); return { r: st.r, composite: st.composite, ...gv.diff(F, C), mean: +gv.mean(F).toFixed(2) }; },
     mean(a) { let s = 0; for (let i = 0; i < a.length; i += 4) s += a[i] + a[i + 1] + a[i + 2]; return s / (a.length / 4 * 3); },
   };`;
 
@@ -188,9 +207,152 @@ try {
   res.gpu = await p.evaluate(() => { const gl = document.querySelector("canvas").getContext("webgl2"); const x = gl.getExtension("WEBGL_debug_renderer_info"); return x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : "?"; });
   clean("layer");
   await p.close();
+
+  // ================= review-fix checks =================
+  const base = new URL(url); const gname = base.searchParams.get("guess");
+  const withGuess = (bundle, g) => { const u = new URL(url); u.searchParams.set("bundle", bundle); u.searchParams.set("guess", g); return u.href; };
+  const openLayer = async (u, label) => {
+    const q = await open(u, label);
+    await q.waitForFunction(() => window.__afterframe.guess && window.__afterframeApi?.guess, null, { timeout: 120000 }).catch(() => {});
+    await sleep(3000); await q.evaluate(PAGE_HELPERS); return q;
+  };
+  const bundleName = base.searchParams.get("bundle");
+
+  // ---- (1) modesEq: F in the composite = today's canvas in every mode ----
+  {
+    const q = await openLayer(url, "modes");
+    clean("modes");
+    await q.evaluate(() => { window.__afterframeApi.setModeMove("fly"); window.__afterframeApi.setPathLine(true); });
+    const sp = (await q.evaluate(() => window.__afterframeApi.info())).spacing;
+    res.checks.modesEq = [];
+    const tidy = async (want) => { const cur = await q.evaluate(() => !!window.__afterframe.tidyOn); if (cur !== want) { await q.mouse.click(640, 400); await q.keyboard.press("KeyT"); } };
+    for (const [mode, setMode, t] of [["raw", "raw", false], ["honest", "honest", false], ["clean", "clean", false], ["tidy", "raw", true]]) {
+      await tidy(t);
+      for (const pose of [...EQ_CAMS.map((i) => `api.gotoCamera(${i})`), `api.offPath(${OFF_CAM}, ${8 * sp})`]) {
+        await settle(q, `api.setMode('${setMode}'); ${pose}`, 2000);
+        const r = await q.evaluate(() => { const hasForceR = window.__afterframeApi.guess.forceComposite.length >= 2; const e = window.__gv.eqR1(); return { hasForceR, ...e, tidy: window.__afterframe.tidy ?? 0 }; });
+        res.checks.modesEq.push({ mode, pose: pose.slice(4), ...r });
+        if (!(r.r === 1 && r.composite && r.maxDiff === 0)) fail(`modesEq ${mode} ${pose.slice(4)}: forced composite at r=1 differs from the direct draw on ${(r.diffShare * 100).toFixed(2)} % (max ${r.maxDiff}/255, r ${r.r}, composite ${r.composite})`);
+      }
+    }
+    await tidy(false); await q.evaluate(() => window.__afterframeApi.setMode("raw"));
+    await q.close();
+  }
+  // tidy + base layer (B), off the path, on a bundle that has a base layer
+  {
+    const q = await openLayer(withGuess(BASE_BUNDLE, BASE_GUESS), "modesB");
+    clean("modesB");
+    const ok = await q.evaluate(() => !!window.__afterframe.guess?.parentOk);
+    if (!ok) fail(`modesB: fixture ${BASE_GUESS} on ${BASE_BUNDLE} did not open (${await q.evaluate(() => window.__afterframe.guess?.error ?? window.__afterframe.error ?? "?")})`);
+    else {
+      await q.evaluate(() => { window.__afterframeApi.setModeMove("fly"); window.__afterframeApi.setPathLine(true); });
+      const sp = (await q.evaluate(() => window.__afterframeApi.info())).spacing;
+      await q.mouse.click(640, 400); await q.keyboard.press("KeyT");
+      res.checks.modesB = [];
+      for (const k of [8, 20]) {
+        await settle(q, `api.setMode('raw'); api.offPath(0, ${k * sp})`, 3000);
+        const r = await q.evaluate(() => ({ ...window.__gv.eqR1(), tidy: window.__afterframe.tidy, base: window.__afterframe.base, baseOn: window.__afterframe.baseOn }));
+        res.checks.modesB.push({ spacings: k, ...r });
+        if (!(r.r === 1 && r.composite && r.maxDiff === 0)) fail(`modesB tidy+base ${k} spacings: forced composite at r=1 differs on ${(r.diffShare * 100).toFixed(2)} % (max ${r.maxDiff}/255)`);
+      }
+      if (!res.checks.modesB.some((x) => x.base > 0)) fail("modesB: the base layer never showed (base strength 0 at every pose tried)");
+    }
+    await q.close();
+  }
+
+  // ---- selfRaw: G = F, raw ----
+  {
+    const q = await openLayer(withGuess(bundleName, SELF_GUESS), "self");
+    clean("self");
+    await q.evaluate(() => { window.__afterframeApi.setModeMove("fly"); window.__afterframeApi.setPathLine(true); window.__afterframeApi.setMode("raw"); });
+    const sp = (await q.evaluate(() => window.__afterframeApi.info())).spacing;
+    res.checks.selfRaw = [];
+    for (const k of [3, 8]) {
+      await settle(q, `api.offPath(${OFF_CAM}, ${k * sp})`, 2500);
+      const r = await q.evaluate(() => { const api = window.__afterframeApi, G = api.guess, gv = window.__gv;
+        api.drawDirect(); const F = gv.read(); G.set(true, false); const st = G.drawNow(); const C = gv.read();
+        G.set(true, true);
+        return { r: st.r, composite: st.composite, share: st.share, ...gv.diff(F, C) }; });
+      await q.evaluate(() => window.__afterframeApi.pause(false)); await sleep(800);
+      r.hudMarkOff = await q.evaluate(() => { window.__afterframeApi.guess.set(true, false); return new Promise((ok) => setTimeout(() => ok(document.getElementById("hud").textContent.split("\n").slice(-1)[0]), 700)); });
+      await q.evaluate(() => window.__afterframeApi.guess.set(true, true));
+      res.checks.selfRaw.push({ spacings: k, ...r });
+      if (!(r.r < 1 && r.composite && r.share === 0)) fail(`selfRaw ${k}: G = F in raw gave share ${r.share} (r ${r.r}, composite ${r.composite})`);
+      if (/(^|\D)0 % of view/.test(r.hudMarkOff)) fail(`selfRaw ${k}: marking-off HUD claims 0 % while G is on screen: ${r.hudMarkOff}`);
+    }
+    await q.close();
+  }
+
+  // ---- (2) brokenSpz ----
+  {
+    const q = await open(withGuess(bundleName, BROKEN_GUESS), "broken");
+    const l = res.broken_log; if (l.bad.length) fail(`broken: HTTP errors ${l.bad.join("; ")}`);
+    if (l.errors.length) fail(`broken: page errors ${l.errors.join("; ")}`);
+    await sleep(4000);
+    const st = await q.evaluate(() => ({ ready: !!window.__afterframe.ready, error: window.__afterframe.error ?? null, fps: window.__afterframe.fps, g: window.__afterframe.guess ? { ...window.__afterframe.guess } : null }));
+    const h = await hud(q);
+    await q.evaluate(PAGE_HELPERS);
+    const mean = await q.evaluate(() => { window.__afterframeApi.drawDirect(); return window.__gv.mean(window.__gv.read()); });
+    res.checks.brokenSpz = { ready: st.ready, error: st.error, fps: st.fps, on: st.g?.on, parentOk: st.g?.parentOk, guessError: st.g?.error, hudSaysWhy: !!st.g?.error && h.includes(st.g.error), canvasMean: +mean.toFixed(2) };
+    await q.screenshot({ path: out + "/broken_spz.png" });
+    if (!st.ready || st.error || !(st.fps > 0) || !(mean > 5)) fail(`brokenSpz: the faithful picture was not drawn (ready ${st.ready}, error ${st.error}, fps ${st.fps}, mean ${mean})`);
+    if (!st.g || st.g.on || st.g.parentOk || !st.g.error || !res.checks.brokenSpz.hudSaysWhy) fail("brokenSpz: the layer did not stay off with the reason in the HUD");
+    await q.close();
+  }
+
+  // ---- (5) wrongBundle ----
+  {
+    const q = await open(withGuess(bundleName, WRONGB_GUESS), "wrongb");
+    clean("wrongb");
+    await sleep(1500);
+    const s2 = await q.evaluate(() => window.__afterframe.guess ? { ...window.__afterframe.guess } : null);
+    const h = await hud(q);
+    res.checks.wrongBundle = { parentOk: s2?.parentOk, on: s2?.on, error: s2?.error, hudSaysWhy: !!s2?.error && h.includes(s2.error) };
+    if (!s2 || s2.parentOk || s2.on || !/bundle/.test(s2.error ?? "") || !res.checks.wrongBundle.hudSaysWhy) fail("wrongBundle: a guess made for another bundle name did not keep the layer off with the reason in the HUD");
+    await q.close();
+  }
+
+  // ---- (3) shareLag + (4) helpLine, on the given guess ----
+  {
+    const q = await openLayer(url, "lag");
+    clean("lag");
+    await q.evaluate(() => { window.__afterframeApi.setModeMove("fly"); window.__afterframeApi.setPathLine(false); window.__afterframeApi.setMode("raw"); });
+    const sp = (await q.evaluate(() => window.__afterframeApi.info())).spacing;
+    res.checks.shareLag = await q.evaluate(async (sp) => {
+      const api = window.__afterframeApi, G = api.guess, raf = () => new Promise((r) => requestAnimationFrame(() => r()));
+      const hudLine = () => document.getElementById("hud").textContent.split("\n").filter((x) => /AI guess/.test(x)).join(" | ");
+      const rows = [];
+      for (const mark of [false, true]) for (let k = 0; k < 6; k++) {
+        G.set(true, mark);
+        api.offPath(600, 8 * sp); for (let i = 0; i < 20 + 3 * k; i++) await raf();
+        api.gotoCamera(600); await raf(); await raf();
+        api.offPath(600, 8 * sp);
+        let first = null, zeroFrames = 0, zeroHud = 0, frames = 0;
+        for (let i = 0; i < 40; i++) { await raf(); const s = G.state(); const h = hudLine();
+          if (s.composite) { frames++; if (first === null) first = { i, share: s.share, hud: h }; if (!(s.share > 0)) zeroFrames++; if (/(^|\D)0 % of view/.test(h)) zeroHud++; } }
+        rows.push({ mark, k, first, frames, zeroFrames, zeroHud });
+      }
+      G.set(true, true); return rows;
+    }, sp);
+    for (const r of res.checks.shareLag) if (!r.first || !(r.first.share > 0) || r.zeroFrames || r.zeroHud) { fail(`shareLag: mark ${r.mark} trial ${r.k}: first composite share ${r.first?.share}, ${r.zeroFrames} frames share 0, ${r.zeroHud} HUD frames say 0 %`); break; }
+    // helpLine: own line, inside the window
+    await settle(q, `api.offPath(${OFF_CAM}, ${3 * sp})`, 1200);
+    await q.evaluate(() => window.__afterframeApi.pause(false)); await sleep(600);
+    res.checks.helpLine = await q.evaluate(() => {
+      const el = document.getElementById("hud"), want = "G guess layer · X AI marking";
+      const lines = el.textContent.split("\n"); const line = lines.find((x) => x.startsWith(want)) ?? null; const own = line !== null;
+      const node = el.firstChild, at = own ? node.textContent.indexOf("\n" + line) + 1 : -1;   // the whole line must lie inside the window
+      let rect = null; if (at > 0) { const rg = document.createRange(); rg.setStart(node, at); rg.setEnd(node, at + line.length); const b = rg.getBoundingClientRect(); rect = { left: b.left, right: b.right, top: b.top, bottom: b.bottom }; }
+      return { own, rect, innerWidth: window.innerWidth, innerHeight: window.innerHeight, line: line ?? lines.find((x) => x.includes("G guess")) ?? null };
+    });
+    const hl = res.checks.helpLine;
+    if (!hl.own || !hl.rect || !(hl.rect.right <= hl.innerWidth && hl.rect.left >= 0 && hl.rect.bottom <= hl.innerHeight && hl.rect.right > hl.rect.left)) fail(`helpLine: the guess keys are not on their own visible HUD line (${JSON.stringify(hl)})`);
+    await q.screenshot({ path: out + "/help_line.png" });
+    await q.close();
+  }
 } catch (e) { fail("driver: " + String(e).slice(0, 300)); }
 await b.close();
 res.pass = res.fails.length === 0;
-res.pictures = ["default.png", "layer_off.png", "mark_on.png", "mark_off.png", "layer_off_8.png", "mark_on_8.png", "mark_off_8.png"].filter((f) => fs.existsSync(out + "/" + f)).map((f) => out + "/" + f);
+res.pictures = ["help_line.png", "broken_spz.png", "default.png", "layer_off.png", "mark_on.png", "mark_off.png", "layer_off_8.png", "mark_on_8.png", "mark_off_8.png"].filter((f) => fs.existsSync(out + "/" + f)).map((f) => out + "/" + f);
 console.log(JSON.stringify(res, null, 1));
 process.exit(res.pass ? 0 : 1);

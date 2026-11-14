@@ -2,10 +2,20 @@
 //
 // Off unless the address has ?guess=NAME: then nothing here runs, nothing is fetched, no key does anything (initGuess returns null).
 // With ?guess the viewer holds two pictures: F = the faithful bundle exactly as main.ts draws it today (every mode, fade and base
-// layer included: the whole threeScene is drawn into a target) and G = the guess bundle drawn plain in its own scene with its own
-// SparkRenderer (its own sort). Shown = r * F + (1 - r) * G, with r from the viewer's distance to the nearest filmed camera relative
-// to that camera's depth (section 1). Every pixel where the shown picture differs from F is tinted magenta with diagonal stripes.
+// layer included) and G = the guess bundle drawn plain in its own scene with its own SparkRenderer (its own sort). Shown =
+// r * F + (1 - r) * G, with r from the viewer's distance to the nearest filmed camera relative to that camera's depth (section 1).
+// Every pixel where the shown picture differs from F is tinted magenta with diagonal stripes.
 // At r = 1 (on the filmed path) the layer is not drawn at all: main.ts makes today's direct renderer.render call.
+//
+// How F stays today's picture (REVIEW_2): both pictures are drawn TO THE CANVAS with today's renderer.render call and copied from
+// there into textures, then the composite is drawn over them. Drawing into WebGLRenderTargets instead changed F: three.js writes the
+// clear colour (clean grey, tidy haze) and the path line's colour linear into a target but sRGB-encoded on the canvas, so F in the
+// composite was not today's F (clean mode: 22 % of pixels, up to 61/255). Through the canvas, F inside the composite is today's
+// canvas by construction in every mode, and a forced composite at r = 1 equals the direct draw exactly (0 / 255).
+// G is ALWAYS drawn plain (DESIGN section 3): it has no support data, so the H, C, T modes and the base layer act on F only. G is
+// drawn on the same canvas right after the same clear, so empty space has F's background colour in the current mode. The marking
+// stays "where the shown picture differs from F as drawn in the current mode": "G = F gives share 0" therefore holds in raw mode;
+// in H / C / T the invariant is the r = 1 equality (in clean mode, for example, what C hides in F but G shows is marked).
 import * as THREE from "three";
 import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
 
@@ -64,17 +74,15 @@ void main() {
   fragColor = vec4(mix(shown, vec3(${MAGENTA.map((x) => x.toFixed(4)).join(", ")}), m * (${TINT_BASE.toFixed(4)} + ${TINT_STRIPE.toFixed(4)} * stripe)), 1.0);
 }`;
 
+// The share readout's small target: only 0 / 1 per pixel is written there, so its colour handling does not matter.
 const makeTarget = (w: number, h: number) => new THREE.WebGLRenderTarget(w, h, {
   type: THREE.UnsignedByteType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
-  generateMipmaps: false, depthBuffer: true, stencilBuffer: false,
+  generateMipmaps: false, depthBuffer: false, stencilBuffer: false,
 });
-
-/** Spark picks encodeLinear (sRGB -> linear before blending) for any render target. The canvas blends the sRGB values directly, so
- *  while the layer draws into its targets the flag is forced off: the target then holds what the canvas would. */
-function sRGBInTargets(spark: SparkRenderer, drawing: { on: boolean }) {
-  const orig = spark.onBeforeRender.bind(spark) as (...a: any[]) => void;
-  (spark as any).onBeforeRender = (...a: any[]) => { orig(...a); if (drawing.on) spark.uniforms.encodeLinear.value = false; };
-}
+/** A copy of the canvas (RGBA8, nearest, no colour conversion): copyTexSubImage2D copies the canvas bytes as they are. */
+const makeCopy = (w: number, h: number) => new THREE.FramebufferTexture(w, h);
+/** Share as a percentage that never reads "0" while some pixel is counted (the 64 x 36 readout's smallest step is 0.04 %). */
+export const pctText = (share: number) => (share > 0 && share < 0.005 ? "<1" : (share * 100).toFixed(0));
 
 export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
   const name = o.q.get("guess");
@@ -82,7 +90,8 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
   const S: GuessState = { name, on: true, mark: true, r: 1, kappa: 0, share: 0, composite: false, parentOk: false, error: null };
   o.A.guess = S;
   const { renderer, threeScene, spark } = o;
-  const fail = (why: string) => { S.error = why; S.on = false; };
+  const fail = (why: string) => { S.error = why; S.on = false; S.parentOk = false; };
+  const bundle = o.q.get("bundle") || "bundle";   // the name main.ts opened the faithful bundle under
   let gs: any = null;
   const gdir = "/" + name + "/";
   try {
@@ -96,6 +105,7 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
   if (gs && !S.error) {
     const sha = await namesSha256(names);
     if (gs.kind !== "guess") fail(`guess layer off: ${name}/scene.json is not kind "guess"`);
+    else if (gs.parent?.bundle !== bundle) fail(`guess layer off: made for bundle ${gs.parent?.bundle ?? "(none)"}, this bundle is ${bundle}`);
     else if (Number(gs.parent?.splats) !== Number(o.scene.splats)) fail(`guess layer off: made for a parent of ${gs.parent?.splats} splats, this bundle has ${o.scene.splats}`);
     else if (gs.parent?.camera_names_sha256 !== sha) fail("guess layer off: made for other filmed cameras (camera_names_sha256 differs)");
     else if (gs.cam_depth?.names_sha256 !== sha || depths.length !== names.length || !depths.every((d) => Number.isFinite(d) && d > 0)) fail("guess layer off: cam_depth does not match this bundle's cameras");
@@ -108,52 +118,59 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
   const gScene = new THREE.Scene();
   let gSpark: SparkRenderer | null = null, gMesh: SplatMesh | null = null;
   const gLine = new THREE.Line(o.line.geometry, o.line.material);   // the filmed-path line is UI: drawn in both, so it is never "AI"
-  const drawing = { on: false };
   if (S.parentOk) {
     gSpark = new SparkRenderer({ renderer, preBlurAmount: spark.preBlurAmount, blurAmount: spark.blurAmount, accumExtSplats: spark.accumExtSplats, sortRadial: spark.sortRadial });
     gScene.add(gSpark); gScene.add(gLine);
     gMesh = new SplatMesh({ url: gdir + (gs.file || "scene.spz"), extSplats: o.q.get("ext") === "1" });
     gScene.add(gMesh);
-    await gMesh.initialized;
-    S.gSplats = gMesh.numSplats;
-    if (Number(gs.splats) && gMesh.numSplats !== Number(gs.splats)) fail(`guess layer off: scene.spz has ${gMesh.numSplats} splats, scene.json says ${gs.splats}`), S.parentOk = false;
-    sRGBInTargets(spark, drawing); sRGBInTargets(gSpark, drawing);
+    // A guess .spz that does not load leaves the viewer drawing F with the layer off and the reason in the HUD (REVIEW_2: it used to
+    // throw into main() and kill the whole viewer).
+    try { await gMesh.initialized; } catch (e) { fail(`guess layer off: ${gdir}${gs.file || "scene.spz"} did not load (${String((e as Error)?.message ?? e).slice(0, 120)})`); }
+    if (S.parentOk) {
+      S.gSplats = gMesh.numSplats;
+      if (Number(gs.splats) && gMesh.numSplats !== Number(gs.splats)) fail(`guess layer off: scene.spz has ${gMesh.numSplats} splats, scene.json says ${gs.splats}`);
+    }
+    if (!S.parentOk) { gScene.remove(gMesh); try { gMesh.dispose(); } catch { /* nothing to free */ } gMesh = null; }
   }
 
-  // ---- targets and the composite ----
+  // ---- canvas copies and the composite ----
   const size = new THREE.Vector2();
   renderer.getDrawingBufferSize(size);
-  const tF = makeTarget(size.x, size.y), tG = makeTarget(size.x, size.y), tMask = makeTarget(SHARE_W, SHARE_H);
+  let tF = makeCopy(size.x, size.y), tG = makeCopy(size.x, size.y);
+  const tMask = makeTarget(SHARE_W, SHARE_H);
   const mat = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, depthTest: false, depthWrite: false,
-    uniforms: { tF: { value: tF.texture }, tG: { value: tG.texture }, r: { value: 1 }, markOn: { value: 1 }, maskMode: { value: 0 }, scale: { value: new THREE.Vector2(1, 1) } },
+    uniforms: { tF: { value: tF as THREE.Texture }, tG: { value: tG as THREE.Texture }, r: { value: 1 }, markOn: { value: 1 }, maskMode: { value: 0 }, scale: { value: new THREE.Vector2(1, 1) } },
   });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); quad.frustumCulled = false;
   const quadScene = new THREE.Scene(); quadScene.add(quad);
   const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const maskPx = new Uint8Array(SHARE_W * SHARE_H * 4);
-  let force = false, lastShare = -1e9;
+  let force = false, forceR: number | null = null, lastShare = -1e9, fresh = true;   // fresh: the next composite frame measures the share at once
 
   const updateR = (camera: THREE.Camera) => {
     if (!S.parentOk) { S.r = 1; S.kappa = NaN; return; }
     S.kappa = kappa(camera.position.toArray(), centres, depths);
-    S.r = reliability(S.kappa);
+    S.r = force && forceR !== null ? forceR : reliability(S.kappa);
   };
   const drawPictures = (camera: THREE.PerspectiveCamera) => {
     renderer.getDrawingBufferSize(size);
-    if (tF.width !== size.x || tF.height !== size.y) { tF.setSize(size.x, size.y); tG.setSize(size.x, size.y); }
+    if (tF.image.width !== size.x || tF.image.height !== size.y) {
+      tF.dispose(); tG.dispose(); tF = makeCopy(size.x, size.y); tG = makeCopy(size.x, size.y);
+      mat.uniforms.tF.value = tF; mat.uniforms.tG.value = tG;
+    }
     const prev = renderer.getRenderTarget();
-    drawing.on = true;
+    renderer.setRenderTarget(null);
     try {
-      renderer.setRenderTarget(tF); renderer.render(threeScene, camera);            // F: today's picture, every mode and fade included
       gSpark!.preBlurAmount = spark.preBlurAmount; gSpark!.blurAmount = spark.blurAmount; gLine.visible = o.line.visible;
-      renderer.setRenderTarget(tG); renderer.render(gScene, camera);                // G: the guess bundle, plain
-    } finally { drawing.on = false; renderer.setRenderTarget(prev); }
+      renderer.render(gScene, camera); renderer.copyFramebufferToTexture(tG);       // G: the guess bundle, plain, on F's background
+      renderer.render(threeScene, camera); renderer.copyFramebufferToTexture(tF);   // F: today's call, today's canvas, every mode included
+    } finally { renderer.setRenderTarget(prev); }
   };
   const composite = (target: THREE.WebGLRenderTarget | null, maskMode: number) => {
     const u = mat.uniforms;
     u.r.value = S.r; u.markOn.value = S.mark ? 1 : 0; u.maskMode.value = maskMode;
-    u.scale.value.set(target ? tF.width / target.width : 1, target ? tF.height / target.height : 1);
+    u.scale.value.set(target ? tF.image.width / target.width : 1, target ? tF.image.height / target.height : 1);
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(target); renderer.render(quadScene, quadCam); renderer.setRenderTarget(prev);
   };
@@ -170,14 +187,15 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
     composite(null, 0);
     S.composite = true;
     const now = performance.now();
-    if (shareNow || now - lastShare >= SHARE_EVERY_MS) { lastShare = now; measureShare(); }
+    // at once on the first composite frame after an inactive one (REVIEW_2: a stale 0 was shown for up to 0.5 s), then every 0.5 s
+    if (shareNow || fresh || now - lastShare >= SHARE_EVERY_MS) { lastShare = now; fresh = false; measureShare(); }
   };
   /** Called once per frame by main.ts: updates r from this camera; true = draw through the two pictures, false = today's direct draw. */
   const active = (camera: THREE.PerspectiveCamera) => {
     cam = camera;
     updateR(camera);
     const a = S.parentOk && S.on && (S.r < 1 || force);
-    if (!a) { S.composite = false; S.share = 0; }
+    if (!a) { S.composite = false; S.share = 0; fresh = true; }   // no G on screen: 0 % is true; the next composite frame re-measures
     return a;
   };
   const hud = () => {
@@ -185,9 +203,11 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
     if (S.error) return S.error;
     if (!S.on) return "guess layer off (G)";
     if (S.r >= 1) return "AI guess: none here (on the filmed path)" + tag;
-    const pct = (S.share * 100).toFixed(0);
-    return (S.mark ? `AI guess (Difix3D+, research-only, not filmed): ${pct} % of view marked magenta   r ${S.r.toFixed(2)}`
-                   : `AI guess shown, marking OFF (X): ${pct} % of view is AI-generated`) + tag +
+    const pct = pctText(S.share);
+    // marking OFF never says "0 %": G is mixed in at weight 1 - r even where it changes no pixel by more than 5/255
+    const off = S.share > 0 ? `AI guess shown, marking OFF (X): ${pct} % of view is AI-generated`
+                            : `AI guess shown, marking OFF (X): mixed in at ${((1 - S.r) * 100).toFixed(0)} %, no pixel changed by more than 5/255`;
+    return (S.mark ? `AI guess (Difix3D+, research-only, not filmed): ${pct} % of view marked magenta   r ${S.r.toFixed(2)}` : off) + tag +
            (S.mark ? "\nmagenta stripes = AI-generated, may be wrong" : "");
   };
 
@@ -199,8 +219,9 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
   o.api.guess = {
     set: (on: boolean, mark: boolean) => { if (S.parentOk) { S.on = !!on; S.mark = !!mark; } return { ...S }; },
     state: () => ({ ...S }),
-    /** Draw through the two targets even at r = 1 (the V0 check: the composite at r = 1 must equal the direct draw). */
-    forceComposite: (b: boolean) => { force = !!b; return force; },
+    /** Draw through the two pictures even at r = 1 (the V0 check: the composite at r = 1 must equal the direct draw). With a second
+     *  argument r is also pinned to that value while forced (forceComposite(true, 1) off the path: F inside the composite = today's F). */
+    forceComposite: (b: boolean, r?: number) => { force = !!b; forceR = force && r !== undefined ? r : null; return force; },
     /** Draw one frame now through the same path as the loop (direct or composite); share measured now. Test hook. */
     drawNow: () => { if (!cam) return null; if (active(cam)) draw(cam, true); else renderer.render(threeScene, cam); return { ...S }; },
     /** n frames through the two-picture path in a tight loop (each finished by a 1-pixel readPixels), the camera turning 0.2 deg per
@@ -215,5 +236,6 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
       return ms;
     },
   };
-  return { state: S, active, draw: (c) => draw(c), hud, help: () => " · G guess layer · X AI marking" };
+  // the guess keys on their own HUD line (REVIEW_2: appended to the long help line they were cut off at 1280 px)
+  return { state: S, active, draw: (c) => draw(c), hud, help: () => (S.parentOk ? "\nG guess layer · X AI marking · the guess is drawn plain: H / C / T / B change the filmed picture only" : "") };
 }
