@@ -2,6 +2,39 @@
 
 Old state blocks moved out of `CLAUDE.md` verbatim, newest batch first. Not loaded into context; grep it.
 
+<!-- archived 2026-11-14 20:44Z by card-trim.py -->
+
+## Current state (2026-11-14 05:25 — RUN pq-20261113-rvv CLOSED: off-path causes measured, Reliable View Volume frozen and tracked, two candidates judged independently and NEITHER passed; START HERE: `docs/research/OFFPATH_CAUSES.md` section 0)
+- **Read first:** `docs/research/OFFPATH_CAUSES.md` (summary · causes · the official table in section 4 · failures · top three · both verdicts · next hypothesis) ·
+  `PROGRAM.md` (benchmark, commands, leader, next experiments) · `BASELINE.md` (generated tables) · `LOG.md` (every experiment with the prediction written
+  before its data). Run ledger: `.pq/pq-20261113-rvv/` (`HANDOFF.md` newest first). Everything below is official (frozen evaluator `bb660df`) and "one room: descriptive".
+- **The finding:** on the filmed path about 35 dB, on a left-out clip 19 to 21 dB. The reliable volume is a thin tube: kappa* 0.023 to 0.028 (move about 2 to 3 %
+  of the distance to what you look at), RVV 0.033 units^3 for stock and 0.052 for the current recipe, 0.16 to 0.26 % of what the footage could cover. No software
+  arm at fixed footage moved the off-path score by more than 0.81 dB on one seed (0.33 dB on three); the left-out clip's own photos are worth +13.2 / +18.7 dB
+  (lane pointer). Footage is the lever.
+- **Judged by an independent agent under rules fixed before the scores, both NOT adopted:** (0) a working opacity reset (found: gsplat 1.5.3 never fires its
+  own, `strategy/default.py:195`): +0.291 dB [+0.133, +0.465] on three seeds, `underpowered: no difference`, `RVV NOT LARGER`; branch `rvv-imp-reset` (d9ca802)
+  unmerged (it does give 19-24 % fewer pieces and 8-15 % faster training). (2) per-photo exposure (`--exposure`): pilot +0.811 dB on seed 0, then +0.326 dB
+  [+0.109, +0.544] on three seeds, seeds 1 and 2 alone +0.084 dB, leave2 -0.386 dB; `no difference`, `RVV NOT LARGER`. Pictures of both were looked at by the
+  judge and by me: tone and one black void change, no content is recovered.
+- **Our recipe against stock (binding run, three seeds each):** off the path -0.017 dB [-0.201, +0.196] = no difference; ON the path 0.63 to 0.74 dB WORSE on
+  every fold; `RVV NOT LARGER`. Owner decision open: go back to stock, or keep thin / needle / depth guidance for a stated reason.
+- **Also cut by official numbers (leave4, seed 0):** MCMC -0.78 dB · constant depth weight +0.25 dB at -0.50 dB on-path · a depth target even at oracle level
+  +0.82 dB colour-fitted / +0.25 raw (under the 1 dB bar). Leak control (all-points start + joint depth maps): +0.41 colour-fitted / -0.01 raw.
+- **Power of this benchmark:** seed noise SD 0.13 to 0.29 dB; two seeds of ONE recipe differ by 0.435 dB [+0.196, +0.626]; leave4's off-path views are 6 time
+  blocks, so "better" cannot print on this room and a pass can only come through "RVV LARGER". Raw and colour-fitted scores disagree in sign for four of nine arms.
+- **Merged this run (main = ff58e0b + the close-out docs commit):** the evaluator `afterframe/eval/{holdout,rvv,bench,holdout_verdict}.py`, `tools/rvv_baseline.sh`,
+  `docs/RVV_PREREG.md` (frozen at df06373), `docs/research/`. **Not merged:** `rvv-imp-reset` (d9ca802) · `rvv-eval-fast` (14cdba9: lossless scoring fast path;
+  independent review = FIX FIRST, reused do-nothing scores are accepted after the cameras moved; six fixes in `.pq/pq-20261113-rvv/steps/FAST.review.handback.md`).
+- **Not done:** the stereo-depth adequacy check (prepared in `runs/investigate/8-mvs/`, cancelled unstarted: 9.65 h of the 10 h GPU cap were used) · the full-size
+  confirmation pair and the public-scene check (no candidate passed) · a mask control that passes. Worktree `.pq/wt/pin-eval` is dirty (the card-trim hook edited
+  its CLAUDE.md): harmless, never score from it (`pin-eval-b` scores, `pin-eval2` runs the verdict driver, `pin-recipe` trains).
+- **Viewer:** unchanged; checked 04:16 (`owner_room4_all3` loads at 58 fps, H toggles raw / honest; `.pq/pq-20261113-rvv/steps/viewer_check/`).
+- **Next (take 1):** (1) the owner films one free "scribble" clip that is never trained, plus the couch arc; rebuild; RVV before and after (measures the volume
+  directly and the footage lever per minute). (2) Stereo adequacy check (about 35 GPU-min by the plan's estimate), which gates real-pixel hybrid rendering.
+  (3) The recipe-against-stock decision. (4) The six fast-path fixes, re-review, merge. (5) A second room; three seeds per arm as the default.
+
+
 <!-- archived 2026-11-14 19:39Z by card-trim.py -->
 
 ## Current state (2026-11-13 20:55 — RUN pq-20261113-rvv IN PROGRESS: why the picture breaks off the path → a tracked Reliable View Volume → the best faithful fix; START HERE: `.pq/pq-20261113-rvv/HANDOFF.md`)

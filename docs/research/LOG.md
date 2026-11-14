@@ -831,3 +831,133 @@ twice the seed noise is 0.51 dB.
   because they are blind or because the free-space test keeps them out of the unfilmed region; it says this rule at this budget does not work.
 - **Decision:** blanket generic route models are abandoned (no whole-room "blind" bundle is built). What the two measurements support is a guess made
   FOR the view being looked at: the repaint on rest (G2: +0.78 dB colour-fitted, no pose known in advance) and routes to visited views (G4's reading).
+
+## G6. Teach the views you save (owner, 2026-11-14 about 15:46 EST: "do g6 and dont stop"; design `DESIGN_G6.md` written 15:55 EST, before any G6 render exists; result filled 16:55 EST; one room, one seed; label "plausible, unverified")
+- **Design and prediction BEFORE data:** `DESIGN_G6.md` (file time 15:55; the first G6 render is the queue job's `plan` step, later than that).
+  Hypothesis: the route recipe (G3 one walk, G4 measured, G5 blind = no gain) can be driven by the pose text the viewer writes with key P,
+  for several views at once, into ONE whole-room guess model. No truth exists at a saved view: G6 measures a proxy (the change a fresh
+  repaint makes), pictures, and the DAMAGE against the photos at all 1,200 filmed cameras.
+- **Views (rule fixed in the design):** V1 the owner's couch view (135.8 camera spacings off the path, kappa 0.70, r 0.00; read on the CPU before the job).
+  V2 the other view saved on this bundle stands ON frame_00915 (distance 0.0, r 1.00): the tool's skip rule (r >= 0.9) drops it, as the design
+  expected. So two RULE-MADE step-back views fill up to three: from frame_01001 (list index 600), then frame_00701 (300), spare frame_01301 (900).
+- **Prediction:** P1 proxy at each taught view at least 25 % below the start guess model · P2 held-back route midpoints: taught below start at
+  12 or more of 15 · P3 "around" poses: 8 or more of 12 · P4 damage mean between -0.6 and 0 dB against the start guess model, at most 5 % of
+  cameras lose more than 1 dB, the worst camera more than 2 dB · P5 viewer 50 fps or more, 70 % or more marked where r = 0. Flags (a) (b) (c)
+  as in the design, section 5.
+- **Tool (tracked, branch `guess-teach` 8b62deb, three new files, nothing existing changed):** `afterframe/guess/teach.py` (pose text to
+  camera by the viewer's own formula; anchor; route; plan; check renders; proxy; damage; report), `tools/guess_teach.sh` (the chain: the
+  settings of G3 / G4 / G5, nothing tuned), `tests/test_guess_teach.py` (22 CPU tests). Known answer before any render: the formula
+  reproduces the `look` vector the real viewer reported for both saved views to 4 decimals; the lineage count gives 6 for G3's route model
+  (its recorded figure). Independent review (two reviewers, camera maths / leaks and script) started 16:05, before any GPU time.
+- **Independent review 1 (two reviewers, 16:05 to 16:17, CPU only, `steps/REVIEW_G6_geometry.md` verdict FAIL, `steps/REVIEW_G6_process.md`
+  verdict pass-with-fixes), before any GPU time:**
+  - Camera maths confirmed by a reviewer's own numpy copy of the viewer code (three.js lookAt + flip): the tool's camera is the viewer's;
+    the bundle's `up` differs 1.46 degrees from the cameras' mean, so the tool must use the bundle's (it does, `--bundle`).
+  - **Real design problem found:** the anchor rule taken from G4 (viewing direction within 60 degrees) sent the couch route to frame_01600,
+    6.98 units away (15.9 camera spacings per station, up to 2.31 units from the path); G3's own working anchor is 83.8 degrees off and
+    fails that test. **Amendment 1 to the design (16:24, before any picture):** anchor = nearest filmed camera with the subject point in
+    its picture, at most twice as far as the nearest filmed camera; else the nearest. CPU what-if: the couch route starts 2.0 to 2.7 units
+    away with about 30 stations 4.5 to 6.1 spacings apart, whatever the subject depth turns out to be.
+  - "Blocker" as the reviewer saw it: the rule-made step-back views were not in the tool. Answer: they are an experiment device, made by
+    `bin/g6_rule_views.py` (halving rule, free-space reading, r test); the tool now keeps the comment line above each view as its note,
+    so plan, report and sheet say which view is owner-saved and which is rule-made. The script goes through review 2.
+  - Fixed on the branch (efea234): duplicates found by the camera (not the text: mode letter and yaw + 2 pi no longer slip through) ·
+    errors name the views-file line · a NAME is tied to one views file AND one set of settings (a rerun with others is refused, exit 3) ·
+    the output folder must lie under `runs/guess/` · the views file is parsed before anything runs · labels on the small documents ·
+    the turn poses are described as 15 degrees of yaw. Tests 22 to 25 in the file (99 with the neighbouring guess files, all passed),
+    now with a stubbed end-to-end run of the script: whole chain, rerun resumes, lost step, failing step, missing repaint.
+- **Independent review 2 (one reviewer, started 16:25, about 11 minutes, CPU only, `steps/REVIEW_G6_round2.md`, verdict pass-with-fixes):**
+  every finding of review 1 fixed or answered by the design; its own numpy anchor rule agrees with the tool on the 1,200 real cameras at five
+  subject depths; the step-back script's logic replayed with a stub depth (order, halving, drop, poses parse back to 4.75e-5 in position).
+  New should-fix: the output guard accepted an existing `guess_chain` folder (same marker names; its models could be overwritten). Fixed
+  (d2ec5c7): a folder this script did not make, or one that would hold its own inputs, is refused; the settings record now holds the
+  repair environment and the interpreter; every launch is logged with its commit; a straight-down view is caught by the early check.
+  Its note, kept: the couch anchor jumps with the subject depth, so the station spacing must be read from the plan, not assumed.
+- **Merged by the protocol:** main = d2ec5c7 (fast-forward; 99 tests passed on the merged tree in the worktree, import smoke, both refusal
+  smokes print REFUSED and write nothing). Status script: seals ok. Its one LOOK line is the production worker's journal: the lines are the
+  known database quota error ("exceeded the quota"), unit active, PID 5592, 0 restarts; nothing of this project, nothing touched.
+- **Job `g6_teach` (queue id 20261114-213819-ac0103, submitted 16:38:19, code d2ec5c7, one job: views file then the chain):**
+  - Views file by the rule: V1 couch r 0.00 taught; V2 r 1.00 skipped by the tool; step back from frame_01001: 1.5 FAILS the free-space
+    reading (median depth 0.02 there: the spot is inside something), 0.75 passes; from frame_00701: 1.5 fails (median depth 0.47), 0.75
+    passes at r 0.10. So three views are taught, and the two rule-made ones are MUCH nearer the path than the design hoped.
+  - Plan (the tool's own lines): v1 couch 135.8 camera spacings off the path, subject depth 2.17 (94 % opaque), anchor frame_00541 (rule
+    "subject", 2.91 units; the nearest camera is 1.98 away), 30 stations **6.6 spacings apart** (G3's walk: 4.7; the amendment's what-if
+    said 5 to 6), 28 of 30 pass the rough free-space reading · v3 (step back from frame_01001) 45.0 spacings off, anchor frame_00992
+    0.66 units, 12 stations 3.8 apart · v4 (step back from frame_00701) 12.3 spacings off, r 0.10, anchor frame_00652 0.32 units,
+    6 stations 3.6 apart. 48 stations in all (16 per round), 9 check poses per view.
+  - Round 1 pictures looked at while it trained (`runs/guess/owner_room4/g6_teach/sheet_round1.jpg`): the couch stations look down at the
+    sectional couch; the start model's render is smeared from the first station on and the repaint is a clean couch with dark streaks
+    at the edges. The two step-back views (kitchen island; desk and plant) are ALREADY clean in the start model, and their repaints
+    hardly differ: they are easy views, not the far views the design wanted. Said here, before any result.
+- **Job done 16:46:53 (queue exit 0, wall 507.65 s, peak 10,446 MiB; chain steps 501 s: three fine-tunes 65.7 / 70.4 / 59.6 s, three repaint
+  steps 21 to 23 s for 16 pictures each, 90 check repaints 89.5 s, damage renders of 3 x 1,200 cameras 113.9 s).** GPU: 7,953 of 10,800 s used.
+- **Result, everything "plausible, unverified" (`runs/guess/owner_room4/teach/g6/result.json`, `verdict.json` by `bin/g6_verdict.py`):**
+
+  | view | off the path | proxy: faithful / start guess / TAUGHT | against start | never-trained route midpoints below start | "around" poses below start |
+  |---|---|---|---|---|---|
+  | v1 couch (owner-saved) | 135.8 spacings, r 0.00 | 10.85 / 10.42 / **4.74** | -54.5 % | 5 of 5 (mean 9.59 to 5.30) | 4 of 4 (10.52 to 5.21) |
+  | v3 step back from frame_01001 (rule-made) | 45.0 spacings, r 0.00 | 6.87 / 6.33 / 4.36 | -31.0 % | 5 of 5 (5.09 to 4.11) | 4 of 4 (6.57 to 5.15) |
+  | v4 step back from frame_00701 (rule-made) | 12.3 spacings, r 0.10 | 5.83 / 5.37 / 4.10 | -23.7 % | 5 of 5 (5.00 to 3.97) | 3 of 4 (5.62 to 4.89) |
+
+  The proxy is the mean change (of 255) a fresh repaint makes to the model's own picture. It is partly circular: the taught model was
+  trained on this generator's pictures of these routes, so a low value says the model took the generator's picture on, at the trained
+  poses and at the never-trained ones beside them. It says nothing about the room.
+- **Damage at all 1,200 filmed cameras (PSNR against the photo, whole picture, torchmetrics; training cameras, a damage check):** mean
+  faithful 32.743 dB, start guess 32.256, taught 32.548. Taught against start: mean **+0.291 dB**, median +0.119; lose more than 0.5 / 1 / 2 dB:
+  102 / 48 / 9 cameras (4.0 % over 1 dB); gain more than 0.5 / 1 / 2 dB: 290 / 93 / 15; worst -2.86 dB (frame_00401; then 00402 -2.77,
+  00403 -2.48, 00685 -2.40, 00686 -2.29). Taught against faithful: mean -0.195 dB (the start guess model: -0.486).
+- **Post-hoc breakdown (NOT pre-declared; by distance from each filmed camera to the nearest taught station): the damage is local.**
+  Within 0.5 units (248 cameras): mean -0.237 dB, 36 lose more than 1 dB (14.5 %), none gains more than 1 dB · 0.5 to 1.0 units (170):
+  mean +1.086, 10 lose (5.9 %) · beyond 1 unit (782): 2 lose. The losers come in runs of neighbouring frames beside the three routes
+  (00401-00408, 00661-00670, 00681-00687, 00988-01009, 01313-01314). The overall plus is not teaching: the per-camera change against the
+  start model follows the faithful model's lead over the start model (correlation 0.83), i.e. 6,000 more steps on the photos pull the
+  guess model back toward them; next to a taught route they do not.
+- **Prediction against outcome:** P1 inside at v1 and v3, OUTSIDE at v4 (-23.7 % against the predicted -25 %) · P2 inside (15 of 15) ·
+  P3 inside (11 of 12) · P4 OUTSIDE: the mean is +0.291 dB where I predicted between -0.6 and 0 (wrong sign: I did not expect the extra
+  photo steps to outweigh the damage); the 5 % line holds (4.0 %); the worst camera is below -2 as predicted · P5 inside.
+  **Flags:** (a) not raised (mean not below -0.5 dB; 4.0 % under the 10 % line) · (b) not raised, by looking (below) · (c) not raised.
+- **Pictures looked at (four sheets):**
+  - `teach/g6/check/sheet_views.jpg` (faithful | start | taught | taught repainted again, the tool's own renders): at the couch view the
+    faithful and the start model are a smear with a bright blob; the taught model's own picture is a clean sectional couch with the
+    magazine and the patterned cushion on the chaise, the desk and plant behind; the right third is a white haze and the floor a dark
+    speckle. At v3 (kitchen island) and v4 (desk and plant) all three models show the same clean scene; the taught one is slightly crisper
+    at the edges. Nothing is worse.
+  - `teach/g6/check/sheet_v1_checks.jpg` (nine never-trained poses of the couch route): start = smears at all nine; taught = a recognisable,
+    clean couch at all nine, including the poses 5 % of the depth to each side and the two turned 15 degrees in yaw. Magazine and cushion
+    stay in the same place from pose to pose.
+  - `g6_teach/shots/sheet_viewer.jpg` (the REAL viewer, 1280 x 720, `fov=photo`; bundle `owner_room4_guess_taught`, 734,058 pieces,
+    provenance: 6 rounds, 48 pseudo views, commit d2ec5c7, label "plausible, unverified"): the viewer draws at each saved pose the same
+    framing as the tool rendered (the pose conversion holds end to end). Couch view: layer off = smear; start guess = smear; taught =
+    the clean couch; with the marking on, 87 % of the view is magenta-striped and the HUD says "AI guess (Difix3D+, research-only, not
+    filmed) ... may be wrong". v3 72 % marked, v4 58 % (r 0.10). Frame rate 50.9 / 53.9 / 53.9 fps. No failed request, no page error,
+    no request to the repaint service (it was not running): the saved views are clean without it.
+  - `g6_teach/sheet_couch_g1_g3_g6.jpg` (couch view, viewer: start guess | G3 pilot bundle | G6 taught bundle): G3's hand-made walk and
+    G6's tool both give a clean couch (G3 90 % marked, 58.5 fps). The two DISAGREE where nobody filmed: G3 paints a dark object right of
+    the chaise, G6 a grey chaise side and a haze. At least one of them is wrong there, which is what "plausible, unverified" means.
+- **Reading:** the route recipe now runs from nothing but the pose text the viewer writes: one command, 508 GPU-seconds for three views,
+  and the saved view and the poses around it show a clean, labelled, AI-made picture in the viewer with no service running. What it costs:
+  filmed cameras within half a unit of a taught route lose up to 2.9 dB in the guess model (never shown ON the path, where the viewer
+  shows the faithful model, but blended in a little off it). What it does not show: truth. The only hard view here is the couch; the
+  step-back rule gave two easy views (the 1.5 unit step failed its free-space reading at both cameras), so they test "does teaching harm
+  a view that was already fine" (no), not "does it rescue a far view".
+- **Decision (rule fixed before data: no flag raised):** `owner_room4_guess_taught` becomes the card's guess link; `owner_room4_guess`
+  (start) and `owner_room4_guess_route` (G3 pilot) stay linked. The tool is merged (main d2ec5c7), default behaviour of everything
+  else unchanged. Open: the local damage beside a route (a pre-declared flag did not cover it; say so, do not move the flag).
+- **Added 17:01, POST-HOC, from `check/damage.json` read again (`.pq/pq-20261114-guess/bin/g7_damage_predictors.py`, CPU only; every damage
+  figure above reproduced: 102 / 48 / 9, 290 / 93 / 15, the three distance bands, correlation 0.83):**
+  - **Against the FAITHFUL model** (not the pre-declared comparison, which is against the start guess model): the start guess model is more
+    than 1 dB below it at 228 of the 1,200 filmed cameras (19.0 %), more than 2 dB at 78, more than 5 dB at 13; the taught model at 213
+    (17.8 %), 52 and 0. Worst taught camera -3.66 dB (frame_00682).
+  - **The start guess model (bundle `owner_room4_guess`, linked since 13:06) is broken at twelve consecutive filmed cameras:** frame_00438 to
+    00449 are 13.3 to 14.2 dB below the faithful model (means: faithful 34.12 dB, start 20.32, taught 34.35). It went unseen because the
+    viewer shows the faithful picture on the path and G1 was scored on fold leave4's model, not on this one. A number only: no picture of
+    it has been looked at yet.
+  - Those twelve cameras carry 0.140 of the +0.291 dB mean; over the other 1,188 cameras the mean is +0.152 dB, the median +0.111. So the
+    wrong sign of P4 has two parts: teaching happened to repair damage the start model had, and the extra photo steps.
+  - What would have covered the 48 cameras that lose more than 1 dB against the start model: "within 1.0 units of a taught station" 46 of
+    48 (a set of 418 cameras); within 0.5 units 36 (248 cameras); "sees a taught subject point" all 48, but that set is 975 cameras. By the
+    nearest route: 24 beside the couch route, 24 beside v3's, none beside v4's. The worst four (frame_00401 to 00404) stand 0.82 units
+    from the nearest station.
+  - Mechanism on the table, read from the trainer (`afterframe/recon/train_a2.py`, the pseudo step), NOT tested: every third step is a
+    repaint, drawn in turn, so in a 2,000-step round each of the 16 to 48 repaints is visited 14 to 42 times and each of the 1,200 photos
+    about 1.1 times.

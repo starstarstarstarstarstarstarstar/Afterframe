@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-14 15:45 — run pq-20261114-guess: five forms of the labelled AI guess measured; blind route models failed (G5), repaint on rest merged, live and measured; start at `docs/research/GUESS_LAYER.md` section 0.
+**Last updated:** 2026-11-14 17:05 — run pq-20261114-guess: G6 (teach the views saved in the viewer) measured and merged, the taught bundle is the guess link; next is G7 (guess models are worse than the faithful model at one filmed camera in five); start at `docs/research/GUESS_LAYER.md` section 5d.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -360,6 +360,33 @@ instead of inventing it, and a benchmark ("OffPath") plus a written report of wh
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
 
+## Current state (2026-11-14 17:05 — RUN pq-20261114-guess: G6 "teach saved views" is MEASURED and merged, the taught bundle is the guess link; NEXT = G7: guess models are worse than the faithful model at one filmed camera in five; START HERE: `docs/research/GUESS_LAYER.md` section 5d, then `.pq/pq-20261114-guess/LOG_DRAFT.md` from "G6")
+- **Loop** (owner, 13:40: "i want you to /loop on what you will do next"; 15:46: "do g6 and dont stop"): one step per iteration, each brought to a number
+  plus pictures that were looked at. Everything generated is a SEPARATE, LABELLED layer ("plausible, unverified"); never in the faithful bundle, tables, verdict or RVV.
+- **G6 (job done 16:47, recorded 17:05; main = d2ec5c7 + the docs / card commit):** `tools/guess_teach.sh [--dry-run] NAME VIEWS.txt` (+ `afterframe/guess/teach.py`,
+  25 tests): the pose text key P writes -> a route from the nearest filmed camera that sees the subject -> the whole-room guess model taught it in three rounds
+  (settings of G3 to G5, nothing tuned). Three independent reviews before any GPU time (one real design fault, the anchor rule, fixed by Amendment 1 before any
+  render). One queue job, 508 GPU-s, three views: the owner's couch view plus two RULE-MADE step-back views that turned out easy; the second saved view stands on a
+  filmed camera and was skipped by the rule.
+  Proxy (change a fresh repaint makes, of 255; faithful / start guess / taught): couch 10.85 / 10.42 / **4.74** · v3 6.87 / 6.33 / 4.36 · v4 5.83 / 5.37 / 4.10;
+  taught below start at 26 of 27 never-trained poses. Real viewer: couch view 87 % marked, 50.9 fps, no service running. Pictures looked at: a clean sectional
+  couch where the start and the faithful model are a smear; G3 and G6 paint different things where nobody filmed. The proxy is partly circular and says nothing
+  about the room. Predictions: P1 outside at v4 (-23.7 % against -25 %), P4 outside (wrong sign), the rest inside; no flag raised -> the taught bundle is the link.
+- **Damage at the 1,200 filmed cameras.** Taught against the START guess model: mean +0.291 dB, 48 cameras lose more than 1 dB (46 of them within one unit of a
+  taught route), worst -2.86 dB. **Against the FAITHFUL model (post-hoc, 17:01): the taught model is more than 1 dB worse at 213 cameras (17.8 %), the start model
+  at 228; the start bundle `owner_room4_guess` is 13 to 14 dB worse at frame_00438 to 00449 (a number, not looked at yet); the taught model is back at the
+  faithful level there.** Likely cause, read from the trainer, not tested: each repaint is visited 14 to 42 times in a round, each photo about once.
+- **GPU:** 7,953 s of the run's 10,800 used. Queue idle, repaint service stopped, no Python process on the card, viewer on port 5391 (checked 17:02).
+- **Link (couch view, TAUGHT guess; add `&repaint=1` and `bash tools/guess_repaint.sh start` for repaint on rest):**
+  `http://localhost:5391/?bundle=owner_room4_all3&guess=owner_room4_guess_taught&tidy=0&fov=photo&pose=-0.1062%2C0.8852%2C-4.8479%2C-4.9059%2C-0.7182%2Cf`
+  Still linked for comparison: `owner_room4_guess` (G1, the start), `owner_room4_guess_route` (G3 pilot).
+- **Teach your own views:** key P in the viewer copies the address; one address per line in a file; then the three commands in `docs/research/GUESS_LAYER.md` section 7.
+- **Not merged:** `rvv-imp-reset` d9ca802 · `rvv-eval-fast` 14cdba9. Worktrees of merged branches remain under `.pq/wt/` (`guess-teach`, `guess-repaint-{svc,eval,view}`).
+- **Next (take 1):** (1) G7 "do not damage what was filmed": look at frame_00438 to 00449 (start bundle) and 00401 to 00406 / 00681 to 00686 (taught) in the viewer
+  just beside the path; fix a training rule and a prediction before data; one teach run with it (about 510 GPU-s of the 2,847 left), judged on damage against the
+  FAITHFUL model over all filmed cameras and on the couch view staying clean; basis `.pq/pq-20261114-guess/bin/g7_damage_predictors.py`. (2) Stop the repaint
+  blending in at gap views, or score the blend. (3) Close-out: wiki, unmerged branches listed.
+
 ## Current state (2026-11-14 15:45 — RUN pq-20261114-guess: all five forms of the labelled AI guess are MEASURED; blind route models failed (G5); repaint on rest is merged, live and measured (G2); START HERE: `docs/research/GUESS_LAYER.md` section 0, then `.pq/pq-20261114-guess/LOG_DRAFT.md`)
 - **Loop** (owner, 13:40: "i want you to /loop on what you will do next"): one step per iteration, each brought to a number plus pictures that were
   looked at. Everything generated is a SEPARATE, LABELLED layer ("plausible, unverified"); never in the faithful bundle, tables, verdict or RVV.
@@ -420,36 +447,6 @@ only tester · static places first (moving scenes = measurement-only lane).
   for the whole room in the viewer. (2) G2: after the reviews, merge
   service + hook + scripts, live check in the viewer with the real service, run p1..p4. (3) Check the route model's side effect over ALL filmed cameras.
   (4) Close-out: move `LOG_DRAFT.md` entries into `docs/research/LOG.md`, wiki log, unmerged branches listed.
-
-## Current state (2026-11-14 05:25 — RUN pq-20261113-rvv CLOSED: off-path causes measured, Reliable View Volume frozen and tracked, two candidates judged independently and NEITHER passed; START HERE: `docs/research/OFFPATH_CAUSES.md` section 0)
-- **Read first:** `docs/research/OFFPATH_CAUSES.md` (summary · causes · the official table in section 4 · failures · top three · both verdicts · next hypothesis) ·
-  `PROGRAM.md` (benchmark, commands, leader, next experiments) · `BASELINE.md` (generated tables) · `LOG.md` (every experiment with the prediction written
-  before its data). Run ledger: `.pq/pq-20261113-rvv/` (`HANDOFF.md` newest first). Everything below is official (frozen evaluator `bb660df`) and "one room: descriptive".
-- **The finding:** on the filmed path about 35 dB, on a left-out clip 19 to 21 dB. The reliable volume is a thin tube: kappa* 0.023 to 0.028 (move about 2 to 3 %
-  of the distance to what you look at), RVV 0.033 units^3 for stock and 0.052 for the current recipe, 0.16 to 0.26 % of what the footage could cover. No software
-  arm at fixed footage moved the off-path score by more than 0.81 dB on one seed (0.33 dB on three); the left-out clip's own photos are worth +13.2 / +18.7 dB
-  (lane pointer). Footage is the lever.
-- **Judged by an independent agent under rules fixed before the scores, both NOT adopted:** (0) a working opacity reset (found: gsplat 1.5.3 never fires its
-  own, `strategy/default.py:195`): +0.291 dB [+0.133, +0.465] on three seeds, `underpowered: no difference`, `RVV NOT LARGER`; branch `rvv-imp-reset` (d9ca802)
-  unmerged (it does give 19-24 % fewer pieces and 8-15 % faster training). (2) per-photo exposure (`--exposure`): pilot +0.811 dB on seed 0, then +0.326 dB
-  [+0.109, +0.544] on three seeds, seeds 1 and 2 alone +0.084 dB, leave2 -0.386 dB; `no difference`, `RVV NOT LARGER`. Pictures of both were looked at by the
-  judge and by me: tone and one black void change, no content is recovered.
-- **Our recipe against stock (binding run, three seeds each):** off the path -0.017 dB [-0.201, +0.196] = no difference; ON the path 0.63 to 0.74 dB WORSE on
-  every fold; `RVV NOT LARGER`. Owner decision open: go back to stock, or keep thin / needle / depth guidance for a stated reason.
-- **Also cut by official numbers (leave4, seed 0):** MCMC -0.78 dB · constant depth weight +0.25 dB at -0.50 dB on-path · a depth target even at oracle level
-  +0.82 dB colour-fitted / +0.25 raw (under the 1 dB bar). Leak control (all-points start + joint depth maps): +0.41 colour-fitted / -0.01 raw.
-- **Power of this benchmark:** seed noise SD 0.13 to 0.29 dB; two seeds of ONE recipe differ by 0.435 dB [+0.196, +0.626]; leave4's off-path views are 6 time
-  blocks, so "better" cannot print on this room and a pass can only come through "RVV LARGER". Raw and colour-fitted scores disagree in sign for four of nine arms.
-- **Merged this run (main = ff58e0b + the close-out docs commit):** the evaluator `afterframe/eval/{holdout,rvv,bench,holdout_verdict}.py`, `tools/rvv_baseline.sh`,
-  `docs/RVV_PREREG.md` (frozen at df06373), `docs/research/`. **Not merged:** `rvv-imp-reset` (d9ca802) · `rvv-eval-fast` (14cdba9: lossless scoring fast path;
-  independent review = FIX FIRST, reused do-nothing scores are accepted after the cameras moved; six fixes in `.pq/pq-20261113-rvv/steps/FAST.review.handback.md`).
-- **Not done:** the stereo-depth adequacy check (prepared in `runs/investigate/8-mvs/`, cancelled unstarted: 9.65 h of the 10 h GPU cap were used) · the full-size
-  confirmation pair and the public-scene check (no candidate passed) · a mask control that passes. Worktree `.pq/wt/pin-eval` is dirty (the card-trim hook edited
-  its CLAUDE.md): harmless, never score from it (`pin-eval-b` scores, `pin-eval2` runs the verdict driver, `pin-recipe` trains).
-- **Viewer:** unchanged; checked 04:16 (`owner_room4_all3` loads at 58 fps, H toggles raw / honest; `.pq/pq-20261113-rvv/steps/viewer_check/`).
-- **Next (take 1):** (1) the owner films one free "scribble" clip that is never trained, plus the couch arc; rebuild; RVV before and after (measures the volume
-  directly and the footage lever per minute). (2) Stereo adequacy check (about 35 GPU-min by the plan's estimate), which gates real-pixel hybrid rendering.
-  (3) The recipe-against-stock decision. (4) The six fast-path fixes, re-review, merge. (5) A second room; three seeds per arm as the default.
 
 ## Run it
 ```bash
