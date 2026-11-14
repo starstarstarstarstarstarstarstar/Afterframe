@@ -64,7 +64,9 @@ ROW_KEYS = ("arm", "fold", "view", "view_type", "n_pixels", "n_observed", "obser
             "lpips_raw", "lpips_colour", "ssim_raw", "whole_psnr_raw", "colour_gain_db")
 ROW_DOC = ("masked scores on the view's OBSERVED pixels (curves.masked_scores; refused pixels scored as the training mean colour); "
            "psnr_* capped at psnr_cap_db; null = no observed pixel; colour_gain_db = psnr_colour - psnr_raw; whole_psnr_raw = all pixels; "
-           "trained_on_view = the arm's own training list holds this view (oracle / leaky arms only; null = unknown, file arms)")
+           "trained_on_view = the arm's own training list holds this view (oracle / leaky arms only; null = unknown, file arms); "
+           "block = time block of the view (time_blocks; only with --frames-json); psnr_nudged = observed-pixel PSNR after the camera "
+           "nudge and the colour fit (only on views where the nudge ran)")
 SIZE_NOTE = ("rendered directly at the benchmark camera (the scene's own K, pose and size); a run trained on larger photos is not "
              "supersampled for depth: a 2 x 2 mean of depth would invent depths across an edge")
 
