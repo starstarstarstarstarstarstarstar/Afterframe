@@ -774,7 +774,7 @@ def test_markdown_withholds_the_number_unless_gate_and_validation_hold(tmp_path)
 def test_prereg_discloses_the_coverage_limit_and_what_was_seen():
     from pathlib import Path
     txt = (Path(__file__).resolve().parents[1] / "docs" / "RVV_PREREG.md").read_text()
-    assert "**Status: FROZEN at commit <filled by the orchestrator>" in txt and "--seed-noise" not in txt
+    assert "**Status: FROZEN at commit df06373" in txt and "--seed-noise" not in txt
     for s in ("40 list frames", "0.74", "27.0 / 21.4 / 19.6 / 16.5", "20.45", "0.012", "out-of-sample", "SHARE_TOL"):
         assert s in txt, s
 
