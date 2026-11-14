@@ -233,6 +233,68 @@ def test_only_dev_material_is_opened(tmp_path):
     HO.refuse_unless_allowed(HO.ROOT / "runs/rvv/owner_room4/scenes/leave4")
 
 
+def test_outputs_are_fenced_and_fold_lists_never_replaced(tmp_path):
+    for bad in ("runs/make/owner_room4/x", "data/anything", "third_party/gsplat/out", "runs/make"):
+        with pytest.raises(SystemExit) as e:
+            HO.refuse_out(HO.ROOT / bad)
+        assert e.value.code == 2
+    assert HO.refuse_out(tmp_path / "new", fresh=True) == (tmp_path / "new").resolve()
+    (tmp_path / "f").mkdir()
+    HO.write_lists(HO.fold_lists(ALL, 4), tmp_path / "f" / "lists")
+    HO.refuse_out(tmp_path / "f")                                        # an existing folder is fine for refdepth / masks / score
+    with pytest.raises(SystemExit):                                      # ... but `lists` / `scene` never replace fold lists
+        HO.refuse_out(tmp_path / "f", fresh=True)
+    with pytest.raises(SystemExit):                                      # the command line runs the fence before any work
+        HO.main(["masks", "--scene", "x", "--depth", "x", "--train", "x", "--test", "x", "--out", str(HO.ROOT / "data/x")])
+
+
+def _cfg(scene, **kw):
+    return dict({"scene": str(scene), "depth_inv": None, "depth_prior": None, "init_points": None, "from_run": None}, **kw)
+
+
+def test_arm_inputs_tripwire_reads_what_a_run_trained_from(tmp_path):
+    base = tmp_path / "frozen"
+    scene = base / "scenes" / "leave4"
+    (scene).mkdir(parents=True)
+    for f in ("depth_clean/leave4/clean.npz", "depth_clean/leave2/clean.npz", "depth_oracle/leave4/oracle.npz"):
+        (base / f).parent.mkdir(parents=True, exist_ok=True)
+        (base / f).write_bytes(f.encode())
+    man = base / "INPUTS.json"
+    files = {f: hashlib.sha256(f.encode()).hexdigest() for f in ("depth_clean/leave4/clean.npz", "depth_clean/leave2/clean.npz")}
+    man.write_text(json.dumps({"files": files}))
+    clean = HO.check_arm_inputs(_cfg(scene), scene, "stock", manifest=man)
+    assert clean["inputs_leaky"] == [] and clean["inputs"]["depth_inv"] is None
+    ok = HO.check_arm_inputs(_cfg(scene, depth_inv=str(base / "depth_clean/leave4/clean.npz")), scene, "cur", manifest=man)
+    assert ok["inputs_leaky"] == [] and ok["inputs_manifest"] == str(man.resolve())
+    bad = {"another scene": _cfg(base / "scenes" / "prepared"), "a warm start": _cfg(scene, from_run="runs/x"),
+           "not listed": _cfg(scene, depth_inv=str(base / "depth_oracle/leave4/oracle.npz")),
+           "another fold's file": _cfg(scene, depth_prior=str(base / "depth_clean/leave2/clean.npz")),
+           "outside the manifest": _cfg(scene, init_points=str(tmp_path / "elsewhere.ply"))}
+    for why, cfg in bad.items():
+        with pytest.raises(HO.Leak):
+            HO.check_arm_inputs(cfg, scene, why, manifest=man)
+        assert HO.check_arm_inputs(cfg, scene, why, leaky=True, manifest=man)["inputs_leaky"]   # declared: allowed, and recorded
+    (base / "depth_clean/leave4/clean.npz").write_bytes(b"changed")                               # same path, other content
+    with pytest.raises(HO.Leak, match="not a frozen input"):
+        HO.check_arm_inputs(_cfg(scene, depth_inv=str(base / "depth_clean/leave4/clean.npz")), scene, "cur", manifest=man)
+    with pytest.raises(HO.Leak, match="cannot be checked"):                                        # no manifest: a file input is refused
+        HO.check_arm_inputs(_cfg(scene, depth_inv=str(base / "depth_clean/leave2/clean.npz")), scene, "cur")
+    assert HO.check_arm_inputs(_cfg(scene), scene, "stock")["inputs_leaky"] == []                 # ... a run without one is fine
+
+
+def test_n1_depth_never_comes_from_an_oracle_or_leaky_arm():
+    clean = {"oracle": False, "leaky": False, "trained_on_test_views": 0, "trained_outside_train_list": 0, "inputs_leaky": []}
+    info = {"stock": clean, "all3": dict(clean, oracle=True, trained_on_test_views=398), "bridge": dict(clean, leaky=True),
+            "sly": dict(clean, trained_on_test_views=3), "wide": dict(clean, trained_outside_train_list=1),
+            "fed": dict(clean, inputs_leaky=["depth_inv x is not a frozen input of fold leave4"])}
+    assert HO.check_n1_source("stock", info) is clean
+    for name in ("all3", "bridge", "sly", "wide", "fed"):
+        with pytest.raises(HO.Leak, match="N1"):
+            HO.check_n1_source(name, info)
+    with pytest.raises(ValueError, match="no arm"):
+        HO.check_n1_source("missing", info)
+
+
 # ---------------------------------------------------------------------------------------------- the two keywords
 def test_masked_scores_want_keyword():
     g = torch.Generator().manual_seed(0)
@@ -586,6 +648,8 @@ def test_score_fold_writes_scores_and_view_rows_with_provenance(room):
     assert scores["checks"]["photo_as_method_all_identical"] and scores["checks"]["photo_shifted_2px_all_finite"]
     m = scores["meta"]
     assert m["lean"] and not m["nudge"] and m["n_views"] == 5 and m["methods"] == arms and m["seconds_per_view"] > 0 and m["n1_depth"] == "analytic plane"
+    vm = views["meta"]                                                   # the file rvv reads names the N1 depth source too
+    assert vm["n1_depth"] == "analytic plane" and vm["n_train"] == 6 and vm["view_masks"] == ["observed"] and vm["train_mean_rgb"] == m["train_mean_rgb"]
     with pytest.raises(ValueError):
         HO.score_fold(es, "leaveX", LISTS, {}, root / "masks", root / "x", views=["frame_00001.png"], device="cpu")   # a train photo is no view
     # nudge=True: the camera nudge runs on every scored view, and the rows carry its result
@@ -621,8 +685,12 @@ def test_file_arm_is_imported_and_scored_beside_the_baselines(room):
     assert out["scores"]["meta"]["file_arms"]["root"] == str(root / "files")
     with pytest.raises(ValueError, match="resize"):
         HO.import_files(root / "png", test, "other", root / "files2", (H + 2, W), mean)
-    with pytest.raises(ValueError):                                                                   # another training mean than the fold's
-        HO.score_fold(es, "leaveX", dict(LISTS, train=LISTS["train"][:3]), {}, root / "masks", root / "y", files=reader, device="cpu")
+    short = dict(LISTS, train=LISTS["train"][:3])
+    with pytest.raises(ValueError, match="another train list"):                                       # masks of another train list
+        HO.score_fold(es, "leaveX", short, {}, root / "masks", root / "y", files=reader, device="cpu")
+    HO.build_masks(es, root / "depth", short["train"], test, root / "masks_short", device="cpu")
+    with pytest.raises(ValueError, match="training mean"):                                            # another training mean than the fold's
+        HO.score_fold(es, "leaveX", short, {}, root / "masks_short", root / "y", files=reader, device="cpu")
 
 
 def test_view_rows_cap_psnr_and_write_null_for_an_empty_observed_mask(tmp_path):
@@ -637,6 +705,24 @@ def test_view_rows_cap_psnr_and_write_null_for_an_empty_observed_mask(tmp_path):
     assert rb["whole_psnr_raw"] == 12.0
     (tmp_path / "bare.json").write_text(json.dumps([ra]))
     assert HO.read_views(tmp_path / "bare.json") == [ra]
+
+
+def test_score_fold_binds_masks_and_refuses_an_arm_trained_on_a_test_view(room, tmp_path):
+    es, root, _, _, _ = room
+    test = HO.test_views(LISTS)
+    with pytest.raises(ValueError, match="summary.json missing"):                                     # a folder without summary.json
+        HO.score_fold(es, "leaveX", LISTS, {}, tmp_path, tmp_path / "a", device="cpu")
+    HO.build_masks(es, root / "depth", LISTS["train"], test[:2], tmp_path / "m2", device="cpu")
+    with pytest.raises(ValueError, match="no mask"):                                                  # a scored view without a mask
+        HO.score_fold(es, "leaveX", LISTS, {}, tmp_path / "m2", tmp_path / "b", views=test[:3], device="cpu")
+    sly = PlaneModel([CENTRES[f] for f in LISTS["train"]])
+    sly.train_names = LISTS["train"] + [LISTS["off"][0]]                                              # direct call: no load_splat_arm
+    with pytest.raises(HO.Leak, match="test view"):
+        HO.score_fold(es, "leaveX", LISTS, {"sly": sly}, root / "masks", tmp_path / "c", device="cpu")
+    with pytest.raises(HO.Leak):                                                                      # ... nor through a wrapper
+        HO.score_fold(es, "leaveX", LISTS, {"sly": HO.Supersampled(sly, 2)}, root / "masks", tmp_path / "c", device="cpu")
+    assert not any((tmp_path / d).exists() for d in ("a", "b", "c"))                                  # refused before anything is written
+    HO.refuse_trained_on_views({"sly": sly}, {"sly": {"leaky": True, "_trained": set(sly.train_names)}}, HO.view_types(LISTS))
 
 
 def test_same_frame_refuses_a_model_from_another_solve(room):

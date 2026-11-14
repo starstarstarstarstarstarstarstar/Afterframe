@@ -23,8 +23,12 @@ Fold rule (the SAME rule as .pq/pq-20261113-rvv/bin/make_fold_inputs.py; clip c 
   train  odd frames of the training clips outside the gap runs          off  odd frames of the left-out clip
   gap    every frame inside the gap runs of the training clips          on   every 4th even frame of the training clips outside them
   gap runs per training clip: 16, 32 and 8 consecutive frames centred at 25 / 50 / 75 % of the clip.
-Start points: the joint solve's points with >= 2 observations in TRAIN photos, coloured from train photos only. Depth: the train
-photos' rows of aligned.npz, a map marked not reliable when its inference chunk held a frame of the left-out clip.
+Start points: the joint solve's points with >= 2 observations in TRAIN photos, coloured from train photos only. Depth (`scene`,
+fold_depth): depth rule v1 = the train photos' rows of aligned.npz, a map marked not reliable when its inference chunk held a
+frame of the left-out clip. v1 is SUPERSEDED (run pq-20261113-rvv, 20:20) by depth_clean/<fold>/aligned_clean.npz (maps inferred
+again from train photos only; frozen in runs/rvv/owner_room4/INPUTS_v2.json). The residual of v1: its maps were inferred in
+chunks that also held on-path and gap TEST frames of the training clips, so a v1 map can carry information from a test view.
+Arms trained from a file that is not a frozen input of the fold are refused unless declared (check_arm_inputs).
 
 Every json written here carries: "set": "DEV", the evaluator's git commit, the scene path, the sha256 of each list, and the
 reference-depth source. views.json = {..., "rows": [one row per (arm, view), keys ROW_KEYS]}: masked scores on the view's OBSERVED
@@ -121,6 +125,24 @@ def refuse_unless_allowed(scene_dir):
     roots = [(ROOT / r).resolve() for r in ALLOWED_ROOTS]
     if not any(p == r or r in p.parents for r in roots):
         print(f"REFUSED: {p} is not under {' or '.join(ALLOWED_ROOTS)} (the hold-out evaluator opens DEV material only)", file=sys.stderr)
+        raise SystemExit(2)
+    return p
+
+
+FENCED_OUT = ("runs/make", "data", "third_party")      # never written by this module (the owner's builds, downloads, clones)
+
+
+def refuse_out(out, fresh=False):
+    """An output folder: never under FENCED_OUT (exit 2). fresh=True (lists / scene): a folder that already holds fold lists or a
+    fold.json is never replaced (exit 2)."""
+    p = Path(out).resolve()
+    for r in FENCED_OUT:
+        rr = (ROOT / r).resolve()
+        if p == rr or rr in p.parents:
+            print(f"REFUSED: {p} is under {r}/ (this module never writes there)", file=sys.stderr)
+            raise SystemExit(2)
+    if fresh and ((p / "fold.json").exists() or (p / "lists").exists()):
+        print(f"REFUSED: {p} already holds fold lists / fold.json: frozen fold inputs are never replaced; use another --out", file=sys.stderr)
         raise SystemExit(2)
     return p
 
@@ -320,8 +342,9 @@ def _fold_depth_arrays(aligned_npz, ff_npz, train_names, heldout_names):
 
 
 def fold_depth(aligned_npz, ff_npz, train_names, heldout_names, out_npz) -> dict:
-    """Per-fold copy of the train photos' rows of aligned.npz (names, inv, reliable). A map is marked NOT reliable when the chunk
-    its depth was inferred in (ff.npz 'chunks') held any photo of `heldout_names` (every frame of the left-out clip)."""
+    """Depth rule v1 (superseded by depth_clean, see the module docstring): per-fold copy of the train photos' rows of aligned.npz
+    (names, inv, reliable). A map is marked NOT reliable when the chunk its depth was inferred in (ff.npz 'chunks') held any photo
+    of `heldout_names` (every frame of the left-out clip). Residual: chunks holding on-path / gap test frames are kept."""
     names, inv, rel, info = _fold_depth_arrays(aligned_npz, ff_npz, train_names, heldout_names)
     np.savez(out_npz, names=names, inv=inv, reliable=rel)
     return info
@@ -476,14 +499,70 @@ def check_arm_lists(trained, train, test, label, oracle=False, leaky=False) -> d
             "trained_list_sha256": sha256_lines(list(trained)), "oracle": bool(oracle), "leaky": bool(leaky)}
 
 
-def load_splat_arm(run, train, test, device="cuda", supersample=1, oracle=False, leaky=False, es=None):
+ARM_INPUT_KEYS = ("depth_inv", "depth_prior", "init_points", "from_run")     # what a run trains FROM besides its photos
+FILE_INPUT_KEYS = ("depth_inv", "depth_prior", "init_points")
+
+
+def check_arm_inputs(cfg, scene_dir, label, oracle=False, leaky=False, manifest=None) -> dict:
+    """Second tripwire for a trained arm (the first, check_arm_lists, reads train lists only): what the run trained FROM. Refused
+    unless the arm is declared `oracle` or `leaky`: a run made on another scene than the scored fold scene; a warm start
+    (`from_run`); a depth or start-point file that is not one of THIS fold's frozen inputs. `manifest` = the frozen fold inputs
+    (json {"files": {path relative to the manifest's folder: sha256}}, e.g. runs/rvv/owner_room4/INPUTS_v2.json): a file input
+    counts as clean only when it is listed there under a folder named after the fold, with the same sha256. Without a manifest a
+    file input cannot be checked and is refused the same way. Returns {"inputs", "inputs_manifest", "inputs_leaky"} for meta.arms."""
+    inputs = {k: cfg.get(k) for k in ARM_INPUT_KEYS}
+    why = []
+    trained_scene = cfg.get("scene")
+    if scene_dir is not None and (not trained_scene or Path(trained_scene).resolve() != Path(scene_dir).resolve()):
+        why.append(f"trained on scene {trained_scene}, scored on {Path(scene_dir).resolve()}")
+    if inputs["from_run"]:
+        why.append(f"warm start from run {inputs['from_run']}")
+    files, base = {}, None
+    if manifest is not None:
+        files, base = json.loads(Path(manifest).read_text()).get("files") or {}, Path(manifest).resolve().parent
+    fold = None if scene_dir is None else Path(scene_dir).resolve().name
+    for k in FILE_INPUT_KEYS:
+        p = inputs[k]
+        if not p:
+            continue
+        if manifest is None:
+            why.append(f"{k} {p} cannot be checked without the frozen fold-input manifest (--inputs-manifest)")
+            continue
+        rp = Path(p).resolve()
+        rel = rp.relative_to(base).as_posix() if base in rp.parents else None
+        if rel is None or rel not in files or fold not in Path(rel).parts[:-1] or not rp.is_file() or sha256_file(rp) != files[rel]:
+            why.append(f"{k} {p} is not a frozen input of fold {fold} in {manifest}")
+    if why and not (oracle or leaky):
+        raise Leak(f"REFUSED: {label}: " + "; ".join(why) + " (declare the arm oracle or leaky)")
+    return {"inputs": inputs, "inputs_manifest": None if manifest is None else str(Path(manifest).resolve()), "inputs_leaky": why}
+
+
+def check_n1_source(name, info) -> dict:
+    """N1 / N1x4 re-project training photos with the depth of arm `name`: that arm must be faithful to this fold. Refused (Leak)
+    when it is declared oracle or leaky, trained on a test view or outside the fold's train list, or trained from inputs that are
+    not this fold's (check_arm_inputs). Returns the arm's info."""
+    if name not in info:
+        raise ValueError(f"--n1-depth {name}: no arm of that name (arms: {sorted(info)})")
+    i = info[name]
+    why = [k for k in ("oracle", "leaky") if i.get(k)]
+    why += [f"{k} = {i[k]}" for k in ("trained_on_test_views", "trained_outside_train_list") if (i.get(k) or 0) > 0]
+    why += list(i.get("inputs_leaky") or [])
+    if why:
+        raise Leak(f"REFUSED: --n1-depth {name}: the N1 / N1x4 baselines would work from the geometry of a model that is not "
+                   f"faithful to this fold ({'; '.join(why)})")
+    return i
+
+
+def load_splat_arm(run, train, test, device="cuda", supersample=1, oracle=False, leaky=False, es=None, manifest=None):
     """A train_gsplat / train_a2 run folder -> (arm, bare model, info). Loader: methods.a2.load (= a1.A1Model.load + the run's
-    recorded rasterize mode), which opens both trainers' folders. `x2` arms are wrapped in Supersampled."""
+    recorded rasterize mode), which opens both trainers' folders. `x2` arms are wrapped in Supersampled. Both tripwires run first
+    (check_arm_lists on the run's photos, check_arm_inputs on what it trained from; the scored scene is es.root)."""
     from afterframe.methods import a2
     run = Path(run)
     cfg = json.loads((run / "config.json").read_text())
     trained = list(cfg["train_names"])
     info = check_arm_lists(trained, train, test, str(run), oracle, leaky)
+    info.update(check_arm_inputs(cfg, getattr(es, "root", None), str(run), oracle, leaky, manifest))
     model = a2.load(run, trained, device)
     if es is not None:
         info["camera_frame_max_abs_diff"] = same_frame(model, es)
@@ -642,6 +721,40 @@ def instrument_checks(records) -> dict:
             "photo_shifted_2px_all_finite": bool(sh) and all(math.isfinite(p["psnr"]) for p in sh)}
 
 
+def refuse_trained_on_views(arms, arm_info, vtype):
+    """The tripwire inside score_fold (load_splat_arm's check_arm_lists runs only on the command line): an arm whose model
+    trained on a test view of this fold (arm_info's recorded photo set, else the model's `train_names`) is refused unless
+    arm_info declares it oracle or leaky. The check against the train list stays in check_arm_lists (toy arms carry made-up
+    train names)."""
+    for k, m in arms.items():
+        i = (arm_info or {}).get(k) or {}
+        names = i.get("_trained")
+        if names is None:
+            names = getattr(m, "train_names", None)
+            if names is None and getattr(m, "inner", None) is not None:
+                names = getattr(m.inner, "train_names", None)
+        on_test = sorted(set(names or ()) & set(vtype))
+        if on_test and not (i.get("oracle") or i.get("leaky")):
+            raise Leak(f"REFUSED: arm {k} trained on {len(on_test)} test view(s) of this fold, e.g. {on_test[:3]}, and is not "
+                       "declared oracle or leaky")
+
+
+def bind_masks(mask_dir, train, views):
+    """The masks must be THIS fold's: mask_dir/summary.json (written by build_masks) must exist, name the same train list
+    (sha256) and hold every scored view. Returns its reference-depth source."""
+    sm = Path(mask_dir) / "summary.json"
+    if not sm.exists():
+        raise ValueError(f"{sm} missing: masks come from `holdout masks`, whose summary binds them to a train list and a depth source")
+    s = json.loads(sm.read_text())
+    if (s.get("list_sha256") or {}).get("train") != sha256_lines(list(train)):
+        raise ValueError(f"the masks in {mask_dir} were made against another train list than this fold's")
+    have = s.get("views") or {}
+    miss = [v for v in views if v not in have]
+    if miss:
+        raise ValueError(f"{len(miss)} scored view(s) have no mask in {mask_dir}, e.g. {miss[:3]}")
+    return s.get("reference_depth")
+
+
 def score_fold(es, fold, lists, arms, mask_dir, out_dir, *, lean=True, view_masks=("observed",), nudge=False, nudge_every=0, files=None,
                n1_depth=None, views=None, device="cuda", blocks=None, arm_info=None) -> dict:
     """Score one fold: floor, N0 (and N1 / N1x4 when `n1_depth`, a depth source with .depth(K, w2c, W, H), is given), the `arms`
@@ -660,6 +773,8 @@ def score_fold(es, fold, lists, arms, mask_dir, out_dir, *, lean=True, view_mask
     if "observed" not in view_masks:
         raise ValueError('views.json is made from the "observed" view mask: keep it in view_masks')
     dev, out_dir, mask_dir = torch.device(device), Path(out_dir), Path(mask_dir)
+    refuse_trained_on_views(arms, arm_info, vtype)
+    source = bind_masks(mask_dir, train, test)
     out_dir.mkdir(parents=True, exist_ok=True)
     photos = photo_loader(es)
     mean_rgb = train_mean_rgb(photos, train)
@@ -677,8 +792,6 @@ def score_fold(es, fold, lists, arms, mask_dir, out_dir, *, lean=True, view_mask
     if clash or (files is not None and set(arms) & set(files.methods)):
         raise ValueError(f"arm name(s) used twice: {clash or sorted(set(arms) & set(files.methods))}")
     methods.update({k: (m if nudge or not m.differentiable else NoNudge(m)) for k, m in arms.items()})
-    sm = mask_dir / "summary.json"
-    source = json.loads(sm.read_text()).get("reference_depth") if sm.exists() else {"kind": "unknown", "folder": str(mask_dir)}
     core = dict(K_of=lambda v: es.K[es.index(v)], w2c_of=lambda v: es.w2c[es.index(v)], load_photo=photos,
                 geo_of=lambda v: np.load(mask_dir / (Path(v).stem + ".npz")), sim=align.Sim3(1.0, np.eye(3), np.zeros(3)),
                 mean_rgb=mean_rgb, dev=dev, size=(es.height, es.width), pick=[], view_masks=tuple(view_masks), lean=lean)
@@ -728,7 +841,8 @@ def score_fold(es, fold, lists, arms, mask_dir, out_dir, *, lean=True, view_mask
         scores["nudge_control"] = control
     _dump(out_dir / "scores.json", scores)
     _dump(out_dir / "views.json", dict(prov, meta={k: meta[k] for k in ("fold", "lean", "nudge", "nudge_every", "n_views", "n_views_fold",
-                                                                         "methods", "arms", "psnr_cap_db", "image_size")},
+                                                                         "n_train", "view_masks", "methods", "arms", "n1_depth",
+                                                                         "train_mean_rgb", "psnr_cap_db", "image_size")},
                                        row_keys=list(ROW_KEYS), row_doc=ROW_DOC, rows=rows))
     return {"scores": scores, "rows": rows}
 
@@ -840,18 +954,21 @@ def main(argv=None):
     cmd("masks", "--scene", "--depth", "--train", "--test", "--out", ("--shift", INT0), ("--every", INT0), ("--first", INT0))
     cmd("score", "--scene", "--fold", "--masks", "--out", ("--arm", {"action": "append", "default": []}), "--n1-depth", "--files", "--views",
         ("--every", INT0), ("--first", INT0), ("--no-lean", FLAG), ("--nudge", FLAG), ("--nudge-every", INT0), "--pose-shift-control",
-        ("--pose-shift", {"type": int, "default": 10}), "--frames-json", ("--block-s", {"type": float, "default": BLOCK_S}))
+        ("--pose-shift", {"type": int, "default": 10}), "--frames-json", ("--block-s", {"type": float, "default": BLOCK_S}), "--inputs-manifest")
     cmd("import", "--src", "--list", "--method", "--out", "--scene", ("--pattern", {"default": "{stem}.png"}), ("--resize", FLAG))
     cmd("native", "--run")
     a = ap.parse_args(argv)
     pick = lambda v: (v[::a.every] if a.every else v)[:a.first or None]
+    for attr in ("out", "tmp"):
+        if getattr(a, attr, None):
+            refuse_out(getattr(a, attr), fresh=a.cmd in ("lists", "scene") and attr == "out")
 
     if a.cmd in ("lists", "scene"):
         import pycolmap
         rec_t = pycolmap.Reconstruction(str(a.tracks))
         L = fold_lists([Path(im.name).name for im in rec_t.images.values()], a.heldout)
         out = Path(a.out)
-        info = {"counts": {k: len(v) for k, v in L.items()}}
+        info = {"counts": {k: len(v) for k, v in L.items()}, "tracks": str(Path(a.tracks).resolve()), "heldout_clip": int(a.heldout)}
         if a.cmd == "scene":
             refuse_unless_allowed(a.ref_scene)
             info["scene"] = write_fold_scene(a.ref_scene, a.tracks, L["train"], out, rec_t=rec_t)
@@ -863,11 +980,14 @@ def main(argv=None):
         print(json.dumps(info))
     elif a.cmd == "check":
         res = check_frozen(a.frozen, a.ref_scene, a.tracks, a.aligned, a.ff, a.tmp, tuple(int(x) for x in a.folds.split(",")))
-        print(json.dumps(res, indent=1))
+        print(json.dumps(dict(provenance(a.ref_scene, {}, "none (fold inputs check)"), frozen=str(Path(a.frozen).resolve()),
+                              tracks=str(Path(a.tracks).resolve()), folds=res), indent=1, default=_js))
         raise SystemExit(0 if all(r["pass"] for r in res.values()) else 1)
     elif a.cmd == "blocks":
-        b = time_blocks(_names(a.list), load_timestamps(a.frames_json), a.block_s)
-        print(json.dumps({"block_s": a.block_s, "views": len(b), "blocks": len(set(b.values())), "by_view": b}))
+        names = _names(a.list)
+        b = time_blocks(names, load_timestamps(a.frames_json), a.block_s)
+        print(json.dumps(dict(provenance(None, {"list": names}, "none (time blocks)"), frames_json=str(Path(a.frames_json).resolve()),
+                              block_s=a.block_s, views=len(b), blocks=len(set(b.values())), by_view=b)))
     elif a.cmd == "refdepth":
         m = ref_depth(load_eval_scene(a.scene, a.images), _names(a.list), a.out, run=a.run, cloud=a.cloud, device=a.device, overwrite=a.overwrite)
         print(json.dumps({k: m[k] for k in ("reference_depth", "finite_share_mean", "rendered_now", "seconds")}, default=_js))
@@ -887,7 +1007,7 @@ def main(argv=None):
             if flags - {"x2", "oracle", "leaky"}:
                 raise SystemExit(f"--arm {spec}: unknown flag(s) {sorted(flags - {'x2', 'oracle', 'leaky'})}")
             arms[label], inner[label], info[label] = load_splat_arm(run, lists["train"], test_all, a.device, 2 if "x2" in flags else 1,
-                                                                   "oracle" in flags, "leaky" in flags, es)
+                                                                   "oracle" in flags, "leaky" in flags, es, a.inputs_manifest)
         if a.pose_shift_control:
             src = a.pose_shift_control
             label = f"{src}_pose{a.pose_shift}"
@@ -895,6 +1015,7 @@ def main(argv=None):
             info[label] = dict(info[src], control=f"answers with the picture at the pose {a.pose_shift} test views on")
         n1 = None
         if a.n1_depth:
+            check_n1_source(a.n1_depth, info)                      # never the depth of an oracle / leaky arm
             n1 = SplatDepth(inner[a.n1_depth])
             n1.label = f"splat depth of arm {a.n1_depth} at benchmark size ({info[a.n1_depth]['run']})"
         files = RenderReader(a.files, (es.height, es.width), views) if a.files else None
