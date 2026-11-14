@@ -16,6 +16,13 @@
 // drawn on the same canvas right after the same clear, so empty space has F's background colour in the current mode. The marking
 // stays "where the shown picture differs from F as drawn in the current mode": "G = F gives share 0" therefore holds in raw mode;
 // in H / C / T the invariant is the r = 1 equality (in clean mode, for example, what C hides in F but G shows is marked).
+//
+// AI repaint on rest (DESIGN_P section 2), armed only by ?repaint=1 together with a valid ?guess (and a repaint_url on this machine):
+// without it none of the code below runs, no request is made, the R key does nothing and every frame is the one above. Armed: when
+// the pose (position, rotation, fov, aspect, drawing-buffer size) has not changed for 400 ms and the layer is drawn (r < 1), G is
+// drawn once more without the path line, read back, sent as a PNG to the local repaint service (POST /repaint) and its answer P
+// replaces G in the composite: shown = r F + (1 - r) P, marked exactly like G (the path line keeps F's own pixels). Any pose change
+// drops P at once, aborts a request in flight and ignores its late answer; one picture is held, nothing is cached or stored.
 import * as THREE from "three";
 import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
 
@@ -29,6 +36,22 @@ export const STRIPE_PERIOD = 16, STRIPE_DUTY = 0.375; // diagonal screen bands 6
 export const TINT_BASE = 0.30, TINT_STRIPE = 0.25;
 export const SHARE_W = 64, SHARE_H = 36, SHARE_EVERY_MS = 500;
 export const SHARE_D = 0.02;
+// ---- DESIGN_P section 2: the AI repaint on rest ----
+export const REPAINT_REST_MS = 400, REPAINT_HEALTH_MS = 5000;
+export const REPAINT_URL = "http://127.0.0.1:5392";
+/** The repaint service must be on this machine: http(s) on 127.0.0.1, localhost or [::1], no user info. Otherwise null. */
+export function loopbackUrl(u: string): URL | null {
+  try {
+    const x = new URL(u);
+    return (x.protocol === "http:" || x.protocol === "https:") && ["127.0.0.1", "localhost", "[::1]"].includes(x.hostname) && !x.username && !x.password ? x : null;
+  } catch { return null; }
+}
+export interface RepaintState {
+  on: boolean; available: boolean | null; phase: "off" | "moving" | "resting" | "requesting" | "shown" | "unavailable" | "error";
+  ms: number | null; posts: number; shown: boolean; error: string | null; ignored: number; loading: boolean; checking: boolean;
+  serverMs: number | null; workSize: string | null; answerSize: number[] | null; model: string | null; fake: string | null;
+  url: string; refused: boolean; pose: string | null; key: string | null;
+}
 
 export const smoothstep = (e0: number, e1: number, x: number) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
 /** kappa(eye) = min over filmed cameras i of |eye - c_i| / D_i (position only; a stand-in for the evaluator's per-ray kappa). */
@@ -73,6 +96,18 @@ void main() {
   float stripe = fract((gl_FragCoord.x + gl_FragCoord.y) / ${STRIPE_PERIOD.toFixed(1)}) < ${STRIPE_DUTY.toFixed(4)} ? 1.0 : 0.0;
   fragColor = vec4(mix(shown, vec3(${MAGENTA.map((x) => x.toFixed(4)).join(", ")}), m * (${TINT_BASE.toFixed(4)} + ${TINT_STRIPE.toFixed(4)} * stripe)), 1.0);
 }`;
+
+// The composite with the repaint P in G's place (only built when the repaint is armed). P arrives at the service's work size with
+// rows top-down, so it is sampled (linear) at the target pixel's centre in normalised coordinates; where the filmed-path line is on
+// screen (tLine, the line alone drawn on black) the shown pixel is F's own: the line is UI, never repainted, never marked.
+const fragP = () => {
+  const sub = (t: string, a: string, b: string) => { if (t.split(a).length !== 2) throw new Error("guess.ts: the repaint shader could not be built"); return t.replace(a, b); };
+  return sub(sub(FRAG, "uniform sampler2D tF; uniform sampler2D tG;", "uniform sampler2D tF; uniform sampler2D tP; uniform sampler2D tLine; uniform float lineOn;"),
+    "vec3 f = texelFetch(tF, p, 0).rgb, g = texelFetch(tG, p, 0).rgb;",
+    "vec3 f = texelFetch(tF, p, 0).rgb; vec2 fs = vec2(textureSize(tF, 0));\n" +
+    "  vec3 g = texture(tP, vec2((float(p.x) + 0.5) / fs.x, 1.0 - (float(p.y) + 0.5) / fs.y)).rgb;\n" +
+    "  if (lineOn > 0.5 && texelFetch(tLine, p, 0).r > 0.001) g = f;");
+};
 
 // The share readout's small target: only 0 / 1 per pixel is written there, so its colour handling does not matter.
 const makeTarget = (w: number, h: number) => new THREE.WebGLRenderTarget(w, h, {
@@ -148,6 +183,121 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
   const maskPx = new Uint8Array(SHARE_W * SHARE_H * 4);
   let force = false, forceR: number | null = null, lastShare = -1e9, fresh = true;   // fresh: the next composite frame measures the share at once
 
+  // ---- the AI repaint on rest (DESIGN_P section 2): R stays null, and nothing below does anything, without ?repaint=1 ----
+  const rpText = o.q.get("repaint_url") ?? REPAINT_URL;
+  const R: RepaintState | null = o.q.get("repaint") === "1" && S.parentOk ? {
+    on: true, available: null, phase: "unavailable", ms: null, posts: 0, shown: false, error: null, ignored: 0, loading: false, checking: false,
+    serverMs: null, workSize: null, answerSize: null, model: null, fake: null, url: rpText, refused: false, pose: null, key: null } : null;
+  let rpBase = "";
+  if (R) {
+    const u = loopbackUrl(rpText);
+    if (u) rpBase = (u.origin + u.pathname).replace(/\/+$/, "");
+    else { R.refused = true; R.on = false; R.phase = "off"; R.error = `AI repaint off: repaint_url must be a service on this machine (127.0.0.1, localhost or [::1]), not ${rpText.slice(0, 80)}`; }
+    S.repaint = R;
+  }
+  const armed = R !== null && !R.refused;
+  let matP: THREE.ShaderMaterial | null = null, tLine: THREE.FramebufferTexture | null = null;
+  const lineScene = new THREE.Scene(), keySize = new THREE.Vector2(), clear = new THREE.Color();
+  if (armed) {
+    tLine = makeCopy(size.x, size.y);
+    matP = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: fragP(), depthTest: false, depthWrite: false,
+      uniforms: { tF: { value: tF as THREE.Texture }, tP: { value: null }, tLine: { value: tLine as THREE.Texture }, lineOn: { value: 0 }, r: { value: 1 }, markOn: { value: 1 }, maskMode: { value: 0 }, scale: { value: new THREE.Vector2(1, 1) } },
+    });
+    lineScene.add(new THREE.Line(o.line.geometry, new THREE.LineBasicMaterial({ color: 0xffffff })));   // the path line alone, white on black
+  }
+  let held: { key: string; tex: THREE.DataTexture } | null = null;          // the one picture held, and the pose it was made at
+  let inflight: { gen: number; ac: AbortController } | null = null;
+  let gen = 0, lastKey: string | null = null, restSince = 0, nowFlag = false, wantKey: string | null = null, errKey: string | null = null, lastHealth = -1e9;
+  /** The pose a repaint belongs to: position, rotation, fov, aspect and drawing-buffer size, exactly. */
+  const poseKey = (c: THREE.PerspectiveCamera) => {
+    renderer.getDrawingBufferSize(keySize);
+    const p = c.position, q = c.quaternion;
+    return [p.x, p.y, p.z, q.x, q.y, q.z, q.w, c.fov, c.aspect, keySize.x, keySize.y].join(",");
+  };
+  const dropP = () => {
+    wantKey = null;
+    if (inflight) { inflight.ac.abort(); inflight = null; gen++; R!.ignored++; }   // its answer, should it still come, is ignored
+    if (held) { held.tex.dispose(); held = null; fresh = true; }
+    if (R) { R.shown = false; R.pose = null; }
+  };
+  const health = () => {
+    if (!armed || R!.checking) return;
+    R!.checking = true; lastHealth = performance.now();
+    fetch(rpBase + "/health", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
+      .then((j: any) => { R!.available = !!j?.ok && !j?.loading; R!.loading = !!j?.loading; R!.model = j?.model ?? null; R!.fake = j?.fake ? String(j.fake) : null; })
+      .catch(() => { R!.available = false; R!.loading = false; })
+      .finally(() => { R!.checking = false; lastHealth = performance.now(); });
+  };
+  /** Send the captured G (rows top-down, opaque) and, if the pose still holds when the answer is in, hold it as P. */
+  const post = async (key: string, w: number, h: number, rgba: Uint8ClampedArray<ArrayBuffer>) => {
+    const my = ++gen, ac = new AbortController(), live = () => gen === my;
+    inflight = { gen: my, ac }; R!.phase = "requesting"; R!.error = null;
+    let res: Response | null = null;
+    try {
+      const oc = new OffscreenCanvas(w, h);
+      oc.getContext("2d")!.putImageData(new ImageData(rgba, w, h), 0, 0);
+      const body = await oc.convertToBlob({ type: "image/png" });
+      if (!live()) return;
+      const t = performance.now();
+      R!.posts++;
+      res = await fetch(rpBase + "/repaint", { method: "POST", body, headers: { "Content-Type": "image/png" }, signal: ac.signal, cache: "no-store" });
+      if (!live()) return;
+      if (res.status === 503) { inflight = null; R!.available = false; R!.loading = true; R!.phase = "unavailable"; lastHealth = performance.now(); return; }
+      if (!res.ok) {
+        const why = (await res.text().catch(() => "")).slice(0, 100);
+        if (!live()) return;
+        throw new Error(`HTTP ${res.status}${why ? " " + why : ""}`);
+      }
+      const ct = res.headers.get("content-type") || "";
+      if (!ct.startsWith("image/png")) throw new Error(`the answer is ${ct || "untyped"}, not image/png`);
+      const blob = await res.blob();
+      if (!live()) return;
+      const bmp = await createImageBitmap(blob, { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+      if (!live()) { bmp.close(); return; }
+      const cx = new OffscreenCanvas(bmp.width, bmp.height).getContext("2d", { willReadFrequently: true })!;
+      cx.drawImage(bmp, 0, 0); bmp.close();
+      const im = cx.getImageData(0, 0, cx.canvas.width, cx.canvas.height);
+      const tex = new THREE.DataTexture(new Uint8Array(im.data.buffer, im.data.byteOffset, im.data.byteLength), im.width, im.height, THREE.RGBAFormat, THREE.UnsignedByteType);
+      tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = false; tex.flipY = false; tex.colorSpace = THREE.NoColorSpace; tex.needsUpdate = true;
+      inflight = null; held = { key, tex }; fresh = true;
+      Object.assign(R!, { ms: Math.round(performance.now() - t), serverMs: Number(res.headers.get("X-Repaint-Ms")) || null, workSize: res.headers.get("X-Repaint-Work-Size"),
+        model: res.headers.get("X-Repaint-Model") ?? R!.model, answerSize: [im.width, im.height], shown: true, pose: key, phase: "shown", error: null });
+    } catch (e) {
+      if (!live()) return;
+      inflight = null;
+      if (res === null && e instanceof TypeError) { R!.available = false; R!.loading = false; R!.phase = "unavailable"; lastHealth = performance.now(); }   // no answer at all
+      else { errKey = key; R!.error = String((e as Error)?.message ?? e).slice(0, 120); R!.phase = "error"; }   // not asked again at this pose
+    }
+  };
+  /** Once per frame from active(): the rest rule, the drop rule and when to ask. drawn = the layer is on screen with r < 1. */
+  const tick = (camera: THREE.PerspectiveCamera, drawn: boolean) => {
+    if (!armed) return;
+    const now = performance.now(), key = poseKey(camera), Rs = R!;
+    Rs.key = key;
+    if (held && held.key !== key) dropP();
+    if (!Rs.on) { lastKey = key; nowFlag = false; Rs.phase = "off"; return; }
+    if (nowFlag) lastKey = key;
+    if (key !== lastKey) { lastKey = key; restSince = now; dropP(); errKey = null; if (Rs.phase === "error") Rs.error = null; Rs.phase = "moving"; return; }
+    if (!drawn) { dropP(); nowFlag = false; Rs.phase = Rs.available === false ? "unavailable" : "resting"; return; }
+    if (held) { Rs.phase = "shown"; return; }
+    if (inflight) { Rs.phase = "requesting"; return; }
+    if (Rs.available !== true) { Rs.phase = "unavailable"; if (now - lastHealth >= REPAINT_HEALTH_MS) health(); return; }
+    if (errKey === key) { Rs.phase = "error"; return; }
+    if (!nowFlag && now - restSince < REPAINT_REST_MS) { Rs.phase = "resting"; return; }
+    nowFlag = false; wantKey = key; Rs.phase = "requesting";
+  };
+  const setOn = (b: boolean) => {
+    if (!armed) return R ? { ...R } : null;
+    const Rs = R!;
+    Rs.on = !!b; restSince = performance.now();
+    if (!Rs.on) { dropP(); nowFlag = false; Rs.phase = "off"; }
+    else if (Rs.available !== true && performance.now() - lastHealth >= REPAINT_HEALTH_MS) health();
+    return { ...Rs };
+  };
+  if (armed) health();   // once at start; while unavailable at most every 5 s (tick)
+
   const updateR = (camera: THREE.Camera) => {
     if (!S.parentOk) { S.r = 1; S.kappa = NaN; return; }
     S.kappa = kappa(camera.position.toArray(), centres, depths);
@@ -158,17 +308,41 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
     if (tF.image.width !== size.x || tF.image.height !== size.y) {
       tF.dispose(); tG.dispose(); tF = makeCopy(size.x, size.y); tG = makeCopy(size.x, size.y);
       mat.uniforms.tF.value = tF; mat.uniforms.tG.value = tG;
+      if (matP) { tLine!.dispose(); tLine = makeCopy(size.x, size.y); matP.uniforms.tF.value = tF; matP.uniforms.tLine.value = tLine; }
+    }
+    if (armed && (held || wantKey !== null)) {   // a repaint is only ever shown, or asked for, at the pose it belongs to
+      const key = poseKey(camera);
+      if (held && held.key !== key) dropP();
+      if (wantKey !== null && wantKey !== key) wantKey = null;
     }
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(null);
     try {
       gSpark!.preBlurAmount = spark.preBlurAmount; gSpark!.blurAmount = spark.blurAmount; gLine.visible = o.line.visible;
-      renderer.render(gScene, camera); renderer.copyFramebufferToTexture(tG);       // G: the guess bundle, plain, on F's background
+      if (wantKey !== null) {   // the repaint's input: G plain, without the path line, after today's clear; read back once, rows top-down
+        const key = wantKey, w = size.x, h = size.y, gl = renderer.getContext();
+        wantKey = null;
+        gLine.visible = false; renderer.render(gScene, camera); gLine.visible = o.line.visible;
+        const px = new Uint8Array(w * h * 4), top = new Uint8ClampedArray(w * h * 4);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        for (let y = 0; y < h; y++) top.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
+        for (let i = 3; i < top.length; i += 4) top[i] = 255;
+        void post(key, w, h, top);
+      }
+      if (!held) { renderer.render(gScene, camera); renderer.copyFramebufferToTexture(tG); }   // G: the guess bundle, plain, on F's background
+      else if (o.line.visible) {   // P is held: G is not drawn; the path line alone, white on black, marks the pixels that stay F's
+        const ca = renderer.getClearAlpha(); renderer.getClearColor(clear);
+        renderer.setClearColor(0x000000, 1); renderer.render(lineScene, camera); renderer.copyFramebufferToTexture(tLine!);
+        renderer.setClearColor(clear, ca);
+      }
       renderer.render(threeScene, camera); renderer.copyFramebufferToTexture(tF);   // F: today's call, today's canvas, every mode included
     } finally { renderer.setRenderTarget(prev); }
   };
   const composite = (target: THREE.WebGLRenderTarget | null, maskMode: number) => {
-    const u = mat.uniforms;
+    const m = held && matP ? matP : mat;
+    if (quad.material !== m) quad.material = m;
+    const u = m.uniforms;
+    if (m === matP) { u.tP.value = held!.tex; u.lineOn.value = o.line.visible ? 1 : 0; }
     u.r.value = S.r; u.markOn.value = S.mark ? 1 : 0; u.maskMode.value = maskMode;
     u.scale.value.set(target ? tF.image.width / target.width : 1, target ? tF.image.height / target.height : 1);
     const prev = renderer.getRenderTarget();
@@ -196,29 +370,50 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
     updateR(camera);
     const a = S.parentOk && S.on && (S.r < 1 || force);
     if (!a) { S.composite = false; S.share = 0; fresh = true; }   // no G on screen: 0 % is true; the next composite frame re-measures
+    tick(camera, a && S.r < 1);
     return a;
+  };
+  /** The repaint's own HUD line ("" when it is not armed). */
+  const rpStatus = () => {
+    if (!R) return "";
+    if (R.refused) return "\n" + R.error;
+    if (!R.on) return "\nAI repaint off (R)";
+    if (R.available === false) return R.loading ? "\nAI repaint: the service is still loading its model (showing the guess model)" : "\nAI repaint: service not running (tools/guess_repaint.sh start)";
+    if (R.available === null) return "\nAI repaint: checking the service at " + rpBase;
+    if (R.phase === "requesting") return "\nAI repaint: working (showing the guess model)";
+    if (R.phase === "error") return `\nAI repaint failed (${R.error}); move the view to try again (showing the guess model)`;
+    if (S.on && S.r < 1) return "\nAI repaint: on, rest the view to repaint it (showing the guess model)";
+    return "\nAI repaint: on, nothing to repaint here";
   };
   const hud = () => {
     const tag = S.label && S.label !== "plausible, unverified" ? `  [${S.label}]` : "";
     if (S.error) return S.error;
-    if (!S.on) return "guess layer off (G)";
-    if (S.r >= 1) return "AI guess: none here (on the filmed path)" + tag;
+    if (!S.on) return "guess layer off (G)" + rpStatus();
+    if (S.r >= 1) return "AI guess: none here (on the filmed path)" + tag + rpStatus();
     const pct = pctText(S.share);
+    if (held && R) {   // P on screen in G's place: the same marking, the same share, the repaint named
+      const ft = R.fake ? `   [FAKE repaint service: ${R.fake}]` : "";
+      const offP = S.share > 0 ? `AI repaint shown, marking OFF (X): ${pct} % of view is AI-generated`
+                               : `AI repaint shown, marking OFF (X): mixed in at ${((1 - S.r) * 100).toFixed(0)} %, no pixel changed by more than 5/255`;
+      return (S.mark ? `AI repaint of this resting view (Difix, research-only, not filmed): ${pct} % of view marked magenta   r ${S.r.toFixed(2)}` : offP) + ft + tag +
+             (S.mark ? "\nmagenta stripes = AI-generated, may be wrong" : "");
+    }
     // marking OFF never says "0 %": G is mixed in at weight 1 - r even where it changes no pixel by more than 5/255
     const off = S.share > 0 ? `AI guess shown, marking OFF (X): ${pct} % of view is AI-generated`
                             : `AI guess shown, marking OFF (X): mixed in at ${((1 - S.r) * 100).toFixed(0)} %, no pixel changed by more than 5/255`;
     return (S.mark ? `AI guess (Difix3D+, research-only, not filmed): ${pct} % of view marked magenta   r ${S.r.toFixed(2)}` : off) + tag +
-           (S.mark ? "\nmagenta stripes = AI-generated, may be wrong" : "");
+           (S.mark ? "\nmagenta stripes = AI-generated, may be wrong" : "") + rpStatus();
   };
 
   addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || !S.parentOk) return;
     if (e.code === "KeyG") S.on = !S.on;
     else if (e.code === "KeyX") S.mark = !S.mark;
+    else if (e.code === "KeyR" && armed) setOn(!R!.on);
   });
   o.api.guess = {
     set: (on: boolean, mark: boolean) => { if (S.parentOk) { S.on = !!on; S.mark = !!mark; } return { ...S }; },
-    state: () => ({ ...S }),
+    state: () => (R ? { ...S, repaint: { ...R } } : { ...S }),
     /** Draw through the two pictures even at r = 1 (the V0 check: the composite at r = 1 must equal the direct draw). With a second
      *  argument r is also pinned to that value while forced (forceComposite(true, 1) off the path: F inside the composite = today's F). */
     forceComposite: (b: boolean, r?: number) => { force = !!b; forceR = force && r !== undefined ? r : null; return force; },
@@ -235,7 +430,16 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
       c.quaternion.copy(q0); c.updateMatrixWorld();
       return ms;
     },
+    // the repaint's test hooks: present only when ?repaint=1 armed it
+    ...(R ? { repaint: {
+      state: () => ({ ...R }),
+      setOn,
+      /** Ask for the current pose at the next frame without waiting the 400 ms rest. */
+      now: () => { if (armed) nowFlag = true; return { ...R }; },
+      /** Drop the held picture (and abort a request in flight); the rest timer starts again. */
+      drop: () => { dropP(); restSince = performance.now(); return { ...R }; },
+    } } : {}),
   };
   // the guess keys on their own HUD line (REVIEW_2: appended to the long help line they were cut off at 1280 px)
-  return { state: S, active, draw: (c) => draw(c), hud, help: () => (S.parentOk ? "\nG guess layer · X AI marking · the guess is drawn plain: H / C / T / B change the filmed picture only" : "") };
+  return { state: S, active, draw: (c) => draw(c), hud, help: () => (S.parentOk ? "\nG guess layer · X AI marking" + (armed ? " · R AI repaint on rest" : "") + " · the guess is drawn plain: H / C / T / B change the filmed picture only" : "") };
 }

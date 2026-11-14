@@ -1,6 +1,7 @@
 // Check of the viewer's AI guess layer (run pq-20261114-guess, package V; DESIGN.md sections 1, 3, 4 V).
 //
 //   node tools/shot_guess.mjs OUT URL
+//   node tools/shot_guess.mjs --repaint-known ... | --repaint-shots ...   (the AI repaint on rest: see tools/shot_guess_repaint.mjs)
 //   URL = the layer link, e.g. http://localhost:5392/?bundle=owner_room4_all3&guess=guess_fixture_couch
 //
 // Prints one JSON object and exits 0 when every check passes, 1 otherwise. Checks:
@@ -28,6 +29,11 @@ import fs from "node:fs";
 const require = createRequire("/tmp/claude-1000/pw/package.json");
 const { chromium } = require("playwright-core");
 const exe = process.env.HOME + "/.cache/ms-playwright/chromium-1243/chrome-linux64/chrome";
+// package PV (DESIGN_P section 2): the AI repaint known answers and the screenshot mode live in their own module
+if (process.argv[2] === "--repaint-known" || process.argv[2] === "--repaint-shots") {
+  const { run } = await import("./shot_guess_repaint.mjs");
+  process.exit(await run(process.argv[2], process.argv.slice(3)));
+}
 const [out, url] = process.argv.slice(2);
 if (!out || !url) { console.error("usage: node tools/shot_guess.mjs OUT URL"); process.exit(2); }
 fs.mkdirSync(out, { recursive: true });
