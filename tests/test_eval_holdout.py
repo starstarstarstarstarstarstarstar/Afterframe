@@ -446,6 +446,10 @@ def test_view_masks_score_whole_masks_and_change_nothing_else(runs):
     assert tiny[0]["counted"] == [] and tiny[0]["methods"]["floor"]["raw"] == {}
     assert tiny[0]["view"]["floor"]["raw"]["observed"]["n_pixels"] == 30
     assert tiny[0]["view"]["floor"]["raw"]["band3"]["n_pixels"] == 0 and math.isnan(tiny[0]["view"]["floor"]["raw"]["band3"]["psnr"])
+    with pytest.raises(ValueError, match="never-filmed"):                                     # lean = the evaluator's path: fidelity only
+        R.score_own_core(**_case(("floor",)), view_masks=("observed", "unobserved"), lean=True)
+    diag = R.score_own_core(**_case(("floor",)), view_masks=("observed", "unobserved"))        # lean=False: a diagnostic, allowed
+    assert diag[0]["view"]["floor"]["raw"]["unobserved"]["n_pixels"] == int(C.image_masks(**_geo())["unobserved"].sum()) > 0
 
 
 def test_lean_equals_the_full_path_on_shared_fields(runs):
@@ -563,6 +567,14 @@ def test_zbuffer_nearest_point_wins_and_cloud_depth_drops_see_through(tmp_path):
     assert again["rendered_now"] == 0 and again["views"] == sorted(es.names)
     with pytest.raises(ValueError):
         HO.ref_depth(es, es.names, tmp_path / "depth")
+    other = Scene(es.names, list(es.w2c), tmp_path / "elsewhere")                          # same source, another scene
+    with pytest.raises(ValueError, match="already holds depth maps for scene"):
+        HO.ref_depth(other, es.names, tmp_path / "depth", cloud=tmp_path / "cloud.npz", device="cpu")
+    small = Scene(es.names, list(es.w2c), tmp_path)
+    small.width = W // 2                                                                    # same source and scene, another size
+    with pytest.raises(ValueError, match="already holds depth maps for image_size"):
+        HO.ref_depth(small, es.names, tmp_path / "depth", cloud=tmp_path / "cloud.npz", device="cpu")
+    assert HO.ref_depth(other, es.names, tmp_path / "depth", cloud=tmp_path / "cloud.npz", device="cpu", overwrite=True)["rendered_now"] == 2
 
 
 # ---------------------------------------------------------------------------------------------- masks and scores, end to end
@@ -595,7 +607,7 @@ def room(tmp_path_factory):
     summary = HO.build_masks(es, root / "depth", LISTS["train"], HO.test_views(LISTS), root / "masks", device="cpu")
     arms = {"perfect": PlaneModel([CENTRES[f] for f in LISTS["train"]]), "dim": PlaneModel([CENTRES[f] for f in LISTS["train"]], gain=0.8)}
     res = HO.score_fold(es, "leaveX", LISTS, arms, root / "masks", root / "score", nudge_every=2, n1_depth=PlaneDepth(), device="cpu",
-                        blocks={v: "s0_b000" for v in HO.test_views(LISTS)})
+                        blocks={v: "s0_b000" for v in HO.test_views(LISTS)}, block_s=3.0)
     return es, root, summary, arms, res
 
 
@@ -611,6 +623,36 @@ def test_build_masks_is_run_arm_with_provenance(room):
     assert json.loads((root / "masks" / "summary.json").read_text())["evaluator"]["commit"]
     c = HO.build_masks(es, root / "depth", LISTS["train"], test, root / "control", device="cpu", shift=3)   # the control saves no mask
     assert c["shift"] == 3 and sorted(p.name for p in (root / "control").iterdir()) == ["control_shift3.json"]
+    assert summary["image_size"] == [H, W] and summary["nv_strata"] == [2, 5, 10] and len(summary["calls"]) == 1 and not summary["control"]
+    for v in test:                                            # >= 2 seeing frames IS the observed rule; more frames, fewer pixels
+        s = summary["views"][v]
+        assert s["observed_share_nv2"] == s["observed_share"] and s["observed_share_nv10"] <= s["observed_share_nv5"] <= s["observed_share_nv2"]
+    assert summary["strata"]["observed_share"] == pytest.approx(np.mean([summary["views"][v]["observed_share"] for v in test]))
+
+
+def test_mask_scale_control_collapses_the_observed_share(room, tmp_path):
+    es, root, summary, _, _ = room
+    test = HO.test_views(LISTS)
+    for s in (0.9, 1.1):
+        c = HO.build_masks(es, root / "depth", LISTS["train"], test, tmp_path / "ctl", device="cpu", scale=s)
+        assert c["control"] and c["scale"] == s and c["strata"]["observed_share"] < 0.05 < summary["strata"]["observed_share"]
+    assert sorted(p.name for p in (tmp_path / "ctl").iterdir()) == ["control_scale0.9.json", "control_scale1.1.json"]   # no mask, no summary
+    with pytest.raises(ValueError, match="one mask control"):
+        HO.build_masks(es, root / "depth", LISTS["train"], test, tmp_path / "ctl2", device="cpu", shift=3, scale=1.1)
+
+
+def test_build_masks_merges_later_calls_and_refuses_another_train_list(room, tmp_path):
+    es, root, summary, _, _ = room
+    test, out = HO.test_views(LISTS), tmp_path / "m"
+    HO.build_masks(es, root / "depth", LISTS["train"], test[:2], out, device="cpu")
+    s = HO.build_masks(es, root / "depth", LISTS["train"], test[2:], out, device="cpu")
+    assert s["n_test"] == 5 and sorted(s["views"]) == sorted(test) and s["list_sha256"]["test"] == HO.sha256_lines(test)
+    assert [c["n_test"] for c in s["calls"]] == [2, 3] and (out / "test.txt").read_text().split() == test
+    assert all(s["views"][v] == summary["views"][v] for v in test)                         # a view's mask needs only train + that view
+    assert sorted(p.name for p in out.glob("*.npz")) == sorted(Path(v).stem + ".npz" for v in test)
+    with pytest.raises(ValueError, match="another train list"):
+        HO.build_masks(es, root / "depth", LISTS["train"][:3], test, out, device="cpu")
+    assert json.loads((out / "summary.json").read_text())["n_test"] == 5                  # refused before anything was drawn
 
 
 def test_score_fold_writes_scores_and_view_rows_with_provenance(room):
@@ -650,6 +692,16 @@ def test_score_fold_writes_scores_and_view_rows_with_provenance(room):
     assert m["lean"] and not m["nudge"] and m["n_views"] == 5 and m["methods"] == arms and m["seconds_per_view"] > 0 and m["n1_depth"] == "analytic plane"
     vm = views["meta"]                                                   # the file rvv reads names the N1 depth source too
     assert vm["n1_depth"] == "analytic plane" and vm["n_train"] == 6 and vm["view_masks"] == ["observed"] and vm["train_mean_rgb"] == m["train_mean_rgb"]
+    assert vm["block_s"] == m["block_s"] == 3.0 and vm["mask_strata"] == m["mask_strata"] and vm["mask_strata"]["n_views"] == 5
+    assert vm["mask_strata"]["observed_share"] == pytest.approx(np.mean([r["observed_share"] for r in rows if r["arm"] == "floor"]))
+    assert m["refined"].startswith("a COPY of 'colour'")
+    with pytest.raises(ValueError, match="more than once"):
+        HO.score_fold(es, "leaveX", LISTS, {}, root / "masks", root / "x", views=[test[0], test[0]], device="cpu")
+    with pytest.raises(ValueError, match="block_s"):
+        HO.score_fold(es, "leaveX", LISTS, {}, root / "masks", root / "x", blocks={v: "s0_b000" for v in test}, device="cpu")
+    with pytest.raises(ValueError, match="never-filmed"):
+        HO.score_fold(es, "leaveX", LISTS, {}, root / "masks", root / "x", view_masks=("observed", "unobserved"), lean=False, device="cpu")
+    assert not (root / "x").exists()
     with pytest.raises(ValueError):
         HO.score_fold(es, "leaveX", LISTS, {}, root / "masks", root / "x", views=["frame_00001.png"], device="cpu")   # a train photo is no view
     # nudge=True: the camera nudge runs on every scored view, and the rows carry its result
@@ -685,6 +737,20 @@ def test_file_arm_is_imported_and_scored_beside_the_baselines(room):
     assert out["scores"]["meta"]["file_arms"]["root"] == str(root / "files")
     with pytest.raises(ValueError, match="resize"):
         HO.import_files(root / "png", test, "other", root / "files2", (H + 2, W), mean)
+    with pytest.raises(ValueError, match="not 2 x the benchmark"):                          # resampling is refused outright
+        HO.import_files(root / "png", test, "other", root / "files2", (H, W), mean, resize=True)
+    assert not (root / "files2").exists()
+    import shutil                                                                           # two methods, two source folders, one folder
+    shutil.copytree(root / "png", root / "png2")
+    HO.import_files(root / "png2", test, "dimfile2", root / "files", (H, W), mean, run_meta={"scene": str(root)})
+    with pytest.raises(RF.RenderRefusal) as e:                                              # dimfile was imported without run_meta
+        RF.RenderReader(root / "files", (H, W), test)
+    assert "disagree on the run-level meta" in e.value.msg
+    HO.import_files(root / "png", test, "dimfile", root / "files", (H, W), mean, run_meta={"scene": str(root)})
+    two = RF.RenderReader(root / "files", (H, W), test)
+    assert sorted(two.methods) == ["dimfile", "dimfile2"] and two.run["scene"] == str(root)
+    assert {k: fm.method_meta["source"] for k, fm in two.methods.items()} == {"dimfile": str((root / "png").resolve()),
+                                                                             "dimfile2": str((root / "png2").resolve())}
     short = dict(LISTS, train=LISTS["train"][:3])
     with pytest.raises(ValueError, match="another train list"):                                       # masks of another train list
         HO.score_fold(es, "leaveX", short, {}, root / "masks", root / "y", files=reader, device="cpu")
@@ -736,3 +802,26 @@ def test_same_frame_refuses_a_model_from_another_solve(room):
     Mdl.train_c2w[:, :3, 3] *= 1.01
     with pytest.raises(ValueError):
         HO.same_frame(Mdl, es)
+
+
+def test_supersample_must_match_the_size_the_run_trained_at():
+    bench = (537, 957)
+    assert HO.check_supersample((537, 957), bench, 1, "r")["trained_photos_kind"] == "benchmark-size photos"
+    two = HO.check_supersample((1074, 1914), bench, 2, "r")
+    assert two["trained_size"] == [1074, 1914] and two["trained_photos_kind"].startswith("OTHER photos")
+    with pytest.raises(ValueError, match="x2 is only for"):                       # benchmark-size photos rendered at 2x
+        HO.check_supersample((537, 957), bench, 2, "r")
+    with pytest.raises(ValueError, match="pass ,x2"):                             # full-size photos scored without x2
+        HO.check_supersample((1074, 1914), bench, 1, "r")
+    with pytest.raises(ValueError, match="neither 1 x nor 2 x"):
+        HO.check_supersample((720, 1280), bench, 1, "r")
+    assert HO.check_supersample(None, bench, 2, "r")["trained_size"] is None       # photo not on disk: not checked, and it says so
+
+
+def test_read_views_refuses_scores_json(tmp_path):
+    (tmp_path / "scores.json").write_text(json.dumps({"rows": []}))
+    with pytest.raises(ValueError, match="never scores.json"):
+        HO.read_views(tmp_path / "scores.json")
+    (tmp_path / "v.json").write_text(json.dumps({"images": []}))
+    with pytest.raises(ValueError, match="no 'rows'"):
+        HO.read_views(tmp_path / "v.json")

@@ -911,8 +911,8 @@ def load_rows(paths):
         paths = [p for p in str(paths).split(",") if p]
     rows, info, files, seen = [], {}, [], {}
     for p in paths:
+        rs = read_views(p)                      # refuses scores.json (NaN / Infinity literals) and a dict without "rows"
         d = json.loads(Path(p).read_text())
-        rs = read_views(p)
         meta = (d.get("meta") or {}) if isinstance(d, dict) else {}
         am = meta.get("arms") or {}
         files.append({"path": str(p), "sha256": _sha(p), "shape": "dict" if isinstance(d, dict) else "list",
@@ -1064,8 +1064,9 @@ def view_table(rows, desc, arm, seed: int = 0, folds=None) -> dict:
     for var in VARIANTS:
         vt[f"psnr_{var}"] = col(f"psnr_{var}")
         vt[f"lpips_{var}"] = col(f"lpips_{var}")
-    vt["block"], vt["stratum"] = block_ids(vt["t"], vt["clip"], vt["fold"], vt["view_type"])
-    vt["draw"], vt["draw_stratum"] = draw_keys(vt["t"], vt["clip"], vt["view_type"])
+    vt["block"], vt["stratum"] = block_ids(vt["t"], vt["clip"], vt["fold"], vt["view_type"], BLOCK_S)
+    vt["draw"], vt["draw_stratum"] = draw_keys(vt["t"], vt["clip"], vt["view_type"], BLOCK_S)
+    vt["block_s"] = BLOCK_S                       # rvv cuts its own blocks from the descriptors; the rows' "block" column is never read
     return vt
 
 
@@ -1220,6 +1221,24 @@ def _arm_markdown(arm, d, gate_ok) -> list:
     return L
 
 
+def _capture_markdown(rep, gate_ok) -> list:
+    """Capture effort beside every RVV. Its RVV ratios are volumes too, so they follow section 9: withheld when the census gate
+    failed ("not reported (census gate failed)") or the arm's validation made no claim ("no claim"); clips, seconds, photos and
+    path length stay (they are not RVV numbers)."""
+    ce = rep.get("capture_effort")
+    if not ce:
+        return []
+
+    def why(arm):
+        if not gate_ok:
+            return "not reported (census gate failed)"
+        st = (((rep.get("arms") or {}).get(arm) or {}).get(HEADLINE_VARIANT) or {}).get("validation", {}).get("status")
+        return "no claim" if st == "no claim" else None
+    shown = {f: {arm: (c if why(arm) is None else dict({k: v for k, v in c.items() if not k.startswith("rvv_")}, rvv_ratios=why(arm)))
+                 for arm, c in by_arm.items()} for f, by_arm in ce.items()}
+    return ["## Capture effort (beside every RVV)", "", "```", json.dumps(shown, indent=1), "```", ""]
+
+
 def _markdown(rep) -> str:
     L = [f"# RVV v1 — set {rep['set']} ({LABEL})", "",
          f"version {rep['version']} · prereg sha256 `{rep['prereg_sha256'][:16]}…` · limits from arm `{rep['limits']['arm']}` "
@@ -1243,8 +1262,7 @@ def _markdown(rep) -> str:
     if gate_ok and sn is not None:
         L += [f"Seed-noise floor (fold {sn['fold']}, seeds {sn['seeds']}, headline cell, largest SD over arms with every seed): "
               f"{_fmt(sn['value'])} units³; by arm {sn['by_arm']}.", ""]
-    if rep.get("capture_effort"):
-        L += ["## Capture effort (beside every RVV)", "", "```", json.dumps(rep["capture_effort"], indent=1), "```", ""]
+    L += _capture_markdown(rep, gate_ok)
     L += [f"Every RVV above describes ONE room: {LABEL}. Claims about methods still need the four-part primary-metric test."]
     return "\n".join(L) + "\n"
 
@@ -1307,12 +1325,13 @@ def sort_arms(rows, desc, info) -> tuple:
 def _cmd_table(a) -> int:
     lim, rows, desc, geoms, info, files, src = _load_common(a)
     dv = list(desc.values())
-    blk, _ = block_ids([d["t"] for d in dv], [d["clip"] for d in dv], [d["fold"] for d in dv], [d["view_type"] for d in dv])
+    blk, _ = block_ids([d["t"] for d in dv], [d["clip"] for d in dv], [d["fold"] for d in dv], [d["view_type"] for d in dv], BLOCK_S)
     cen = census([np.nan if d.get("kappa") is None else d["kappa"] for d in dv], blk)
     faithful, excluded, controls = sort_arms(rows, desc, info)
     rep = {"set": a.set, "version": VERSION, "prereg_sha256": _sha(a.prereg), "prereg": str(a.prereg), "views": str(a.views),
            "views_sha256": files[0]["sha256"] if len(files) == 1 else [f["sha256"] for f in files], "views_files": files,
-           "reference_depth": src, "limits": lim, "census": cen, "n_boot": a.n_boot, "seed": a.seed, "arms": {},
+           "reference_depth": src, "limits": lim, "census": cen, "n_boot": a.n_boot, "seed": a.seed, "block_s": BLOCK_S,
+           "block_sensitivity_s": list(BLOCK_SENS_S), "arms": {},
            "excluded": excluded, "controls": {},
            "views_subset_folds": [q.parent.name for q in sorted((Path(a.root) / "geometry").glob("*/census.json"))
                                   if json.loads(q.read_text()).get("views_subset")]}
@@ -1463,7 +1482,7 @@ def _cmd_census(a) -> int:
     od = Path(a.out)
     od.mkdir(parents=True, exist_ok=True)
     (od / "descriptors.json").write_text(json.dumps(out, indent=1))
-    blk, _ = block_ids([d["t"] for d in out], [d["clip"] for d in out], [d["fold"] for d in out], [d["view_type"] for d in out])
+    blk, _ = block_ids([d["t"] for d in out], [d["clip"] for d in out], [d["fold"] for d in out], [d["view_type"] for d in out], BLOCK_S)
     cen = census([np.nan if d["kappa"] is None else d["kappa"] for d in out], blk)
     cen.update(_census_inputs(a, lists))
     (od / "census.json").write_text(json.dumps(cen, indent=1))

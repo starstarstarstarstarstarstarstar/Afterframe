@@ -10,13 +10,19 @@ project's own protocol, nothing re-typed: masks = refgeom_scene.run_arm (1 %, >=
   $P check    --frozen runs/rvv/owner_room4 --ref-scene DIR --tracks SPARSE --aligned NPZ --ff NPZ --tmp DIR [--folds 2,3,4]
   $P blocks   --frames-json F --list L [--block-s 3.0]
   $P refdepth --scene DIR --list L[,L..] --out DIR (--run RUN | --cloud NPZ)                  GPU
-  $P masks    --scene DIR --depth DIR --train L --test L[,L..] --out DIR [--shift N]          GPU
+  $P masks    --scene DIR --depth DIR --train L --test L[,L..] --out DIR [--scale S | --shift N]   GPU
+              (--scale S = mask validity control: every TRAINING depth map x S, nothing saved but control_scale<S>.json; the
+               observed share must collapse (PREREG: below 0.05 at x0.9 / x1.1). --shift N is NOT a valid control on dense video:
+               frame i+N sees nearly the same surface at nearly the same depth, so it keeps most pixels "observed"; use --scale.
+               Every summary prints the observed share at >= 2 / 5 / 10 seeing training frames.)
   $P score    --scene FOLD_DIR --masks DIR --out DIR --arm NAME=RUN[,x2][,oracle][,leaky] ... [--n1-depth NAME] [--files DIR]
               [--views L] [--every N] [--first N] [--no-lean] [--nudge | --nudge-every N] [--pose-shift-control NAME]
               [--frames-json F]                                                              GPU
-              (x2 = trained on photos twice the benchmark size: rendered at 2x and 2 x 2 averaged; oracle / leaky = the arm is
+              (x2 = trained on photos twice the benchmark size: rendered at 2x and 2 x 2 averaged; REQUIRED when the run's photos
+               are twice the benchmark size and refused when they are the benchmark size (check_supersample); oracle / leaky = the arm is
                allowed to have trained on test photos / outside the fold's train list, and its rows say so)
-  $P import   --src DIR --list L --method NAME --out DIR --scene FOLD_DIR [--pattern '{stem}.png'] [--resize]
+  $P import   --src DIR --list L --method NAME --out DIR --scene FOLD_DIR [--pattern '{stem}.png']
+              (the PNGs must be at the benchmark size, drawn in the benchmark camera; --resize is refused: see import_files)
   $P native   --run RUN                                                                      GPU
 
 Fold rule (the SAME rule as .pq/pq-20261113-rvv/bin/make_fold_inputs.py; clip c = frames (c-1)*400+1 .. c*400):
@@ -64,13 +70,15 @@ MIN_OBS = 2
 BLOCK_S = 3.0
 VIEW_TYPES = ("on", "gap", "off")
 TOL = 0.01                                     # = refgeom_scene.TOL_SAVED (PREREG section 3)
+NV_STRATA = (2, 5, 10)                         # observed share printed at >= k seeing training frames (k = 2 is the rule itself)
 ROW_KEYS = ("arm", "fold", "view", "view_type", "n_pixels", "n_observed", "observed_share", "unknown_share", "psnr_raw", "psnr_colour",
             "lpips_raw", "lpips_colour", "ssim_raw", "whole_psnr_raw", "colour_gain_db")
 ROW_DOC = ("masked scores on the view's OBSERVED pixels (curves.masked_scores; refused pixels scored as the training mean colour); "
            "psnr_* capped at psnr_cap_db; null = no observed pixel; colour_gain_db = psnr_colour - psnr_raw; whole_psnr_raw = all pixels; "
            "trained_on_view = the arm's own training list holds this view (oracle / leaky arms only; null = unknown, file arms); "
            "block = time block of the view (time_blocks; only with --frames-json); psnr_nudged = observed-pixel PSNR after the camera "
-           "nudge and the colour fit (only on views where the nudge ran)")
+           "nudge and the colour fit (only on views where the nudge ran); trained_photos = only on x2 arms: they were trained on OTHER "
+           "(full-size) photos and are rendered at 2x and averaged 2 x 2")
 SIZE_NOTE = ("rendered directly at the benchmark camera (the scene's own K, pose and size); a run trained on larger photos is not "
              "supersampled for depth: a 2 x 2 mean of depth would invent depths across an edge")
 
@@ -553,6 +561,35 @@ def check_n1_source(name, info) -> dict:
     return i
 
 
+def trained_size(cfg):
+    """(H, W) of the photos a run trained on: the header of its first training photo under cfg["scene"] / cfg["images"] (what
+    load_colmap_scene reads). None when that photo is not on disk."""
+    from PIL import Image
+    trained_dir = Path(cfg["scene"])                  # the folder path the run recorded (absolute or repo-relative), not a bare name
+    p = (trained_dir if trained_dir.is_absolute() else ROOT / trained_dir) / cfg.get("images", "images") / cfg["train_names"][0]
+    if not p.is_file():
+        return None
+    with Image.open(p) as f:
+        return int(f.height), int(f.width)
+
+
+def check_supersample(trained_hw, bench_hw, supersample, label) -> dict:
+    """x2 must match what the run trained on: photos twice the benchmark size need supersample 2, photos at the benchmark size
+    refuse it, any other ratio is refused. trained_hw None (photo not on disk): not checked, and the info says so."""
+    H, W = int(bench_hw[0]), int(bench_hw[1])
+    if trained_hw is None:
+        return {"trained_size": None, "trained_photos_kind": "unknown (the run's first training photo is not on disk; x2 not checked)"}
+    h, w = int(trained_hw[0]), int(trained_hw[1])
+    ratio = {(H, W): 1, (2 * H, 2 * W): 2}.get((h, w))
+    if ratio is None:
+        raise ValueError(f"{label}: trained on {h}x{w} photos, the benchmark is {H}x{W}: neither 1 x nor 2 x, no rule to score it")
+    if ratio != int(supersample):
+        raise ValueError(f"{label}: trained on {h}x{w} photos, the benchmark is {H}x{W}: "
+                         + ("pass ,x2 (render at 2x, average 2 x 2)" if ratio == 2 else "x2 is only for runs trained on photos twice the benchmark size"))
+    return {"trained_size": [h, w], "trained_photos_kind": "benchmark-size photos" if ratio == 1 else
+            f"OTHER photos: full-size {h}x{w} (2 x the benchmark), rendered at 2x and averaged 2 x 2"}
+
+
 def load_splat_arm(run, train, test, device="cuda", supersample=1, oracle=False, leaky=False, es=None, manifest=None):
     """A train_gsplat / train_a2 run folder -> (arm, bare model, info). Loader: methods.a2.load (= a1.A1Model.load + the run's
     recorded rasterize mode), which opens both trainers' folders. `x2` arms are wrapped in Supersampled. Both tripwires run first
@@ -563,6 +600,8 @@ def load_splat_arm(run, train, test, device="cuda", supersample=1, oracle=False,
     trained = list(cfg["train_names"])
     info = check_arm_lists(trained, train, test, str(run), oracle, leaky)
     info.update(check_arm_inputs(cfg, getattr(es, "root", None), str(run), oracle, leaky, manifest))
+    if es is not None:
+        info.update(check_supersample(trained_size(cfg), (es.height, es.width), supersample, str(run)))
     model = a2.load(run, trained, device)
     if es is not None:
         info["camera_frame_max_abs_diff"] = same_frame(model, es)
@@ -599,7 +638,8 @@ def ref_depth(es, names, out_dir, *, run=None, cloud=None, device="cuda", alpha_
         benchmark camera (SIZE_NOTE): no picture is compared, so the size the run was trained at enters only through the
         rasteriser's fixed pixel low-pass.
     (b) cloud=NPZ ('points', in the solve's world frame): z-buffer, then refgeom_scene.see_through_mask (9 x 9 window, 5 %) -> NaN.
-    Existing maps are kept when meta.json names the same source (resumable); another source in the folder raises."""
+    Existing maps are kept when meta.json names the same source, scene and image size (resumable); anything else in the folder
+    raises (overwrite=True redraws)."""
     if (run is None) == (cloud is None):
         raise ValueError("ref_depth needs exactly one of run= / cloud=")
     out_dir = Path(out_dir)
@@ -616,6 +656,10 @@ def ref_depth(es, names, out_dir, *, run=None, cloud=None, device="cuda", alpha_
     old = json.loads(mp.read_text()) if mp.exists() else None
     if old is not None and old.get("reference_depth") != src and not overwrite:
         raise ValueError(f"{out_dir} already holds depth from another source ({old.get('reference_depth')})")
+    here = {"scene": None if getattr(es, "root", None) is None else str(Path(es.root).resolve()), "image_size": [int(es.height), int(es.width)]}
+    for k, v in here.items():                   # the same source drawn for another scene / size is another set of maps
+        if old is not None and not overwrite and old.get(k) != v:
+            raise ValueError(f"{out_dir} already holds depth maps for {k} {old.get(k)}, not {v}: use another folder or --overwrite")
     done = set(old["views"]) if old is not None and not overwrite else set()
     todo = [n for n in names if not (n in done and (out_dir / (Path(n).stem + ".npy")).exists())]
     share = dict(old["finite_share"]) if old is not None and not overwrite else {}
@@ -649,28 +693,72 @@ def ref_depth(es, names, out_dir, *, run=None, cloud=None, device="cuda", alpha_
 
 
 # ------------------------------------------------------------------------------------------------ masks
-def build_masks(es, depth_dir, train, test, out_dir, tols=(TOL,), device="cuda", label="holdout", shift=0) -> dict:
+def view_strata(r) -> dict:
+    """One view's RefGeom -> observed share (of all pixels), unknown share and the observed share at >= k seeing training frames
+    (k in NV_STRATA). k = 2 IS the observed rule (refgeom: observed = valid & n_views >= 2; n_views = 0 where unknown): checked."""
+    nv = r.n_views.int()
+    if not torch.equal(nv >= 2, r.observed.bool()):
+        raise ValueError("RefGeom: observed is not n_views >= 2 (the observed rule changed?)")
+    out = {"observed_share": float(r.observed.float().mean()), "unknown_share": float(r.unknown.float().mean())}
+    out.update({f"observed_share_nv{k}": float((nv >= k).float().mean()) for k in NV_STRATA})
+    return out
+
+
+def strata_mean(views) -> dict:
+    """Mean over views of the per-view shares of view_strata (None for a share no view carries)."""
+    keys = ["observed_share"] + [f"observed_share_nv{k}" for k in NV_STRATA]
+    return {k: (float(np.mean([v[k] for v in views.values() if k in v])) if any(k in v for v in views.values()) else None) for k in keys}
+
+
+def build_masks(es, depth_dir, train, test, out_dir, tols=(TOL,), device="cuda", label="holdout", shift=0, scale=1.0) -> dict:
     """Observed / novelty masks of `test` against the TRAIN cameras of the fold: refgeom_scene.run_arm, unchanged (1 %, >= 2
-    views; <stem>.npz per view under out_dir) + summary.json. shift > 0 = run_arm's own control (training frame i is given the
-    depth map of frame i+shift): nothing is saved but control_shift<N>.json."""
+    views; <stem>.npz per view under out_dir) + summary.json (per view and as a mean: observed share, and the share at >= 2 / 5 /
+    10 seeing training frames, view_strata). summary.json describes EVERY view of the folder: a later call with the same train
+    list, depth source, scene and image size merges its views in (their masks redrawn); anything else is refused.
+    Controls (run_arm's own; nothing is saved but control_shift<N>.json / control_scale<S>.json, summary.json is not touched):
+    scale != 1 = every TRAINING depth map x scale: the valid control, the observed share must collapse. shift > 0 = training
+    frame i given the depth map of frame i+shift: NOT a valid control on dense video (frame i+N sees nearly the same surface at
+    nearly the same depth, so most pixels stay "observed"); kept for the record."""
     from afterframe.eval import refgeom_scene as RS
     from afterframe.eval.refgeom_run import table
     refuse_overlap(train, test)
+    scale = float(scale)
+    if shift and scale != 1.0:
+        raise ValueError("one mask control at a time (--shift or --scale)")
+    control = f"control_shift{int(shift)}.json" if shift else f"control_scale{scale:g}.json" if scale != 1.0 else None
     out_dir, depth_dir = Path(out_dir), Path(depth_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
     dm = depth_dir / "meta.json"
     source = json.loads(dm.read_text()).get("reference_depth") if dm.exists() else {"kind": "unknown", "folder": str(depth_dir)}
+    size = [int(es.height), int(es.width)] if es is not None else None
+    prov = provenance(getattr(es, "root", None), {"train": list(train), "test": list(test)}, source)
+    sm = out_dir / "summary.json"
+    old = json.loads(sm.read_text()) if control is None and sm.exists() else None
+    if old is not None:                                          # merge only into the same masks: checked BEFORE anything is drawn
+        for what, a, b in (("train list", (old.get("list_sha256") or {}).get("train"), prov["list_sha256"]["train"]),
+                           ("reference depth", old.get("reference_depth"), source), ("scene", old.get("scene"), prov["scene"]),
+                           ("image size", old.get("image_size", size), size)):
+            if a != b:
+                raise ValueError(f"{out_dir} holds masks of another {what} ({a} != {b}): use another --out")
+    out_dir.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
-    res = RS.run_arm(es, depth_dir, list(train), list(test), tuple(tols), device, label, None if shift else out_dir, shift=shift)
-    summary = provenance(getattr(es, "root", None), {"train": list(train), "test": list(test)}, source)
-    summary.update(rule="refgeom.observed_and_novelty via refgeom_scene.run_arm, >= 2 training views", tol_saved=TOL, shift=int(shift),
-                   n_train=len(train), n_test=len(test), seconds=time.time() - t0,
-                   tables={f"{t:g}": table(res[t], f"{label} tol={t:g}" + (f" CONTROL depth shifted by {shift} frames" if shift else "")) for t in res})
-    if TOL in res:
-        summary["views"] = {n: {"observed_share": float(r.observed.float().mean()), "unknown_share": float(r.unknown.float().mean())}
-                            for n, r in zip(test, res[TOL])}
-    _dump(out_dir / (f"control_shift{int(shift)}.json" if shift else "summary.json"), summary)
-    if not shift:
+    res = RS.run_arm(es, depth_dir, list(train), list(test), tuple(tols), device, label, None if control else out_dir, shift=shift, scale=scale)
+    what = f" CONTROL depth shifted by {shift} frames" if shift else f" CONTROL training depth x {scale:g}" if scale != 1.0 else ""
+    tables = {f"{t:g}": table(res[t], f"{label} tol={t:g}{what}") for t in res}
+    views = {n: view_strata(r) for n, r in zip(test, res[TOL])} if TOL in res else None
+    call = {"n_test": len(test), "test_sha256": prov["list_sha256"]["test"], "seconds": time.time() - t0, "evaluator": prov["evaluator"]}
+    if old is not None and views is not None:
+        views = dict(old.get("views") or {}, **views)
+        test = list(dict.fromkeys(list(old.get("views") or {}) + list(test)))
+        prov["list_sha256"]["test"] = sha256_lines(test)
+    summary = dict(prov, rule="refgeom.observed_and_novelty via refgeom_scene.run_arm, >= 2 training views", tol_saved=TOL,
+                   shift=int(shift), scale=scale, control=bool(control), image_size=size, n_train=len(train), n_test=len(test),
+                   seconds=call["seconds"], tables=tables, tables_of="this call's views" if old is None else f"the latest call's {call['n_test']} views",
+                   calls=(list(old.get("calls") or []) if old is not None else []) + [call], nv_strata=list(NV_STRATA))
+    if views is not None:
+        summary["views"] = views
+        summary["strata"] = strata_mean(views)
+    _dump(out_dir / (control or "summary.json"), summary)
+    if control is None:
         (out_dir / "train.txt").write_text("\n".join(train) + "\n")
         (out_dir / "test.txt").write_text("\n".join(test) + "\n")
     return summary
@@ -704,8 +792,13 @@ def view_rows(records, arm_names, fold, vtype, n_pixels, extra=None) -> list:
 
 
 def read_views(path) -> list:
-    """Rows of a views.json (this module writes {"rows": [...]} with the provenance beside; a bare list is accepted too)."""
+    """Rows of a views.json (this module writes {"rows": [...]} with the provenance beside; a bare list is accepted too).
+    scores.json is refused: rvv reads views.json rows (null + the 60 dB cap), never scores.json (NaN / Infinity literals)."""
+    if Path(path).name == "scores.json":
+        raise ValueError(f"{path}: read views.json (rows: null + the 60 dB cap), never scores.json (NaN / Infinity literals)")
     d = json.loads(Path(path).read_text())
+    if isinstance(d, dict) and "rows" not in d:
+        raise ValueError(f"{path} holds no 'rows': rvv reads views.json rows, never scores.json")
     return d["rows"] if isinstance(d, dict) else d
 
 
@@ -756,12 +849,17 @@ def bind_masks(mask_dir, train, views):
 
 
 def score_fold(es, fold, lists, arms, mask_dir, out_dir, *, lean=True, view_masks=("observed",), nudge=False, nudge_every=0, files=None,
-               n1_depth=None, views=None, device="cuda", blocks=None, arm_info=None) -> dict:
+               n1_depth=None, views=None, device="cuda", blocks=None, block_s=None, arm_info=None) -> dict:
     """Score one fold: floor, N0 (and N1 / N1x4 when `n1_depth`, a depth source with .depth(K, w2c, W, H), is given), the `arms`
     (name -> Method living in the scene's own frame, e.g. from load_splat_arm) and the file arms of `files` (RenderReader) on the
     fold's test views (or the subset `views`), through run_scene.score_own_core -> out_dir/scores.json + out_dir/views.json.
     nudge=False (default): no camera nudge, "refined" = "colour". nudge_every=N: the nudge is run for every Nth scored view as a
-    control (scores.json "nudge_control"; rows get psnr_nudged). Train cameras = lists["train"]; a photo in two lists is refused."""
+    control (scores.json "nudge_control"; rows get psnr_nudged). Train cameras = lists["train"]; a photo in two lists is refused,
+    a view named twice is refused. `blocks` (view -> time block, time_blocks) needs the `block_s` it was cut with, recorded in
+    meta (rvv draws its own blocks from the descriptors and never reads this column). views.json meta "mask_strata" = the mean
+    observed share of the scored views at >= 2 / 5 / 10 seeing training frames (from the masks' summary.json)."""
+    if blocks is not None and block_s is None:
+        raise ValueError("blocks given without the block_s they were cut with")
     from afterframe.eval import run_scene as R
     from afterframe.eval.nulls import FloorNull, NearestFrame, Reprojected
     train = list(lists["train"])
@@ -770,11 +868,19 @@ def score_fold(es, fold, lists, arms, mask_dir, out_dir, *, lean=True, view_mask
     stray = [v for v in test if v not in vtype]
     if stray:
         raise ValueError(f"views outside the fold's test lists: {stray[:3]}")
+    twice = sorted({v for v in test if test.count(v) > 1})
+    if twice:
+        raise ValueError(f"view(s) named more than once (each view gives one row per arm): {twice[:3]}")
     if "observed" not in view_masks:
         raise ValueError('views.json is made from the "observed" view mask: keep it in view_masks')
+    unfilmed = [k for k in view_masks if k in ("unobserved", "unknown")]
+    if unfilmed:
+        raise ValueError(f"view mask(s) {unfilmed} are never-filmed pixels: the hold-out evaluator scores fidelity on observed pixels only")
     dev, out_dir, mask_dir = torch.device(device), Path(out_dir), Path(mask_dir)
     refuse_trained_on_views(arms, arm_info, vtype)
     source = bind_masks(mask_dir, train, test)
+    mviews = json.loads((mask_dir / "summary.json").read_text()).get("views") or {}
+    strata = dict(strata_mean({v: mviews.get(v, {}) for v in test}), n_views=len(test), nv_strata=list(NV_STRATA))
     out_dir.mkdir(parents=True, exist_ok=True)
     photos = photo_loader(es)
     mean_rgb = train_mean_rgb(photos, train)
@@ -820,6 +926,8 @@ def score_fold(es, fold, lists, arms, mask_dir, out_dir, *, lean=True, view_mask
 
     def extra(arm, v):
         e = {"trained_on_view": (v in trained[arm]) if trained.get(arm) is not None else (False if arm in ("floor", "N0", "N1", "N1x4") else None)}
+        if int(info.get(arm, {}).get("supersample", 1)) != 1:
+            e["trained_photos"] = info[arm].get("trained_photos_kind") or f"other photos (supersample {info[arm]['supersample']})"
         if blocks is not None:
             e["block"] = blocks[v]
         if (v, arm) in nudged:
@@ -828,8 +936,12 @@ def score_fold(es, fold, lists, arms, mask_dir, out_dir, *, lean=True, view_mask
     rows = view_rows(records, arm_names, fold, vtype, es.height * es.width, extra)
     prov = provenance(getattr(es, "root", None), {k: list(lists[k]) for k in ("train",) + VIEW_TYPES if k in lists}, source)
     meta = {"fold": fold, "lean": bool(lean), "view_masks": list(view_masks), "nudge": bool(nudge), "nudge_every": int(nudge_every),
-            "n_train": len(train), "n_views": len(test), "n_views_fold": len(vtype), "methods": arm_names, "arms": info,
-            "file_arms": None if files is None else {"root": str(files.root), "commit": files.commit, "run": files.run},
+            "refined": ("a COPY of 'colour' for every arm (nudge false: no arm was nudged in the main records; psnr_nudged rows come "
+                        "from nudge_control)") if not nudge else
+                       "the nudged result for differentiable arms; a COPY of 'colour' for the others (nulls, file arms)",
+            "block_s": None if blocks is None else float(block_s), "mask_strata": strata, "n_train": len(train), "n_views": len(test), "n_views_fold": len(vtype), "methods": arm_names, "arms": info,
+            "file_arms": None if files is None else {"root": str(files.root), "commit": files.commit, "run": files.run,
+                                                     "method_meta": {k: fm.method_meta for k, fm in files.methods.items()}},
             "n1_depth": None if n1_depth is None else getattr(n1_depth, "label", type(n1_depth).__name__),
             "cameras": "reference cameras of the joint solve; every arm lives in the scene's own frame (identity; same_frame checked)",
             "train_mean_rgb": mean_rgb, "image_size": [int(es.height), int(es.width)], "psnr_cap_db": M.PSNR_CAP_DB,
@@ -842,23 +954,34 @@ def score_fold(es, fold, lists, arms, mask_dir, out_dir, *, lean=True, view_mask
     _dump(out_dir / "scores.json", scores)
     _dump(out_dir / "views.json", dict(prov, meta={k: meta[k] for k in ("fold", "lean", "nudge", "nudge_every", "n_views", "n_views_fold",
                                                                          "n_train", "view_masks", "methods", "arms", "n1_depth",
-                                                                         "train_mean_rgb", "psnr_cap_db", "image_size")},
+                                                                         "train_mean_rgb", "psnr_cap_db", "image_size", "block_s",
+                                                                         "mask_strata")},
                                        row_keys=list(ROW_KEYS), row_doc=ROW_DOC, rows=rows))
     return {"scores": scores, "rows": rows}
 
 
+RESIZE_REFUSED = ("resampling a render to the benchmark size is refused: on this room the full-size camera is not 2 x the benchmark "
+                  "camera (focal -1.37 px, centre -0.50 px), so a picture resized that way is drawn in another camera (a perfect "
+                  "full-size picture tops out at 33-37 dB instead of 42.7). Draw the file arm again at the benchmark size, or at 2x in "
+                  "the camera holdout.scale_K(K, 2) that Supersampled uses and average 2 x 2 yourself.")
+
+
 def import_files(src_dir, names, method, out_root, size, mean_rgb, pattern="{stem}.png", resize=False, run_meta=None) -> dict:
     """8-bit PNG renders of a file arm (src_dir/<pattern>, one per view) -> the render_files.RenderWriter layout under
-    out_root/<method>/ (16-bit, value * 257: lossless), every pixel claimed, alpha 1, no camera steps. Another size is refused
-    unless resize=True (area resampling; recorded in the run-level meta, which every method under out_root must share)."""
+    out_root/<method>/ (16-bit, value * 257: lossless), every pixel claimed, alpha 1, no camera steps. Another size than the
+    benchmark's is refused, and so is resize=True (RESIZE_REFUSED: not camera-correct). run_meta = what every method under
+    out_root shares (the scene); where THIS method's files came from (source folder, pattern, evaluator commit) is per method
+    (meta.json "method_meta"), so several methods can be imported into one folder."""
     import cv2
     from afterframe.eval import render_files as RF
+    if resize:
+        raise ValueError(RESIZE_REFUSED)
     H, W = int(size[0]), int(size[1])
     names = list(names)
-    run = dict(run_meta or {}, set=SET, evaluator=evaluator_commit(), list_sha256={"views": sha256_lines(names)},
-               reference_depth="none (render files; the masks are applied when they are scored)",
-               imported_from="8-bit PNG files", resized=bool(resize))
-    w = RF.RenderWriter(out_root, (H, W), mean_rgb, run_meta=run)
+    run = dict(run_meta or {}, set=SET, list_sha256={"views": sha256_lines(names)},
+               reference_depth="none (render files; the masks are applied when they are scored)", imported_from="8-bit PNG files")
+    own = {"source": str(Path(src_dir).resolve()), "pattern": pattern, "evaluator": evaluator_commit()}
+    w = RF.RenderWriter(out_root, (H, W), mean_rgb, run_meta=run, method_meta=own)
     one = torch.ones(H, W)
     seen = set()
     for fname in names:
@@ -870,9 +993,7 @@ def import_files(src_dir, names, method, out_root, size, mean_rgb, pattern="{ste
             raise ValueError(f"{p}: need an 8-bit RGB image, got {arr.dtype} {arr.shape}")
         seen.add(tuple(arr.shape[:2]))
         if tuple(arr.shape[:2]) != (H, W):
-            if not resize:
-                raise ValueError(f"{p} is {arr.shape[0]}x{arr.shape[1]} (H x W), the scene is {H}x{W}; pass resize=True to resample")
-            arr = cv2.resize(arr, (W, H), interpolation=cv2.INTER_AREA)
+            raise ValueError(f"{p} is {arr.shape[0]}x{arr.shape[1]} (H x W), the benchmark is {H}x{W}: {RESIZE_REFUSED}")
         w.add(method, fname, torch.from_numpy(np.ascontiguousarray(arr[..., ::-1])).float() / 255.0, one.bool(), one, None, None, False)
     w.finish()
     return {"method": method, "views": len(names), "source_sizes": sorted(seen), "out": str(Path(out_root) / method)}
@@ -951,7 +1072,8 @@ def main(argv=None):
     cmd("check", "--frozen", "--ref-scene", "--tracks", "--aligned", "--ff", "--tmp", ("--folds", {"default": "2,3,4"}))
     cmd("blocks", "--frames-json", "--list", ("--block-s", {"type": float, "default": BLOCK_S}))
     cmd("refdepth", "--scene", "--list", "--out", "--run", "--cloud", ("--overwrite", FLAG))
-    cmd("masks", "--scene", "--depth", "--train", "--test", "--out", ("--shift", INT0), ("--every", INT0), ("--first", INT0))
+    cmd("masks", "--scene", "--depth", "--train", "--test", "--out", ("--shift", INT0), ("--scale", {"type": float, "default": 1.0}),
+        ("--every", INT0), ("--first", INT0))
     cmd("score", "--scene", "--fold", "--masks", "--out", ("--arm", {"action": "append", "default": []}), "--n1-depth", "--files", "--views",
         ("--every", INT0), ("--first", INT0), ("--no-lean", FLAG), ("--nudge", FLAG), ("--nudge-every", INT0), "--pose-shift-control",
         ("--pose-shift", {"type": int, "default": 10}), "--frames-json", ("--block-s", {"type": float, "default": BLOCK_S}), "--inputs-manifest")
@@ -992,8 +1114,9 @@ def main(argv=None):
         m = ref_depth(load_eval_scene(a.scene, a.images), _names(a.list), a.out, run=a.run, cloud=a.cloud, device=a.device, overwrite=a.overwrite)
         print(json.dumps({k: m[k] for k in ("reference_depth", "finite_share_mean", "rendered_now", "seconds")}, default=_js))
     elif a.cmd == "masks":
-        s = build_masks(load_eval_scene(a.scene, a.images), a.depth, _names(a.train), pick(_names(a.test)), a.out, device=a.device, shift=a.shift)
-        print(json.dumps({"tables": s["tables"], "seconds": s["seconds"], "shift": s["shift"]}, default=_js))
+        s = build_masks(load_eval_scene(a.scene, a.images), a.depth, _names(a.train), pick(_names(a.test)), a.out, device=a.device,
+                        shift=a.shift, scale=a.scale)
+        print(json.dumps({k: s.get(k) for k in ("tables", "seconds", "shift", "scale", "control", "n_test", "strata")}, default=_js))
     elif a.cmd == "score":
         from afterframe.eval.nulls import SplatDepth
         from afterframe.eval.render_files import RenderReader
@@ -1021,7 +1144,8 @@ def main(argv=None):
         files = RenderReader(a.files, (es.height, es.width), views) if a.files else None
         blocks = time_blocks(views, load_timestamps(a.frames_json), a.block_s) if a.frames_json else None
         res = score_fold(es, a.fold or Path(a.scene).name, lists, arms, a.masks, a.out, lean=not a.no_lean, nudge=a.nudge,
-                         nudge_every=a.nudge_every, files=files, n1_depth=n1, views=views, device=a.device, blocks=blocks, arm_info=info)
+                         nudge_every=a.nudge_every, files=files, n1_depth=n1, views=views, device=a.device, blocks=blocks, arm_info=info,
+                         block_s=a.block_s if a.frames_json else None)
         _summary(res["rows"])
         m = res["scores"]["meta"]
         print(json.dumps({"views": m["n_views"], "seconds": m["seconds"], "seconds_per_view": m["seconds_per_view"],
@@ -1029,7 +1153,7 @@ def main(argv=None):
     elif a.cmd == "import":
         es, lists = load_eval_scene(a.scene, a.images), read_fold_lists(a.scene)
         print(json.dumps(import_files(a.src, _names(a.list), a.method, a.out, (es.height, es.width), train_mean_rgb(photo_loader(es), lists["train"]),
-                                      a.pattern, a.resize, {"scene": str(Path(a.scene).resolve()), "source": str(Path(a.src).resolve())})))
+                                      a.pattern, a.resize, {"scene": str(Path(a.scene).resolve())})))
     elif a.cmd == "native":
         print(json.dumps(native_test_psnr(a.run, a.device), default=_js))
 

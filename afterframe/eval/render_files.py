@@ -114,10 +114,11 @@ def _commit() -> str:
 class RenderWriter:
     """Collects the files of every (method, image); `finish()` writes each method's meta.json."""
 
-    def __init__(self, out_dir, size, mean_rgb, run_meta=None, commit=None):
+    def __init__(self, out_dir, size, mean_rgb, run_meta=None, commit=None, method_meta=None):
         self.dir, self.size = Path(out_dir), (int(size[0]), int(size[1]))
         self.mean_rgb = [float(x) for x in mean_rgb]
-        self.run = run_meta or {}
+        self.run = run_meta or {}                               # shared by every method of the folder (RenderReader checks)
+        self.method_meta = method_meta                          # this writer's methods only (e.g. where imported files came from)
         self.commit = commit or _commit()
         self._m = {}                                            # method -> {"differentiable", "images": [], "pose_info": {}}
 
@@ -150,6 +151,8 @@ class RenderWriter:
             meta = {"method": method, "differentiable": rec["differentiable"], "image_size": list(self.size),
                     "images": rec["images"], "mean_rgb": self.mean_rgb, "pose_info": rec["pose_info"],
                     "rounding": ROUNDING, "commit": self.commit, "run": self.run}
+            if self.method_meta is not None:
+                meta["method_meta"] = self.method_meta
             (self.dir / method / "meta.json").write_text(json.dumps(meta, indent=1, sort_keys=True, allow_nan=False, default=_js))
         return sorted(self._m)
 
@@ -167,6 +170,7 @@ class FileMethod:
         self.root, self.name, self.size = Path(root), name, tuple(size)
         self.differentiable, self.images, self.pose_info = bool(meta["differentiable"]), list(meta["images"]), meta.get("pose_info", {})
         self.mean_rgb, self.commit, self.run = meta["mean_rgb"], meta["commit"], meta.get("run", {})
+        self.method_meta = meta.get("method_meta")
 
     def expected_files(self, image):
         stem = Path(image).stem

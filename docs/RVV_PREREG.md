@@ -6,6 +6,11 @@ section "RVV v1" (`.pq/pq-20261113-rvv/PLAN.md`); where the design notes (`desig
 section 12. The sha256 of this file goes into every RVV score file (`rvv.json` field `prereg_sha256`) and into `RUN.json`, never into
 `runs/ledger.jsonl`. Nothing in this file was computed on the owner's room by this code.
 
+**The room's masks are not validated.** The observed / novelty masks of the owner's room count as validated only once the mask scale control
+(`holdout masks --scale 0.9` and `--scale 1.1`: every training depth map x 0.9 / x 1.1, the observed share must collapse below 0.05; the share
+at >= 2 / 5 / 10 seeing training frames is printed beside it) passes with the >= 2 rule unchanged. Until then every RVV of the room says its
+masks are not validated. Changing the >= 2 rule is the owner's decision, not this code's.
+
 ## 1. Purpose and relation to the primary metric
 RVV answers one question with one tracked number: **how large is the region around the filmed path from which the reconstruction still looks
 like the real place**, at a stated reliability. It summarises the same evidence as the primary metric of `docs/PLAN.md`: the same masks
@@ -195,6 +200,10 @@ Output: "RVV LARGER" or "RVV NOT LARGER" with the failed conditions named.
   about 7 in clip 2.
 - Score autocorrelation along the held-out paths and the simulated coverage of this block bootstrap (section 8: 0.74-0.82), measured on the
   existing leaky leave4 / leave2 models after the constants were approved. They changed the wording of the intervals, not a constant.
+- The first mask control (training frame i given the depth map of frame i + 5) failed on the room: mean observed share 0.886 with the own maps
+  against 0.883 with the shifted ones, and two off-path views gained observed pixels. On dense video frame i + 5 sees nearly the same surface at
+  nearly the same depth, so the shift cannot collapse the mask. The replacement control (training maps x 0.9 / x 1.1, plus the observed share at
+  >= 2 / 5 / 10 seeing frames) was chosen AFTER these numbers were seen.
 - None of the numbers in this section is an RVV: no RVV of the owner's room had been computed when this was written.
 
 ## 12. Choices made in this step, where the design notes differ or say nothing

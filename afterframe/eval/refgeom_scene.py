@@ -131,14 +131,19 @@ def ensure_laser_depth(name, scene, names, out_dir, stride=1, dilate=0, drop_see
     return todo
 
 
-def run_arm(scene, depth_dir, train, test, tols, device, label, out_dir=None, shift=0):
-    """-> {tol: [RefGeom]}. shift > 0: control, training frame i is given the depth map of frame (i+shift) % N."""
+def run_arm(scene, depth_dir, train, test, tols, device, label, out_dir=None, shift=0, scale=1.0):
+    """-> {tol: [RefGeom]}. shift > 0: control, training frame i is given the depth map of frame (i+shift) % N.
+    scale != 1: control, every TRAINING depth map is multiplied by `scale` (the test view's own map is left as it is): a 1 %
+    agreement rule must then find almost nothing observed. On dense video the shift control is NOT valid (frame i+N sees nearly
+    the same surface at nearly the same depth); the scale control is."""
     import torch
     from afterframe.eval.refgeom import observed_and_novelty
     ld = lambda n: torch.from_numpy(np.load(Path(depth_dir) / f"{_stem(n)}.npy")).to(device)
     tr_d = [ld(n) for n in train]
     if shift:
         tr_d = [tr_d[(i + shift) % len(tr_d)] for i in range(len(tr_d))]
+    if float(scale) != 1.0:
+        tr_d = [d * float(scale) for d in tr_d]
     tr_K = [torch.from_numpy(scene.K[scene.index(n)]) for n in train]
     tr_T = [torch.from_numpy(scene.w2c[scene.index(n)]) for n in train]
     out = {}

@@ -899,3 +899,31 @@ def test_census_out_folder_must_be_the_fold(tmp_path):
     assert R.depth_source(tmp_path) == {"kind": "unknown", "folder": str(tmp_path)}
     (tmp_path / "meta.json").write_text(json.dumps({"reference_depth": DEPTH_SRC}))
     assert R.depth_source(tmp_path) == DEPTH_SRC
+
+
+def test_capture_effort_ratios_follow_the_census_gate_and_validation(tmp_path):
+    import copy
+    root = tmp_path / "room"
+    root.mkdir()
+    write_root(root)
+    prereg = tmp_path / "PREREG.md"
+    prereg.write_text("frozen text")
+    base = ["--root", str(root), "--views", str(root / "views.json")]
+    assert R.main(["limits"] + base) == 0 and R.main(["table"] + base + ["--n-boot", "50", "--prereg", str(prereg)]) == 0
+    rep = json.loads((root / "rvv.json").read_text())
+    assert rep["block_s"] == R.BLOCK_S and rep["block_sensitivity_s"] == list(R.BLOCK_SENS_S)
+    ce = {"clips": [1, 2, 3], "seconds": 60.0, "photos": 300, "path_len": 10.0, "path_len_depths": 3.0,
+          "rvv_per_minute": 1.25, "rvv_per_100_photos": 0.4}
+    rep["capture_effort"] = {"leaveX": {"stock": dict(ce), "cand": dict(ce)}}
+    gate = copy.deepcopy(rep)
+    gate["census"]["gate_ok"] = False
+    md = R._markdown(gate)
+    cap = md[md.index("## Capture effort"):]
+    assert "rvv_per_minute" not in md and "rvv_per_100_photos" not in md and "not reported (census gate failed)" in cap
+    assert '"photos": 300' in cap                                              # what is not an RVV number stays
+    nc = copy.deepcopy(rep)
+    nc["arms"]["stock"][R.HEADLINE_VARIANT]["validation"]["status"] = "validated"
+    nc["arms"]["cand"][R.HEADLINE_VARIANT]["validation"].update(status="no claim", precision=None, n_pred=0)
+    shown = json.loads(R._capture_markdown(nc, True)[3])
+    assert shown["leaveX"]["stock"]["rvv_per_minute"] == 1.25 and shown["leaveX"]["cand"]["rvv_ratios"] == "no claim"
+    assert "rvv_per_minute" not in shown["leaveX"]["cand"]

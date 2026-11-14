@@ -363,7 +363,11 @@ def _nudged(m, K, w2c, photo, W, H):
 
 
 LEAN_FULL = ("observed", C.PRIMARY, "band0")     # lean mode: SSIM and LPIPS on these masks only (PSNR on every mask, as always)
-VIEW_MASKS = C.MASK_ORDER + ("observed", "unobserved", "unknown")
+# Masks a caller may name in view_masks. "unobserved" / "unknown" are NEVER-FILMED pixels: a score there compares a render with a
+# photo pixel no training frame saw, so it measures invention, not fidelity. They stay for diagnostics with lean=False only;
+# the lean path (the hold-out evaluator's) refuses them (FIDELITY_VIEW_MASKS).
+FIDELITY_VIEW_MASKS = C.MASK_ORDER + ("observed",)
+VIEW_MASKS = FIDELITY_VIEW_MASKS + ("unobserved", "unknown")
 
 
 def score_own_core(test, K_of, w2c_of, load_photo, geo_of, methods, sim, mean_rgb, dev, size, pick, strip_cb=None, sink=None, files=None,
@@ -382,6 +386,10 @@ def score_own_core(test, K_of, w2c_of, load_photo, geo_of, methods, sim, mean_rg
     bad = [k for k in view_masks if k not in VIEW_MASKS]
     if bad:
         raise ValueError(f"score_own_core: unknown view mask(s) {bad}; known: {VIEW_MASKS}")
+    unfilmed = [k for k in view_masks if k not in FIDELITY_VIEW_MASKS]
+    if lean and unfilmed:
+        raise ValueError(f"score_own_core: view mask(s) {unfilmed} are never-filmed pixels (a score there measures invention, not "
+                         f"fidelity): not in the lean path; lean=False for a diagnostic")
     want_of = (lambda k: C.SCORE_NAMES if k in LEAN_FULL else ("psnr",)) if lean else (lambda k: C.SCORE_NAMES)
     parts = ("methods", "unobserved", "whole_psnr") + (("view",) if view_masks else ())
     H, W = size
