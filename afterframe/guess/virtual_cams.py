@@ -133,9 +133,9 @@ def place_round(k, target, names, c2w, K, depths, up, depth_fn, W=1024, H=576, *
             skipped += 1
             continue
         pos, w2c, kp, deg = hit
-        name = f"r{k}_{len(views):05d}"
-        views.append({"name": name, "anchor": names[a], "w2c": w2c.tolist(), "K": K_view.tolist(), "kappa_proxy": kp,
-                      "dir_deg": deg, "file": f"render/{name}.png"})
+        view_name = f"r{k}_{len(views):05d}"
+        views.append({"name": view_name, "anchor": names[a], "w2c": w2c.tolist(), "K": K_view.tolist(), "kappa_proxy": kp,
+                      "dir_deg": deg, "file": f"render/{view_name}.png"})
         accepted_pos.append(pos)
     return {"version": 1, "round": k, "kappa_target": target, "W": int(W), "H": int(H), "parent_model": parent_model,
             "anchors_tried": tried, "anchors_skipped": skipped, "rejects": rejects, "views": views}
