@@ -2,6 +2,31 @@
 
 Old state blocks moved out of `CLAUDE.md` verbatim, newest batch first. Not loaded into context; grep it.
 
+<!-- archived 2026-11-14 10:25Z by card-trim.py -->
+
+## Current state (2026-11-13 17:45 — DIFIX SCORED AGAINST THE TRUTH on the two leave-one-clip-out builds: a little closer off the path, clearly worse on filmed positions; START HERE in a FRESH session)
+- **Clock note:** the blocks below carry times 1 to 1.75 hours ahead of their files' dates (the "17:50" block's Difix files are dated 15:54 to 16:06, `walk_probe.py` 15:38; this session's status script printed 16:34 at its start). This block is the newest; its time is the machine's clock.
+- **Owner: "run it on the two builds where a whole clip was held out, and check whether the repainted views are closer to the real held-out photos than the plain 3D is."** Done in-session.
+  Full record: `docs/PINS_DIFIX.md` section 10. Everything in `runs/make/owner_compare/_difix/holdout/` (`scores.txt`, `scores.json`, `sheets/`). Sheets and table were sent to the owner.
+- **Rule written before any score** (header of `runs/make/owner_tools/difix_holdout_score.py`): CLOSER needs the PSNR interval above 0, a gain of 0.5 dB, LPIPS not against, and not more than
+  0.5 dB worse on training cameras. Known answers hit: held-out PSNR 17.6868 / 9.2410 dB = the builds' own `metrics.json`.
+- **Held-out cameras, 200 per build, at 1280 x 720 (plus = closer):** clip 4 left out (plain 17.69 dB, LPIPS 0.464): no reference +0.36 dB [+0.18, +0.53], LPIPS -0.038; with the nearest training
+  photo as reference +0.22 dB [+0.05, +0.39], LPIPS -0.048 (200 of 200 cameras closer by LPIPS). Clip 2 left out (plain 9.24 dB, mostly white fog): +0.58 dB [+0.30, +0.94] / +0.73 dB [+0.48, +1.03],
+  LPIPS -0.011 (no clear difference) / -0.035. Blur control: +0.05 / +0.01 dB with LPIPS worse, so the gain is not smoothing. At the card's 1024 x 576: the same picture (+0.22 to +0.81 dB).
+- **Training cameras, 40 per build (plain 34.07 / 33.85 dB):** no reference -3.87 / -3.84 dB (0 and 1 of 40 closer), LPIPS worse; with reference -1.94 / -1.60 dB (2 and 5 of 40 closer), LPIPS better.
+- **A real photo handed in as if it were a render comes back 31.0 dB (no reference) / 33.0 to 33.7 dB (reference) from itself:** that is the model's ceiling; our filmed-position renders sit at 34 dB, above it.
+- **Verdict by the rule: MIXED for all four Difix arms in both builds** (off the path closer on both measures but small; fails the training-camera condition by 1.1 to 3.4 dB).
+  Scale: the gap between filmed positions and the clip-4 held-out views is 34.07 - 17.69 = 16.4 dB; the repaint closes 0.2 to 0.4 dB of it.
+- **LOOKED AT (mine): `leave4_spread_a/b`, `leave4_extremes`, `leave4_controls`, `leave2_spread_a`.** Repaints are far cleaner and read as a room; content is not more right: the wall clock vanishes or
+  becomes dots; with a reference the model pastes in racks, a door frame, clutter from that photo; on the fog views it draws a white room of invented white furniture. Numbers and pictures agree.
+  NOT looked at: `leave2_spread_b`, `leave2_extremes`, `leave2_controls`.
+- **Limits:** one scene, two left-out clips (each one continuous sweep); reference picked by nearest camera pose (7.7 to 77.1 deg away with clip 4 left out), a pick by shared content was not tried;
+  all pixels counted (no "observed" mask). `difix_ref_576` ran on the memory-saving decode after an out-of-memory at 17:23 (the owner's other programs held about 7.5 GiB of the card).
+- **New tools (`runs/make/owner_tools/`):** `difix_holdout_prep.py`, `difix_holdout_score.py`, `difix_holdout_sheet.py`, `difix_holdout_job.sh`; `difix_run.py` gained `--list` and `--skip-existing`.
+- **Next:** the owner films the couch arc (17:05 block) and we rebuild: today's result says repainting recovers about 2 % of the off-path gap, footage is the lever with evidence. Not worth doing now:
+  NVIDIA Fixer (Docker, the owner's install) unless a cheap sign appears that a repair model can pass the training-camera condition. Nothing committed.
+
+
 <!-- archived 2026-11-14 01:52Z by card-trim.py -->
 
 ## Current state (2026-11-13 17:50 — DIFIX3D+ run on the couch view (research-only comparator): looks like a couch WITH a reference photo, invents per reference; START HERE in a FRESH session, then 17:05)
