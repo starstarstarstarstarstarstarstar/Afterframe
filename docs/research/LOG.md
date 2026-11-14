@@ -961,3 +961,91 @@ twice the seed noise is 0.51 dB.
   - Mechanism on the table, read from the trainer (`afterframe/recon/train_a2.py`, the pseudo step), NOT tested: every third step is a
     repaint, drawn in turn, so in a 2,000-step round each of the 16 to 48 repaints is visited 14 to 42 times and each of the 1,200 photos
     about 1.1 times.
+
+## G7. Can photo steps repair the damage a guess model has at filmed cameras? (started 2026-11-14 17:05 EST; design `DESIGN_G7.md` 17:13, amendments 17:22, all before any G7 model; result filled 17:32 EST: NO, all three arms fail; label "plausible, unverified")
+- **Why:** G6's damage file read again (entry above): against the FAITHFUL model the taught guess model is more than 1 dB worse at 213
+  of 1,200 filmed cameras, the start guess model at 228 and 13 to 14 dB worse at frame_00438 to 00449.
+- **Step 1, LOOK (job `g7_look`, queue id 20261114-220635-bfed44, 9.5 s, peak 1.6 GB; `bin/g7_look.py`; rows chosen by rule from the
+  damage file before any picture; known answer: every render equals the damage file to 0.0000 dB):**
+  - `runs/guess/owner_room4/g7_look/sheet_damage.jpg` (photo | faithful | start | taught | two error maps), looked at: frame_00440 in the
+    START model is a grey veil over the whole picture (the black television is grey; 20.06 dB against 34.29); the taught model has no
+    veil there (34.38). frame_00401 in the TAUGHT model has a veil over the upper left, the ceiling (25.50 against 28.97); frame_00682
+    a band at the right edge and a small blob (33.31 against 36.97); frame_01007, 01250, 01290, 01461, 01598: mild, spread-out
+    differences along edges; the control frame_01210 is mixed better and worse. Number and picture agree.
+  - **In the real viewer, just beside the path** (`g7_look/sheet_beside.jpg`; poses 0.08 x the camera's scene depth to the side, free
+    space read from the faithful model; layer off | first guess | taught, plain and marked; no failed request, no page error):
+    beside frame_00401 (r 0.01) and frame_00682 (r 0.13) the taught bundle shows a whitish haze in the air, at the top left and as a
+    blotch at the right edge; marked share 55 % and 53 % against 38 % and 39 % for the first guess bundle. Beside frame_00440 (r 0.00)
+    the first guess bundle's veil is NOT visible: its picture is 30.80 dB from the faithful one (the taught bundle's: 30.18 dB;
+    marked 30 % and 43 %). So that 14 dB loss hugs the filmed positions and is not what the viewer shows; the haze beside the couch
+    route is.
+- **Step 2, design and prediction BEFORE any G7 model:** `DESIGN_G7.md` (file time 17:13). Hypothesis: the visible damage is
+  semi-transparent matter in free space that the repaints call for and too few photo steps contradict; a round whose photo steps go
+  to the filmed cameras that got worse removes it and the taught views stay. Three arms from G6's taught model, 2,000 steps, seed 0,
+  tracked code as is: U all photos + the 48 repaints (one more round of the same) · R the damaged list (213 photos) + the repaints ·
+  P the damaged list, photos only. Measures: damage against the faithful model at all 1,200 cameras; the proxy at the 30 check
+  poses; never-trained poses beside the filmed cameras against the faithful model's own picture (the only measure at poses no arm
+  trained on); pictures. Predictions and the five-line pass rule are in the design, sections 4 and 5. Scripts: `bin/job_g7_repair.sh`,
+  `bin/g7_measure.py`, `bin/g7_verdict.py`; the dry run prints nine steps and writes nothing. Independent review started 17:16,
+  before any GPU time.
+- **Independent review (one reviewer, 17:16 to 17:20, CPU only, `steps/REVIEW_G7.md`, verdict pass-with-fixes, NO blocker), before any
+  GPU time:** every step runs as written (dry run, argument names, the 213-name train list with `--init-ckpt` and the repaint file,
+  `teach damage` with one model, the repaint call, markers); nothing is written outside `g7_repair/`; the side-pose maths checked
+  numerically on frame_00501; the verdict script ran on stub files and matches the design. Seven should-fix points, all taken:
+  - **Amendment 1 to the design (17:22, before any G7 model):** the control U enters the rule (new line (f): at most half of U's
+    count; the rule is applied to U too), because cameras picked for being bad look better after any further training · the side
+    poses at 0.02 x depth are almost trained views for R and P and decide nothing; line (d) now reads on **measure 3c**: the 210
+    filmed cameras OUTSIDE the list, within 0.5 units of a list camera, 0.3 to 1.0 dB below faithful in G6, PSNR against their photo
+    (no step in R and P) · declared: P has 2,000 photo steps, U and R 1,334; one seed; the "other" cameras are training cameras ·
+    corrected: 30 check poses; proxy limits 5.45 / 5.02 / 4.71 · said out loud: by my own predictions R fails line (a).
+  - Scripts: the verdict prints NO VERDICT on a failed known answer, a non-finite value, a thin measure 3c or too many dropped side
+    poses; `g7_measure.py` refuses any other output folder; a training must leave `ckpt.pt` and `config.json` before its step is marked.
+  - **Amendment 2 (17:22, before any G7 model; reason: a synthetic run of the verdict script, no G7 data):** G6's own values plus
+    0.2 dB of per-camera noise put 26 cameras across the 1 dB line, so line (b) is read against the control (at most 12 more newly
+    damaged cameras than U); U's count is the churn baseline.
+- **Job `g7_repair` (queue id 20261114-222334-286427, submitted 17:23:34, code d71e296; exit 0, wall 361 s, peak 10,446 MiB; steps:
+  three trainings 55 / 43 / 49 s, damage 85 s, check renders 9 s, 90 check repaints 66 s, side poses and sheets 49 s).** GPU: 8,324 of
+  10,800 s used. Known answer ok: G6's taught model rendered again at 30 cameras equals the stored file to 0.0000 dB.
+- **Result (filled 17:32; `runs/guess/owner_room4/g7_repair/verdict.txt`, `verdict.json`, by `bin/g7_verdict.py`): ALL THREE ARMS FAIL
+  the rule. Everything "plausible, unverified".**
+
+  | | G6 taught (start) | U: one more round | R: photo steps on the list, repaints kept | P: the list, photos only |
+  |---|---|---|---|---|
+  | filmed cameras more than 1 dB below the faithful model (of 1,200) | 213 | 240 | **844** | **836** |
+  | more than 2 dB below | 52 | 48 | 666 | 676 |
+  | the 213 list cameras: still more than 1 dB below / change against G6 | 213 / - | 202 / +0.012 dB | 10 / +2.970 dB | 7 / +3.361 dB |
+  | the 987 other cameras: change against G6 / newly more than 1 dB below | - | -0.042 dB / 38 | **-3.386 dB / 834** | **-3.477 dB / 829** |
+  | measure 3c (210 cameras outside the list near a list camera; against their photo) | - | -0.039 dB | -0.833 dB | -0.803 dB |
+  | proxy at the couch view / v3 / v4 (limits 5.45 / 5.02 / 4.71) | 4.74 / 4.36 / 4.10 | 4.33 / 4.33 / 3.93 | 4.43 / 4.36 / 3.88 | 7.62 / 5.64 / 4.64 |
+  | never-trained check poses below the start guess model (of 27) | 26 | 26 | 27 | 22 |
+  | side poses beside the LIST cameras, 0.02 x depth (against the faithful picture) | 33.858 dB | -0.399 | +0.548 | +0.706 |
+  | the same at 0.08 x depth (where the viewer shows the guess in full) | 33.105 dB | -0.206 | +0.097 | +0.242 |
+  | side poses beside the OTHER cameras, 0.02 x depth | 35.895 dB | -0.267 | -4.345 | -4.510 |
+
+  Rule lines: U fails (a) (240 against 106). R fails (a), (b), (d), (f) and passes (c). P fails all five.
+- **Prediction against outcome: nearly everything OUTSIDE.** I predicted R would leave 110 to 180 cameras damaged and cost the others at
+  most 0.3 dB; it left 844 and cost the others 3.4 dB. I predicted P at 20 to 90; it left 836. The list gains (+2.97, +3.36 dB) are
+  ABOVE the predicted ranges. U: 240 against the predicted 190 to 230; couch proxy 4.33 against 4.4 to 5.0. Inside: U's mean against
+  faithful (-0.227), R's side poses at 0.02 (+0.548). I did not foresee how fast this model forgets a camera it is not shown.
+- **Pictures looked at (three sheets, `runs/guess/owner_room4/g7_repair/`):**
+  - `sheet_views.jpg` (saved views; faithful | start | G6 | U | R | P): the couch is a clean sectional couch in G6, U and R, the three
+    alike; in P it is blurred and streaky again (its proxy says 7.62). v3 and v4 are clean in every model, P a little smeared at the edge.
+  - `sheet_damage.jpg` (photo | faithful | G6 | U | R | P at the photo's own size): the list cameras frame_00401, 00682, 01007 look
+    alike in every column, and R and P score ABOVE the faithful model there (frame_00401: faithful 28.97, G6 25.50, U 27.20, R 35.97,
+    P 34.10 dB): the photos were learnt by heart. The control frame_01210, not in the list: R 24.46 and P 25.20 dB against 32.37, and
+    the picture has dark smoky streaks over the wall and the clock. Number and picture agree.
+  - `sheet_beside.jpg` (the three beside-the-path poses; faithful | G6 | U | R | P): the white blotches at the right edge beside
+    frame_00682 are still there in R and P (27.74 dB against the faithful picture in G6, 29.05 in R, 28.37 in P); beside frame_00401,
+    a list camera that R repaired to 35.97 dB at its own pose, R is WORSE than G6 a quarter of a unit to the side (28.46 against 30.11).
+- **Reading.** (1) One more round of the same does not repair: 202 of the 213 cameras stay damaged, so the damaged set is a property of
+  the recipe, not noise. (2) This model forgets fast: 2,000 steps without a camera's photo cost that camera 3.4 dB on average. (3) The
+  repaints must stay in training: without them the couch comes apart (4.74 to 7.62). (4) Photo steps on the damaged cameras repair
+  THOSE POSES and little else: +3 dB at the trained pose, +0.5 dB three frame steps to the side, +0.1 dB where the viewer shows the
+  guess. So the hypothesis is not supported: more photo visits do not clear the haze, they fit the photo. (5) It also weakens the
+  number this step started from: PSNR at filmed poses moves by 3 dB while the picture beside them does not, and the first guess
+  model's 14 dB veil did not show beside the path either. "213 damaged cameras" is a statement about the trained poses; what the
+  viewer shows is the haze seen in the screenshots, which no number here measures against truth.
+- **Decision (rule fixed before data):** photo-focus repair is ABANDONED; no sampler switch is built; the taught bundle stays as it is.
+  Next idea, from reading (4): a rule in SPACE instead of more photo visits. A guess may add matter only where no filmed camera saw
+  empty space: remove the guess model's pieces that lie in front of the faithful model's surface as seen from the filmed cameras
+  (no training), then measure the same things.

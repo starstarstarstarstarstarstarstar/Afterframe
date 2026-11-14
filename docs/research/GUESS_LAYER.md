@@ -29,6 +29,11 @@ that of the first guess model it starts from, is paid where the room WAS filmed:
 more than 1 dB worse at 213 of the 1,200 filmed cameras (the start guess model: 228, twelve of them 13 to 14 dB worse). The viewer
 never shows a guess on the filmed path, but it blends one in just beside it.
 
+**G7 tried to repair that with more photo steps and failed (section 5e).** Training the damaged cameras' photos harder repairs
+those exact poses (+3 dB) and almost nothing beside them (+0.1 dB where the viewer shows the guess), and it wrecks every camera it
+skips (3.4 dB lost after one round without its photo). So "213 damaged cameras" is a statement about the trained poses; what the
+viewer shows beside the path is a haze seen in screenshots, which no number here measures against a photo.
+
 The marking is the same for every form: each pixel where the shown picture differs from the faithful one is tinted magenta with
 diagonal stripes, a readout gives the share of the view that is AI-generated, and on the filmed path nothing is generated.
 
@@ -316,10 +321,52 @@ the poses around it show a clean, labelled, AI-made picture with no service runn
 truth. **Decision** (rule fixed before data: no flag raised): `owner_room4_guess_taught` is the guess link. **Open:** a guess model
 should not be worse than the faithful model where the room was filmed, and both guess models are, at about one filmed camera in
 five. The likely cause is read from the trainer, not tested: every third step is a repaint, so each repaint is visited 14 to 42
-times in a round and each photo about once.
+times in a round and each photo about once. G7 (section 5e) tested that cause: not supported.
+
+## 5e. G7: can photo steps repair the damage at filmed cameras? (measured: no; the idea is abandoned)
+
+**Looked at first** (`runs/guess/owner_room4/g7_look/`, rows chosen by rule from the damage file; renders equal the file to 0.0000 dB).
+At the filmed poses: the first guess model lays a grey veil over the whole picture at frame_00440 (20.06 dB against 34.29); the
+taught model has a veil over the ceiling at frame_00401 and a band at the right edge at frame_00682. In the real viewer just beside
+the path, where the guess is shown in full: the taught bundle shows a whitish haze beside frame_00401 and frame_00682 (55 % and 53 %
+of the picture marked, against 38 % and 39 % for the first guess bundle); the first guess bundle's veil is NOT visible beside
+frame_00440 (its picture is 30.80 dB from the faithful one, the taught bundle's 30.18 dB).
+
+**Hypothesis** (`.pq/pq-20261114-guess/DESIGN_G7.md`, 17:13; two amendments at 17:22 after an independent review with no blocker;
+all before any G7 model). The haze is semi-transparent matter that the repaints call for and too few photo steps contradict (each
+repaint is visited about 14 times a round, each photo about once). A round whose photo steps go to the damaged cameras removes it,
+and the taught views stay.
+
+**Arms** (from G6's taught model, 2,000 steps, seed 0, tracked code unchanged): **U** one more round of the same, the control ·
+**R** the photo steps go only to the 213 damaged cameras, repaints kept · **P** those cameras, photos only.
+
+**Result** (`runs/guess/owner_room4/g7_repair/verdict.txt`; one queue job, 361 GPU-seconds). All three arms fail the rule fixed before data:
+
+| | G6 taught | U | R | P |
+|---|---|---|---|---|
+| filmed cameras more than 1 dB below the faithful model (of 1,200) | 213 | 240 | 844 | 836 |
+| the 213 list cameras: still more than 1 dB below / change against G6 | 213 | 202 / +0.012 dB | 10 / +2.970 dB | 7 / +3.361 dB |
+| the 987 other cameras: change against G6 / newly more than 1 dB below | | -0.042 dB / 38 | -3.386 dB / 834 | -3.477 dB / 829 |
+| 210 cameras outside the list near a list camera, against their photo | | -0.039 dB | -0.833 dB | -0.803 dB |
+| proxy at the couch view (limit 5.45) | 4.74 | 4.33 | 4.43 | 7.62 |
+| side poses beside the list cameras, against the faithful picture: 0.02 x depth / 0.08 x depth | 33.858 / 33.105 dB | -0.399 / -0.206 | +0.548 / +0.097 | +0.706 / +0.242 |
+
+- **Predictions:** nearly all outside. I predicted R would leave 110 to 180 cameras damaged and cost the others at most 0.3 dB; it
+  left 844 and cost them 3.4 dB. The gains on the list (+2.97, +3.36 dB) are above the predicted ranges.
+- **Pictures looked at** (`g7_repair/sheet_views.jpg`, `sheet_damage.jpg`, `sheet_beside.jpg`): the couch is the same clean couch in
+  G6, U and R and comes apart in P. At the list cameras R and P score ABOVE the faithful model (frame_00401: faithful 28.97, R 35.97
+  dB): the photos were learnt by heart. The control frame_01210 has dark smoky streaks over the wall in R and P (24.46 and 25.20 dB
+  against 32.37). Beside frame_00682 the white blotches are still there in R and P.
+- **What it says.** One more round of the same does not repair (202 of the 213 stay damaged: the set belongs to the recipe, it is
+  not noise). This model forgets a camera it is not shown, 3.4 dB in one round. The repaints must stay in training or the couch
+  comes apart. And photo steps repair the trained POSE, not the space: +3 dB at the pose, +0.5 dB three frame steps to the side,
+  +0.1 dB where the viewer shows the guess.
+- **Decision:** photo-focus repair is abandoned; no sampler switch is built; the taught bundle is unchanged. The next idea is a rule
+  in space, not more photo visits: a guess may add matter only where no filmed camera saw empty space.
 
 ## 6. What is not claimed
 
+- Not measured against a photo beside the path: the haze the taught bundle shows there is seen in screenshots; PSNR at the filmed poses moves by 3 dB while the picture beside them does not (G7).
 - Not truth at a taught view: G6's evidence is pictures and a proxy that is partly circular, and two runs of the same recipe (G3, G6) paint different things beside the couch.
 - Not truer: no arm here has a "better" verdict (G4's gain is perceptual and colour-fitted, its raw PSNR is lower); the labels above are the report tool's. Not a Reliable View Volume: none is computed for a guess.
 - Not consistent: two rests at nearby poses are repainted independently and differ in detail.
