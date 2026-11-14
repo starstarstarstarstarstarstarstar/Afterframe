@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-13 18:10 — couch-only build (129 clip-2 photos): the white streaky mass is gone, replaced by black emptiness; the couch itself is not cleaner; nothing committed.
+**Last updated:** 2026-11-13 20:55 — run pq-20261113-rvv in progress (off-path causes → Reliable View Volume → best faithful fix); resume from `.pq/pq-20261113-rvv/HANDOFF.md`.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -359,6 +359,30 @@ pipeline (video → scene bundle), a browser viewer that shows what was never fi
 instead of inventing it, and a benchmark ("OffPath") plus a written report of what failed.
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
+
+## Current state (2026-11-13 20:55 — RUN pq-20261113-rvv IN PROGRESS: why the picture breaks off the path → a tracked Reliable View Volume → the best faithful fix; START HERE: `.pq/pq-20261113-rvv/HANDOFF.md`)
+- **Owner brief (about 19:40) + approved plan:** run ledger `.pq/pq-20261113-rvv/` (`PLAN.md`, `HANDOFF.md` newest first, `LOG_DRAFT.md` = predictions written
+  before data). T0 19:51; deadline 07:51 on 2026-11-14; GPU cap 10 h. **Owner at 20:38: "be efficient with token use and update custom skills accordingly"**
+  (the Fable usage limit had killed six of seven agents: 1.5M tokens, zero hand-backs). Lean mode since: at most 3 short agents on Sonnet / Opus, checkpoint
+  file first; skills `afterframe-brief` (Token rules), `afterframe-status` (`jobs.sh`), `cheap`, `delegate-economically` patched; memory entry written.
+- **Committed:** the 31 uncommitted recipe paths as six commits, main = `2063dc2` (R0); fast gate green in a clean worktree (`.pq/wt/pin-recipe`).
+  Reproduction from R0: leave4 at full size 17.63 dB against the stored 17.69 (tolerance 0.3).
+- **Found:** gsplat 1.5.3 never fires its opacity reset (`strategy/default.py:195`, operator precedence), so no build here ever had one. A pilot switch
+  (worktree `.pq/wt/pilot-reset`, `6506cb1`, not merged) makes it fire (largest opacity 1.00 -> 0.01 at step 3000). Its effect on the picture: NOT measured yet.
+- **Frozen fold inputs** `runs/rvv/owner_room4/` (checked by an independent agent: no defect): per fold 344 training photos and 398 test views (200 of the
+  left-out clip, 112 inside removed gap runs, 86 on-path even frames); start points seen by at least 2 training photos (35,642 / 27,512 / 35,759 of 82,261);
+  depth maps inferred again from training photos only (`depth_clean/`, `INPUTS_v2.json`).
+- **Pointers from the five research lanes (CPU pilots and tiny smokes on the OLD leaky builds; not verdicts; `runs/investigate/<lane>/HARVEST.md`):** camera
+  error cleared at block level (rolling shutter at most 0.2 px, clip nudge no gain, joint-solve leak at most 0.62 dB) · off-path stray matter sits at the
+  surface depth of the training views (81 % / 99 %) · depth maps are 4.3 % off (the all-photo build 1.7 %) and the model follows them · carving as built
+  deletes 38 % of true surface · real-pixel reprojection with those maps loses to the splat by 2.6 dB · the room's masks are not yet validated by an
+  independent depth source · a fold carries about 5.5 independent samples of 200.
+- **In the GPU queue (survives the session; `bash ~/.claude/skills/afterframe-status/jobs.sh`):** stock on the three folds, then the current recipe on the
+  three folds, the reset pilot, two more seeds, the leak controls.
+- **Not done:** the evaluator is not merged (E1 `afterframe/eval/holdout.py` uncommitted in `.pq/wt/rvv-eval`; E2 `rvv.py` + `docs/RVV_PREREG.md` being
+  written in `.pq/wt/rvv-rvv`); no score on the new folds, no RVV number, no decision, no candidate, no report. Nothing of the investigation is committed
+  besides R0.
+- **Next:** the top block of `.pq/pq-20261113-rvv/HANDOFF.md` (lean plan: diagnostics as training arms on fold leave4, one independent check per decision).
 
 ## Current state (2026-11-13 18:10 — COUCH-ONLY BUILD: trained on the 129 photos that show the couch; the streaky mass goes, the couch is not fixed; START HERE in a FRESH session, then 17:45)
 - **Owner, about 17:46: "i just want to work with what we have, just pull up images that have the couch in it and train on it".** Done in-session. Everything in `runs/make/owner_compare/_couch/`.
