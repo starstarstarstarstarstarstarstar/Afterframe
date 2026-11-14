@@ -330,6 +330,36 @@ def _relabel_root(src, dst, mapping):
     return dst
 
 
+def _j2_manifest(render):
+    """A render manifest naming the checkpoints the stored J2 scores were made from (what a matching p1 would write)."""
+    arms = json.loads((J2 / "leave4/score/scores.json").read_text())["meta"]["arms"]
+    render.mkdir(parents=True, exist_ok=True)
+    runs = {t: {"run": arms[a]["run"], "ckpt_sha256": arms[a]["ckpt_sha256"]} for t, a in (("F", "cur@s0"), ("G", "guess"))}
+    (render / "manifest.json").write_text(json.dumps({"runs": runs, "files": {}, "views": []}))
+    return runs
+
+
+@need_j2
+@pytest.mark.parametrize("tag,key,val", [("G", "ckpt_sha256", "0" * 64), ("F", "ckpt_sha256", "1" * 64), ("G", "run", "/elsewhere/model"),
+                                         (None, None, None)])
+def test_report_refuses_renders_of_other_checkpoints_than_the_stored_scores(tmp_path, capsys, tag, key, val):
+    """B1: the report is only valid when the rendered F and G are the models the stored J2 rows were scored from."""
+    new = _relabel_root(J2, tmp_path / "new", {"floor": "floor", "N0": "N0", "repaintG": "guess"})
+    render = tmp_path / "render"
+    runs = _j2_manifest(render)
+    if tag:
+        runs[tag][key] = val
+        (render / "manifest.json").write_text(json.dumps({"runs": runs, "files": {}, "views": []}))
+    else:
+        (render / "manifest.json").unlink()                                   # no manifest at all is a refusal too
+    sp = tmp_path / "s.json"
+    sp.write_text(json.dumps({"views": [], "sheet_views": []}))
+    rc = RE.main(["report", "--new-root", str(new), "--old-root", str(J2), "--fold", "leave4", "--share-repaint", str(sp),
+                  "--render", str(render), "--difix", str(tmp_path), "--out", str(tmp_path / "o"), "--no-sheet"])
+    assert rc == 2 and not (tmp_path / "o").exists()
+    assert "render manifest" in capsys.readouterr().out                       # refused for THIS reason, not a later one
+
+
 @need_j2
 @need_j3
 def test_report_end_to_end_on_a_stand_in_root(tmp_path):
@@ -344,6 +374,7 @@ def test_report_end_to_end_on_a_stand_in_root(tmp_path):
     sp.parent.mkdir(parents=True)
     sp.write_text(json.dumps(share))
     render, difix = tmp_path / "render", tmp_path / "difix"
+    _j2_manifest(render)
     for v in sheet:
         st = Path(v).stem
         for d, k in ((render / "F", "F"), (render / "G", "G"), (difix / "repaintG", "G"), (difix / "repaintF", "F"), (sp.parent / "sheet", "tint")):

@@ -1,7 +1,10 @@
 """AI repaint of the guess model as a scored FILE arm (run pq-20261114-guess, DESIGN_P section 3; package PE). Label: "plausible, unverified".
 
 What the viewer's `&repaint=1` shows when the camera rests away from the filmed path is P = Difix(G's plain picture), no reference photo,
-one step, seed 0, run at 1024 x 576 and resized back (LANCZOS). This tool turns that picture into files the frozen evaluator scores
+one step, seed 0, run at 1024 x 576. What is scored here matches the viewer in the model call only (same difix_run.py, no reference, one step,
+seed 0, LANCZOS in to 1024 x 576). It differs in two places: the input G is the gsplat checkpoint render (as in J2), while the viewer draws G with the
+browser renderer of the exported bundle; and the answer is resized back to 957 x 537 by LANCZOS here, while the viewer shows it as a bilinear-filtered
+GPU texture. Their agreement is not measured. This tool turns that picture into files the frozen evaluator scores
 (`holdout import` + `holdout score --files`, commit bb660df, never changed) and reports them beside the faithful model `cur@s0` and the
 plain guess arm `guess` of the stored J2 root. Every repainted picture is AI-generated: the arm is a control (file arm, training
 unknown) and never enters the faithful table, the primary verdict or the Reliable View Volume.
@@ -723,6 +726,26 @@ def _md(doc) -> str:
     return "\n".join(L)
 
 
+def check_render_matches_scores(render, Fo, Fn) -> None:
+    """B1: the rendered F and G must be the checkpoints (sha256 and run path) the stored J2 scores were made from (arms cur@s0, guess);
+    the new root's G1rt arm, when scored, must name G's too. Anything else would subtract scores of one model from pictures of another."""
+    mp = Path(render) / "manifest.json"
+    if not mp.is_file():
+        raise RepaintError(f"no render manifest at {mp}: cannot tie the renders to the stored scores")
+    runs = json.loads(mp.read_text()).get("runs") or {}
+
+    def arms(F):
+        return (json.loads(Path(F["scores_path"]).read_text()).get("meta") or {}).get("arms") or {}
+    ao, an = arms(Fo), arms(Fn)
+    pairs = [("F", "cur@s0", ao), ("G", "guess", ao)] + ([("G", "G1rt", an)] if "G1rt" in an else [])
+    for tag, arm, src in pairs:
+        have, want = runs.get(tag) or {}, src.get(arm) or {}
+        for key in ("ckpt_sha256", "run"):
+            if not want.get(key) or have.get(key) != want.get(key):
+                raise RepaintError(f"render manifest {tag}.{key} = {have.get(key)} but the stored scores' arm {arm} has {want.get(key)}: "
+                                   "the renders are not of the scored model")
+
+
 def cmd_report(a) -> int:
     HV = GR._hv()
     out = refuse_out(a.out)
@@ -738,6 +761,7 @@ def cmd_report(a) -> int:
     for nm, F in (("new", Fn), ("stored", Fo)):
         if F is None:
             raise RepaintError(f"no scores.json + views.json in the {nm} root")
+    check_render_matches_scores(a.render, Fo, Fn)
     M, ident = merge_folds(Fn, Fo, tuple(a.take.split(",")))
     if ARM not in M["rows"]:
         raise RepaintError(f"label {ARM} has no rows in {Fn['views_path']}")
