@@ -474,6 +474,40 @@ def test_block_bootstrap_properties():
     assert swapped["diff_rvv"] == -pair["diff_rvv"] and swapped["diff_rvv_ci"][1] < 0   # swapped arms flip the sign
 
 
+def test_bootstrap_block_count_is_distinct_drawn_blocks():
+    # one stratum, three blocks; block 0 holds 20 bin-0 views and 25 bin-1 views, blocks 1 and 2 hold 20 bin-0 views each
+    k = np.array([0.005] * 20 + [0.02] * 25 + [0.006] * 20 + [0.007] * 20)
+    blk = np.array([0] * 45 + [1] * 20 + [2] * 20)
+    t = np.array(list(np.arange(45) * 0.05) + list(3.0 + np.arange(20) * 0.1) + list(6.0 + np.arange(20) * 0.1))
+    assert (R.block_ids(t, [3] * 85, ["leave4"] * 85, ["off"] * 85)[0] == blk).all()
+    full = R.monotone(R.reliability_table(k, np.ones(85, bool), blk))
+    assert full[1]["blocks"] == 1 and not full[1]["data"] and R.frontier(full, 0.8) == full[0]["kappa_med"]
+    bs = R.block_bootstrap(k, np.ones(85, bool), blk, np.zeros(85, int), None, 0.8, n=2000, seed=0)
+    # block 0 drawn three times is still ONE block: bin 1 never has data, kappa* never moves to its median (counted as three
+    # blocks it would, in 1 of 27 replicates: above the 2.5 % tail). Two distinct blocks drawn: bin 0 has no data either, kappa* 0.
+    assert bs["kappa_star_ci"] == [0.0, full[0]["kappa_med"]]
+
+
+def test_bootstrap_draws_one_filmed_moment_once_across_folds():
+    v = synth(per_bin=60, folds=("leave4",))
+    g = np.random.default_rng(5)
+    rate = {0: 1.0, 1: 1.0, 2: 0.85, 3: 0.6, 4: 0.3, 5: 0.0}
+    bp = {int(b): g.random() < rate[int(v["bin"][np.flatnonzero(v["block"] == b)[0]])] for b in np.unique(v["block"])}
+    passed = np.array([bp[int(b)] for b in v["block"]])
+    d1, s1 = R.draw_keys(v["t"], v["clip"], v["view_type"])
+    one = R.block_bootstrap(v["kappa"], passed, v["block"], v["stratum"], None, 0.8, n=400, seed=0, draw=d1, draw_stratum=s1)
+    two = {key: np.concatenate([v[key], v[key]]) for key in ("kappa", "clip", "t", "view_type")}
+    fold = np.array(["leave4"] * len(passed) + ["leave2"] * len(passed))      # the same frames held out in a second fold
+    b2, st2 = R.block_ids(two["t"], two["clip"], fold, two["view_type"])
+    d2, s2 = R.draw_keys(two["t"], two["clip"], two["view_type"])
+    p2 = np.concatenate([passed, passed])
+    shared = R.block_bootstrap(two["kappa"], p2, b2, st2, None, 0.8, n=400, seed=0, draw=d2, draw_stratum=s2)
+    assert shared["pass_rate_ci"] == one["pass_rate_ci"]                      # a duplicated moment adds no evidence
+    indep = R.block_bootstrap(two["kappa"], p2, b2, st2, None, 0.8, n=400, seed=0)
+    w = lambda o: o["pass_rate_ci"][1] - o["pass_rate_ci"][0]
+    assert w(indep) < 0.85 * w(one)                                           # drawn independently it would look ~sqrt(2) surer
+
+
 def test_block_ids_cut_by_timestamp_not_by_frame_count():
     t15, t30 = np.arange(90) / 15.0, np.arange(180) / 30.0             # 6 s of each clip
     b, s = R.block_ids(np.concatenate([t15, t30]), [2] * 90 + [4] * 180, ["leave4"] * 270, ["off"] * 270)
@@ -491,6 +525,8 @@ def test_validation_same_rule_everywhere_is_validated():
     passed = v["kappa"] <= 0.1
     val = R.validation_table(v["kappa"], passed, v["block"], v["fold"], v["view_type"], v["motion"], 0.8)
     assert val["precision"] == 1.0 and val["status"] == "validated" and val["failing"] == [] and val["fallback"] is None
+    oos = val["out_of_sample"]                                          # only the off-path views were left out of their fold's fit
+    assert oos["n"] == int((v["view_type"] == "off").sum()) and oos["precision"] == 1.0 and val["in_fit"] == ["gap", "on"]
     assert val["table"]["fp"] == 0 and val["table"]["tp"] > 300 and set(val["by_fold"]) == {"leave2", "leave3", "leave4"}
     assert set(val["by_view_type"]) == {"on", "gap", "off"} and set(val["by_motion"]) == set(R.MOTIONS)
     none = R.validation_table(v["kappa"], np.zeros(len(passed), bool), v["block"], v["fold"], v["view_type"], v["motion"], 0.8)
@@ -530,9 +566,11 @@ def test_larger_rule_needs_every_condition():
     for change in (dict(ci=[-0.1, 1.8]), dict(ci=None), dict(seed_noise=0.5), dict(seed_noise=None),
                    dict(tier_diffs={"d0": 0.0, "d3": 1.0, "d6": 0.7}), dict(tier_diffs={"d0": 0.4, "d3": 1.0, "d6": -0.1}),
                    dict(onpath_cand=0.84), dict(primary_verdict="WORSE"), dict(primary_verdict=None),
-                   dict(sheet_agrees=False), dict(sheet_agrees=None)):
+                   dict(sheet_agrees=False), dict(sheet_agrees=None), dict(generated=True)):
         out = R.larger_rule(**{**good, **change})
         assert out["label"] == "RVV NOT LARGER" and len(out["failed"]) == 1, change
+    gen = R.larger_rule(**good, generated=True)                       # generated content never enters the faithful figure
+    assert gen["failed"] == ["no_generated_content"] and R.GENERATED_LABEL in gen["printed"]
 
 
 def test_capture_effort():
@@ -551,22 +589,30 @@ def test_constants_equal_the_approved_plan():
     assert (R.BLOCK_S, R.BLOCK_SENS_S, R.N_BOOT, R.BOOT_SEED, R.CI_LEVEL) == (3.0, (2.0, 4.0), 2000, 0, 0.95)
     assert (R.VAL_PRECISION_MIN, R.VAL_STRATUM_MIN, R.VAL_STRATUM_N, R.LARGER_SEED_SIGMAS, R.LARGER_ONPATH_DROP) == (0.7, 0.5, 20, 2.0, 0.05)
     assert R.BASELINE_ARM == "stock" and R.HEADLINE_VARIANT == "colour"
+    # choices of this step (PREREG section 12), pinned too: seed-noise fold and seeds (plan job A3), the row / descriptor share check
+    assert (R.SEED_NOISE_FOLD, R.SEED_NOISE_SEEDS, R.SHARE_TOL) == ("leave4", (0, 1, 2), 0.02)
 
 
 # ---------------- command line, end to end on a synthetic root ----------------
-def write_root(root, cand_kappa0=0.15):
+DROP = {0: 0.04, 1: 0.044, 2: 0.048}              # the stock recipe's three training seeds break at slightly different kappa
+
+
+def write_root(root, cand_kappa0=0.15, noise_seeds=(1, 2)):
     v = synth(folds=("leave2", "leave4"))
     rows, desc = [], {"leave2": [], "leave4": []}
     g = np.random.default_rng(0)
     for i in range(len(v["kappa"])):
-        f, view = str(v["fold"][i]), f"frame_{i:05d}.jpg"
-        desc[f].append({"fold": f, "view": view, "view_type": str(v["view_type"][i]), "kappa": float(v["kappa"][i]), "cover": 0.9,
+        f, view, vt = str(v["fold"][i]), f"frame_{i:05d}.jpg", str(v["view_type"][i])
+        desc[f].append({"fold": f, "view": view, "view_type": vt, "kappa": float(v["kappa"][i]), "cover": 0.9,
                         "motion": str(v["motion"][i]), "clip": int(v["clip"][i]), "t": float(v["t"][i]), "free": True,
                         "centre": [float(x) for x in g.uniform(-1, 1, 3)]})
         k = v["kappa"][i]
         noise = g.normal(0, 0.5)
-        rows.append(score_row("stock", f, view, str(v["view_type"][i]), 33.0 + noise - (14.0 if k > 0.04 else 0.0), 0.15))
-        rows.append(score_row("cand", f, view, str(v["view_type"][i]), 33.5 + noise - (14.0 if k > cand_kappa0 else 0.0), 0.15))
+        rows.append(score_row("stock", f, view, vt, 33.0 + noise - (14.0 if k > DROP[0] else 0.0), 0.15))
+        rows.append(score_row("cand", f, view, vt, 33.5 + noise - (14.0 if k > cand_kappa0 else 0.0), 0.15))
+        if f == R.SEED_NOISE_FOLD:
+            for s in noise_seeds:
+                rows.append(score_row("stock", f, view, vt, 33.0 + noise - (14.0 if k > DROP[s] else 0.0), 0.15, seed=s))
     for f in desc:
         (root / "geometry" / f).mkdir(parents=True)
         (root / "geometry" / f / "descriptors.json").write_text(json.dumps(desc[f]))
@@ -601,39 +647,136 @@ def test_cli_limits_table_compare(tmp_path, capsys):
     assert rep["arms"]["stock"]["colour"]["guards"]["onpath_pass"] >= 0.8 and "raw" in rep["arms"]["stock"]
     assert rep["census"]["gate_ok"] and (root / "rvv.md").read_text().count("RVV") > 3
     assert "one room: descriptive" in (root / "rvv.md").read_text()
-    args = base + ["--cand", "cand", "--base", "stock", "--n-boot", "100", "--seed-noise", "0.0", "--primary-verdict", "BETTER"]
+    md = (root / "rvv.md").read_text()
+    assert "conditional on these held-out paths" in md and "simulated coverage" in md     # the interval's limit, printed beside it
+    assert rep["seed_noise"]["value"] > 0 and rep["seed_noise"]["by_arm"]["cand"] is None
+    args = base + ["--cand", "cand", "--base", "stock", "--n-boot", "100", "--primary-verdict", "BETTER"]
     assert R.main(["compare"] + args + ["--sheet-agrees", "yes"]) == 0
     out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert out["label"] == "RVV LARGER" and out["diff"] > 0 and out["ci"][0] > 0
+    assert out["seed_noise"] == pytest.approx(rep["seed_noise"]["value"]) and out["diff"] > 2 * out["seed_noise"]
     assert R.main(["compare"] + args) == 0                                   # nobody looked at the sheet: no claim
     out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert out["label"] == "RVV NOT LARGER" and out["failed"] == ["frontier_sheet_agrees"]
-    swapped = base + ["--cand", "stock", "--base", "cand", "--n-boot", "100", "--seed-noise", "0.0", "--primary-verdict", "BETTER",
-                      "--sheet-agrees", "yes"]
+    swapped = base + ["--cand", "stock", "--base", "cand", "--n-boot", "100", "--primary-verdict", "BETTER", "--sheet-agrees", "yes"]
     assert R.main(["compare"] + swapped) == 0
     out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert out["label"] == "RVV NOT LARGER" and out["diff"] < 0
-    same = base + ["--cand", "stock", "--base", "stock", "--n-boot", "100", "--seed-noise", "0.0", "--primary-verdict", "BETTER",
-                   "--sheet-agrees", "yes"]
+    same = base + ["--cand", "stock", "--base", "stock", "--n-boot", "100", "--primary-verdict", "BETTER", "--sheet-agrees", "yes"]
     assert R.main(["compare"] + same) == 0                                   # A / A: no difference
     out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert out["label"] == "RVV NOT LARGER" and out["diff"] == 0.0 and out["ci"] == [0.0, 0.0]
 
 
-def test_view_table_refuses_nan_and_missing_geometry(tmp_path):
+def test_seed_noise_is_measured_never_typed(tmp_path, capsys):
+    root = tmp_path / "room"
+    root.mkdir()
+    rows = write_root(root)
+    base = ["--root", str(root), "--views", str(root / "views.json")]
+    assert R.main(["limits"] + base) == 0
+    lim = json.loads((root / "limits.json").read_text())
+    desc, geoms = R.load_descriptors(root), R.load_geoms(root)
+    vals = []
+    for s in R.SEED_NOISE_SEEDS:                                             # by hand: the headline RVV of leave4 alone, per seed
+        vt = R.view_table(rows, desc, "stock", seed=s, folds=[R.SEED_NOISE_FOLD])
+        c = vt["counted"]
+        ok = R.passes(vt["psnr_colour"][c], vt["lpips_colour"][c], lim["colour"], R.HEADLINE_TIER_DB)
+        rows_c = R.monotone(R.reliability_table(vt["kappa"][c], ok, vt["block"][c]))
+        vals.append(R.rvv(rows_c, {R.SEED_NOISE_FOLD: geoms[R.SEED_NOISE_FOLD]}, R.HEADLINE_P)["rvv_units3"])
+    assert len(set(vals)) == 3
+    sn = R.seed_noise(rows, desc, geoms, lim["colour"], ["cand", "stock"])
+    assert sn["value"] == pytest.approx(float(np.std(vals, ddof=1))) and sn["by_arm"]["cand"] is None
+    args = base + ["--cand", "cand", "--base", "stock", "--n-boot", "50", "--primary-verdict", "BETTER", "--sheet-agrees", "yes"]
+    with pytest.raises(SystemExit):
+        R.main(["compare"] + args + ["--seed-noise", "0.0"])                  # no typed floor: the option is gone
+    capsys.readouterr()
+    (root / "views.json").write_text(json.dumps([r for r in rows if r.get("seed", 0) != 2]))
+    assert R.main(["compare"] + args) == 0                                   # a seed missing: the floor is not measured, the rule fails
+    out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert out["label"] == "RVV NOT LARGER" and out["failed"] == ["gain_over_2x_seed_noise"] and out["seed_noise"] is None
+
+
+def test_view_table_counts_from_the_descriptors_not_the_rows(tmp_path):
     root = tmp_path / "room"
     root.mkdir()
     rows = write_root(root)
     desc = R.load_descriptors(root)
     vt = R.view_table(rows, desc, "stock")
-    assert vt["counted"].all() and len(vt["kappa"]) == 720
-    low = [dict(r, n_observed=400, observed_share=0.4) if i < 20 else r for i, r in enumerate(rows)]
-    assert int(R.view_table(low, desc, "stock")["counted"].sum()) == 710     # under half observed: the view does not count
-    bad = [dict(r, psnr_colour=float("nan")) if i == 0 else r for i, r in enumerate(rows)]
+    assert vt["counted"].all() and len(vt["kappa"]) == 720                    # seed 0 only: seed 1 / 2 rows are not more views
+    assert len(R.view_table(rows, desc, "stock", seed=1, folds=["leave4"])["kappa"]) == 360
+    s0 = lambda r: r["arm"] == "stock" and int(r.get("seed", 0)) == 0
+    fk = {(r["fold"], r["view"]) for r in rows if s0(r) and r["psnr_colour"] < 25}   # the views a refusing method would drop
+    keep = [r for r in rows if not (s0(r) and (r["fold"], r["view"]) in fk)]
+    with pytest.raises(ValueError):
+        R.view_table(keep, desc, "stock")                                     # refuser: a missing row never leaves the denominator
+    shy = [dict(r, n_observed=400, observed_share=0.4) if s0(r) and (r["fold"], r["view"]) in fk else r for r in rows]
+    with pytest.raises(ValueError):
+        R.view_table(shy, desc, "stock")                                      # under-reporting observed pixels does not uncount a view
+    low = set(sorted(desc)[:20])                                              # the DESCRIPTOR says under half observed: not counted
+    desc_low = {k: (dict(d, cover=0.4) if k in low else d) for k, d in desc.items()}
+    rows_low = [dict(r, n_observed=400, observed_share=0.4) if (r["fold"], r["view"]) in low else r for r in rows]
+    a, b = R.view_table(rows_low, desc_low, "stock"), R.view_table(rows_low, desc_low, "cand")
+    assert int(a["counted"].sum()) == 700 and (a["counted"] == b["counted"]).all()          # the same views count for every arm
+    gone = [r for r in rows_low if (r["fold"], r["view"]) not in low]
+    assert int(R.view_table(gone, desc_low, "stock")["counted"].sum()) == 700               # uncounted views need no row
+    st = [r for r in rows if s0(r)]
+    with pytest.raises(ValueError):
+        R.view_table(rows + [st[0]], desc, "stock")                           # two rows for one view
+    with pytest.raises(ValueError):
+        R.view_table([dict(r, view_type="off") if r is st[0] else r for r in rows], desc, "stock")
+    bad = [dict(r, psnr_colour=float("nan")) if r is st[0] else r for r in rows]
     with pytest.raises(ValueError):
         R.arm_report(R.view_table(bad, desc, "stock"), {"q10_psnr": 30.0, "l90_lpips": 0.2}, None, n_boot=10)
     with pytest.raises(KeyError):
         R.view_table(rows + [score_row("stock", "leave4", "nowhere.jpg", "on", 30.0, 0.1)], desc, "stock")
+    prereg = tmp_path / "PREREG.md"
+    prereg.write_text("frozen text")
+    base = ["--root", str(root), "--views", str(root / "views.json")]
+    assert R.main(["limits"] + base) == 0
+    (root / "views.json").write_text(json.dumps(keep))
+    assert R.main(["table"] + base + ["--n-boot", "20", "--prereg", str(prereg)]) == 2      # refused, never a higher RVV
+
+
+def test_markdown_withholds_the_number_unless_gate_and_validation_hold(tmp_path):
+    import copy
+    root = tmp_path / "room"
+    root.mkdir()
+    write_root(root)
+    prereg = tmp_path / "PREREG.md"
+    prereg.write_text("frozen text")
+    base = ["--root", str(root), "--views", str(root / "views.json")]
+    assert R.main(["limits"] + base) == 0 and R.main(["table"] + base + ["--n-boot", "50", "--prereg", str(prereg)]) == 0
+    rep = json.loads((root / "rvv.json").read_text())
+    sec = lambda md, arm, nxt: md[md.index(f"## Arm `{arm}`"):(md.index(f"## Arm `{nxt}`") if nxt else None)]
+    gate = copy.deepcopy(rep)
+    gate["census"]["gate_ok"] = False
+    md = R._markdown(gate)
+    assert md.count("not reported (census gate failed)") == 2 and "units³" not in md and "| RVV grid |" not in md
+    assert "| bin |" in md                                                     # the pass table is still shown
+    nv = copy.deepcopy(rep)
+    nv["arms"]["stock"]["colour"]["validation"].update(status="not validated", failing=["motion:back"],
+                                                       fallback={"kappa_star": {"forward": 0.05, "side": 0.05, "back": 0.01}})
+    nv["arms"]["cand"]["colour"]["validation"].update(status="no claim", precision=None, n_pred=0)
+    md = R._markdown(nv)
+    s = sec(md, "stock", None)
+    assert "RVV (not validated)" in s and "**" not in s.split("\n")[2]
+    assert s.index("| bin |") < s.index("Fallback") < s.index("| RVV grid |")  # the pass table leads, then the fallback
+    c = sec(md, "cand", "stock")
+    assert "no claim" in c and "units³" not in c and "| RVV grid |" not in c
+    gen = copy.deepcopy(rep)
+    gen["arms"]["cand"]["colour"]["label"] = R.GENERATED_LABEL
+    md = R._markdown(gen)
+    assert f"Headline RVV ({R.GENERATED_LABEL})" in sec(md, "cand", "stock") and R.GENERATED_LABEL not in sec(md, "stock", None)
+    val = rep["arms"]["stock"]["colour"]["validation"]
+    assert "out-of-sample" in R._markdown(rep) and val["out_of_sample"]["n"] == 360
+
+
+def test_prereg_discloses_the_coverage_limit_and_what_was_seen():
+    from pathlib import Path
+    txt = (Path(__file__).resolve().parents[1] / "docs" / "RVV_PREREG.md").read_text()
+    assert "**Status: FROZEN at commit <filled by the orchestrator>" in txt and "--seed-noise" not in txt
+    for s in ("40 list frames", "0.74", "27.0 / 21.4 / 19.6 / 16.5", "20.45", "0.012", "out-of-sample", "SHARE_TOL"):
+        assert s in txt, s
 
 
 def test_near_station_share_counts_only_volume_near_passing_stations():

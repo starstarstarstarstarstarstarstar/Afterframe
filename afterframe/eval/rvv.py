@@ -7,7 +7,9 @@ One tracked number for "how far from the filmed path does the reconstruction sta
    Visibility is exactly `refgeom.observed_and_novelty` (1 %, >= 2 frames); rays are every 6th pixel against full-size
    training depth. The same function describes real held-out views and virtual views.
 2. A view passes tier D (0 / 3 / 6 dB) when its masked PSNR >= Q10 - D and its masked LPIPS <= L90 * 10^(D/10), with
-   Q10 / L90 taken once from the STOCK arm's on-path views (limits.json, frozen). It counts only with observed_share >= 0.5.
+   Q10 / L90 taken once from the STOCK arm's on-path views (limits.json, frozen). It counts only when its DESCRIPTOR has a
+   kappa and an observed share >= 0.5: the counted set is the same for every arm, and a counted view without a score row is
+   refused (a method cannot leave the denominator by omitting or under-reporting a view).
 3. Pass rates per kappa bin (edges 0.0125 * 2^k), the walk ends at the first bin without data (>= 20 views from >= 3
    time blocks), isotonic non-increasing fit, frontier kappa* = where the fit crosses p (log-linear between bin medians,
    0 if the first bin is below p, never beyond the last tested median).
@@ -79,6 +81,13 @@ MOTIONS = ("forward", "side", "back")
 MOTION_COS = 0.5              # |cos| of the step to the nearest-order frame against the view axis: >= 0.5 forward/back, else side
 LABEL = "one room: descriptive"
 GENERATED_LABEL = "plausible, unverified"   # an arm whose score rows carry generated=True; never the faithful figure
+# ---- choices of this step (PREREG section 12; pinned by the same test) ----
+SEED_NOISE_FOLD = "leave4"    # plan job A3: the noise floor is measured on L4
+SEED_NOISE_SEEDS = (0, 1, 2)  # training seeds of one arm; floor = sample SD (ddof 1) of that fold's headline RVV over them
+SHARE_TOL = 0.02              # |score row observed_share - descriptor observed share| above this refuses (subgrid vs full grid)
+COVERAGE_NOTE = ("intervals are conditional on these held-out paths; nominal 95 %, simulated coverage of this block bootstrap "
+                 "about 0.74-0.82 (scores correlated out to about 40 list frames: about 5-6 independent samples per fold); "
+                 "training-seed variance is not inside them (it is the seed-noise floor of the \"RVV larger\" rule)")
 
 f64 = torch.float64
 
@@ -492,16 +501,25 @@ def passes(psnr, lpips, anch, tier):
     return bool(ok) if ok.ndim == 0 else ok
 
 
-def limits_from_baseline(rows, arm: str = BASELINE_ARM, q: float = ANCHOR_Q) -> dict:
-    """Q10 PSNR / L90 LPIPS of the baseline arm's on-path views (observed share >= 0.5, seed 0), pooled over folds."""
-    sel = [r for r in rows if r["arm"] == arm and r["view_type"] == "on" and r["observed_share"] >= COVERAGE_MIN
-           and int(r.get("seed", 0)) == 0]
+def limits_from_baseline(rows, arm: str = BASELINE_ARM, q: float = ANCHOR_Q, desc=None) -> dict:
+    """Q10 PSNR / L90 LPIPS of the baseline arm's on-path views (counted, seed 0), pooled over folds. With `desc` (the command
+    line always passes it) the counted set is the descriptors' (`view_table`); without, the rows' own observed share."""
+    if desc is None:
+        sel = [r for r in rows if r["arm"] == arm and r["view_type"] == "on" and r["observed_share"] >= COVERAGE_MIN
+               and int(r.get("seed", 0)) == 0]
+        cols = {k: np.array([r[k] for r in sel], dtype=np.float64) for v in VARIANTS for k in (f"psnr_{v}", f"lpips_{v}")}
+        folds = sorted({str(r["fold"]) for r in sel})
+    else:
+        vt = view_table(rows, desc, arm, seed=0)
+        m = vt["counted"] & (vt["view_type"] == "on")
+        sel = list(np.flatnonzero(m))
+        cols = {k: vt[k][m] for v in VARIANTS for k in (f"psnr_{v}", f"lpips_{v}")}
+        folds = sorted(set(vt["fold"][m]))
     if len(sel) < MIN_BIN_VIEWS:
         raise ValueError(f"only {len(sel)} counted on-path views of arm {arm!r}: need >= {MIN_BIN_VIEWS}")
-    out = {"arm": arm, "n_views": len(sel), "q": q, "folds": sorted({str(r["fold"]) for r in sel}), "version": VERSION}
+    out = {"arm": arm, "n_views": len(sel), "q": q, "folds": [str(f) for f in folds], "version": VERSION}
     for var in VARIANTS:
-        ps = np.array([r[f"psnr_{var}"] for r in sel], dtype=np.float64)
-        ls = np.array([r[f"lpips_{var}"] for r in sel], dtype=np.float64)
+        ps, ls = cols[f"psnr_{var}"], cols[f"lpips_{var}"]
         if np.isnan(ps).any() or np.isnan(ls).any():
             raise ValueError(f"NaN {var} score among the baseline's on-path views")
         out[var] = {"q10_psnr": float(np.percentile(ps, 100 * q)), "l90_lpips": float(np.percentile(ls, 100 * (1 - q)))}
@@ -632,11 +650,21 @@ def _ci(x):
     return [float(lo), float(hi)]
 
 
+def draw_keys(t, clip, view_type, block_s: float = BLOCK_S):
+    """Bootstrap draw units shared across folds: time blocks cut by the same rule as `block_ids` but over all folds' views of
+    one clip and view type together, so the same filmed moment held out in two folds is redrawn as ONE unit.
+    Returns (draw id, draw stratum id)."""
+    n = len(np.asarray(t).reshape(-1))
+    return block_ids(t, clip, ["*"] * n, view_type, block_s)
+
+
 def block_bootstrap(kappa, passed, block, stratum, geoms, p, n: int = N_BOOT, seed: int = BOOT_SEED, paired_with=None,
-                    resample=None, edges=KAPPA_EDGES) -> dict:
-    """Stratified block bootstrap: units (time blocks, or the ids in `resample`) are redrawn with replacement within each
-    stratum; bin medians (the curve's knots) stay those of the full data; a bin's block count in a replicate is the number of
-    drawn units with a view in it. Paired mode redraws both arms with the same units; diff = this arm - paired_with."""
+                    resample=None, edges=KAPPA_EDGES, draw=None, draw_stratum=None) -> dict:
+    """Stratified block bootstrap. Draw units (`draw`, default: the units themselves) are redrawn with replacement within their
+    draw stratum (`draw_stratum`, default: `stratum`); a view's weight in a replicate is the multiplicity of its draw unit.
+    Units (time blocks, or the ids in `resample`) are what a bin's block count counts: in a replicate, the number of DISTINCT
+    units with a drawn view in the bin (a block drawn three times is one block). Bin medians (the curve's knots) stay those of
+    the full data. Paired mode redraws both arms with the same draws; diff = this arm - paired_with."""
     k = np.asarray(kappa, dtype=np.float64).reshape(-1)
     ps = np.asarray(passed, bool).reshape(-1)
     units = np.asarray(block if resample is None else resample).reshape(-1)
@@ -645,46 +673,70 @@ def block_bootstrap(kappa, passed, block, stratum, geoms, p, n: int = N_BOOT, se
     nb = len(edges)
     uid, uinv = np.unique(units, return_inverse=True)
     nu = len(uid)
-    _, sinv = np.unique(np.asarray(stratum).reshape(-1), return_inverse=True)
-    ust = np.zeros(nu, int)
-    ust[uinv] = sinv
-    C = np.zeros((nu, nb))
-    np.add.at(C, (uinv[inb], binx[inb]), 1.0)
-
-    def pm(x):
-        M = np.zeros((nu, nb))
-        np.add.at(M, (uinv[inb], binx[inb]), np.asarray(x, bool).reshape(-1)[inb].astype(float))
-        return M
+    dl = units if draw is None else np.asarray(draw).reshape(-1)
+    dsl = stratum if (draw is None or draw_stratum is None) else draw_stratum
+    did, dinv = np.unique(dl, return_inverse=True)
+    dinv = dinv.reshape(-1)
+    nd = len(did)
+    _, sinv = np.unique(np.asarray(dsl).reshape(-1), return_inverse=True)
+    sinv = sinv.reshape(-1)
+    dst = np.zeros(nd, int)
+    dst[dinv] = sinv
+    if len(k) and not (dst[dinv] == sinv).all():
+        raise ValueError("a draw unit spans two draw strata")
     arms = [ps] + ([np.asarray(paired_with, bool).reshape(-1)] if paired_with is not None else [])
-    PM = [pm(a) for a in arms]
-    Bm = (C > 0).astype(float)
+    # cells = (unit, draw unit, bin) of the in-bin views: every view of a cell has the same weight in every replicate
+    vi = np.flatnonzero(inb)
+    if len(vi):
+        cu, cinv = np.unique(np.stack([uinv.reshape(-1)[vi], dinv[vi], binx[vi]], 1), axis=0, return_inverse=True)
+        cinv = cinv.reshape(-1)
+    else:
+        cu, cinv = np.zeros((0, 3), int), np.zeros(0, int)
+    nc = len(cu)
+    Oc = np.zeros((nc, nb))
+    Oc[np.arange(nc), cu[:, 2]] = 1.0
+    cnt = np.bincount(cinv, minlength=nc).astype(float)
+    pcnt = [np.bincount(cinv, weights=a[vi].astype(float), minlength=nc) for a in arms]
+    if nc:
+        pu, pinv = np.unique(cu[:, [0, 2]], axis=0, return_inverse=True)
+        pinv = pinv.reshape(-1)
+    else:
+        pu, pinv = np.zeros((0, 2), int), np.zeros(0, int)
+    P = np.zeros((nc, len(pu)))
+    P[np.arange(nc), pinv] = 1.0
+    Ob = np.zeros((len(pu), nb))
+    Ob[np.arange(len(pu)), pu[:, 1]] = 1.0
     med = _medians(k, binx, nb)
     rng = np.random.default_rng(seed)
-    Wt = np.zeros((n, nu))
+    Wd = np.zeros((n, nd))
     rr = np.arange(n)
-    for s in range(int(ust.max()) + 1 if nu else 0):
-        us = np.flatnonzero(ust == s)
+    for s in range(int(dst.max()) + 1 if nd else 0):
+        us = np.flatnonzero(dst == s)
         if len(us):
-            draw = rng.integers(0, len(us), size=(n, len(us)))
-            np.add.at(Wt, (np.repeat(rr, len(us)), us[draw].ravel()), 1.0)
-    N, B = Wt @ C, Wt @ Bm
+            dr = rng.integers(0, len(us), size=(n, len(us)))
+            np.add.at(Wd, (np.repeat(rr, len(us)), us[dr].ravel()), 1.0)
+    Wc = Wd[:, cu[:, 1]]
+    N = Wc @ (Oc * cnt[:, None])
+    B = (((Wc > 0).astype(float) @ P) > 0).astype(float) @ Ob
     full = [rvv(monotone(reliability_table(k, a, block, edges)), geoms, p) for a in arms]
     ks_r = np.zeros((len(arms), n))
     rv_r = np.zeros((len(arms), n))
+    PM = [Oc * pc[:, None] for pc in pcnt]
     for a in range(len(arms)):
-        NP = Wt @ PM[a]
+        NP = Wc @ PM[a]
         for r in range(n):
             ks = frontier(monotone(_rows_from_counts(N[r], NP[r], B[r], med, edges)), p)
             ks_r[a, r] = ks
             if geoms is not None:
                 rv_r[a, r] = _mean_volume(geoms, ks)
     tot = N.sum(1)
-    pr = (Wt @ PM[0]).sum(1) / np.where(tot > 0, tot, 1.0)
+    pr = (Wc @ PM[0]).sum(1) / np.where(tot > 0, tot, 1.0)
     n_in = int(inb.sum())
     out = {"kappa_star": full[0]["kappa_star"], "rvv": full[0]["rvv_units3"],
            "pass_rate": float(ps[inb].sum() / n_in) if n_in else None, "pass_rate_ci": _ci(pr),
            "kappa_star_ci": _ci(ks_r[0]), "rvv_ci": _ci(rv_r[0]) if geoms is not None else None,
-           "n_boot": int(n), "seed": int(seed), "n_units": int(nu), "units": "block" if resample is None else "given"}
+           "n_boot": int(n), "seed": int(seed), "n_units": int(nu), "n_draws": int(nd),
+           "units": "block" if resample is None else "given", "draws": "units" if draw is None else "given"}
     if paired_with is not None:
         out["diff_kappa_star"] = full[0]["kappa_star"] - full[1]["kappa_star"]
         out["diff_kappa_star_ci"] = _ci(ks_r[0] - ks_r[1])
@@ -725,6 +777,8 @@ def validation_table(kappa, passed, block, fold, view_type, motion, p) -> dict:
     table = {"tp": int((pred & ps).sum()), "fp": int((pred & ~ps).sum()), "fn": int((~pred & ps).sum()),
              "tn": int((~pred & ~ps).sum())}
     pooled = prec(np.ones(len(k), bool))
+    # only the off-path views were left out of their own fold's fit: on-path and gap precision is in-sample
+    oos = prec(vt == "off")
     groups = {"fold": {f: prec(fo == f) for f in sorted(set(fo))},
               "view_type": {v: prec(vt == v) for v in sorted(set(vt))},
               "motion": {m: prec(mo == m) for m in MOTIONS if (mo == m).any()}}
@@ -745,7 +799,8 @@ def validation_table(kappa, passed, block, fold, view_type, motion, p) -> dict:
                                    for m in MOTIONS}}
     return {"p": p, "precision": pooled["precision"], "n_pred": pooled["n_pred"], "status": status, "failing": failing,
             "fallback": fallback, "table": table, "fold_kappa_star": fold_ks, "by_fold": groups["fold"],
-            "by_view_type": groups["view_type"], "by_motion": groups["motion"]}
+            "by_view_type": groups["view_type"], "by_motion": groups["motion"], "out_of_sample": oos,
+            "in_fit": sorted(x for x in set(vt) if x != "off")}
 
 
 def census(kappa, block, edges=KAPPA_EDGES) -> dict:
@@ -767,9 +822,12 @@ def census(kappa, block, edges=KAPPA_EDGES) -> dict:
 
 
 # =============================================================== the "RVV larger" rule and capture effort =================
-def larger_rule(diff, ci, seed_noise, tier_diffs, onpath_cand, onpath_base, primary_verdict, sheet_agrees) -> dict:
-    """PLAN.md "RVV larger": every condition must hold; a missing input fails its condition."""
+def larger_rule(diff, ci, seed_noise, tier_diffs, onpath_cand, onpath_base, primary_verdict, sheet_agrees,
+                generated=False) -> dict:
+    """PLAN.md "RVV larger": every condition must hold; a missing input fails its condition. An arm with generated content
+    (either side) is "plausible, unverified" and can never make a faithful "RVV LARGER"."""
     checks = [
+        ("no_generated_content", generated is False),
         ("paired_ci_excludes_0", ci is not None and ci[0] > 0),
         ("gain_over_2x_seed_noise", diff is not None and seed_noise is not None and diff > LARGER_SEED_SIGMAS * seed_noise),
         ("same_sign_all_tiers", tier_diffs is not None and len(tier_diffs) == len(TIERS_DB)
@@ -784,6 +842,8 @@ def larger_rule(diff, ci, seed_noise, tier_diffs, onpath_cand, onpath_base, prim
     d = "n/a" if diff is None else f"{diff:+.4g}"
     c = "n/a" if ci is None else f"[{ci[0]:+.4g}, {ci[1]:+.4g}]"
     printed = f"{label}: paired difference {d} units^3, 95 % interval {c} ({LABEL})"
+    if generated is not False:
+        printed += f" [{GENERATED_LABEL}]"
     if failed:
         printed += "; failed: " + ", ".join(failed)
     return {"label": label, "failed": failed, "printed": printed}
@@ -820,27 +880,93 @@ def load_geoms(root) -> dict:
     return out
 
 
-def view_table(rows, desc, arm) -> dict:
-    sel = [r for r in rows if r["arm"] == arm]
-    ds = [desc[(str(r["fold"]), str(r["view"]))] for r in sel]          # KeyError: a scored view without geometry
+def view_table(rows, desc, arm, seed: int = 0, folds=None) -> dict:
+    """One arm (one training seed, default 0) on the DESCRIPTOR view list of the folds (all folds, or `folds`).
+
+    The view list and the counted set (descriptor kappa finite and descriptor observed share >= COVERAGE_MIN) come from geometry
+    alone, so they are the same for every arm. Refused: a score row without a descriptor (KeyError); two rows for one view; a
+    counted view without a row (a method cannot leave the denominator by omitting a view); a row whose view type differs from
+    its descriptor's; a row whose observed share differs from its descriptor's by more than SHARE_TOL (ValueError)."""
+    fs = None if folds is None else {str(f) for f in folds}
+    keys = sorted(k for k in desc if fs is None or k[0] in fs)
+    by = {}
+    for r in rows:
+        if r["arm"] != arm or int(r.get("seed", 0)) != int(seed):
+            continue
+        key = (str(r["fold"]), str(r["view"]))
+        if fs is not None and key[0] not in fs:
+            continue
+        if key not in desc:
+            raise KeyError(f"score row {key} of arm {arm!r} has no descriptor: a scored view without geometry")
+        if key in by:
+            raise ValueError(f"two score rows for view {key}, arm {arm!r}, seed {seed}")
+        by[key] = r
+    ds = [desc[k] for k in keys]
+    if any("cover" not in d for d in ds):
+        raise ValueError("a descriptor without its observed share ('cover'): rerun `rvv census`")
     kap = np.array([np.nan if d.get("kappa") is None else float(d["kappa"]) for d in ds], dtype=np.float64)
-    vt = {"key": [(str(r["fold"]), str(r["view"])) for r in sel], "kappa": kap,
-          "counted": np.array([r["observed_share"] >= COVERAGE_MIN for r in sel], bool) & np.isfinite(kap),
-          "fold": np.array([str(r["fold"]) for r in sel]), "view_type": np.array([str(r["view_type"]) for r in sel]),
+    cover = np.array([float(d["cover"]) for d in ds], dtype=np.float64)
+    counted = np.isfinite(kap) & (cover >= COVERAGE_MIN)
+    missing = [k for k, c in zip(keys, counted) if c and k not in by]
+    if missing:
+        raise ValueError(f"arm {arm!r} seed {seed}: no score row for {len(missing)} counted view(s), first {missing[0]}: "
+                         "a counted view never leaves the denominator")
+    for k, d in zip(keys, ds):
+        r = by.get(k)
+        if r is None:
+            continue
+        if str(r["view_type"]) != str(d["view_type"]):
+            raise ValueError(f"view {k}: score row says view type {r['view_type']!r}, descriptor {d['view_type']!r}")
+        if not abs(float(r["observed_share"]) - float(d["cover"])) <= SHARE_TOL:
+            raise ValueError(f"view {k}, arm {arm!r}: observed share {r['observed_share']} in the score row, {d['cover']} in the "
+                             f"descriptor (tolerance {SHARE_TOL}): masks and descriptor disagree")
+    sel = [by.get(k) for k in keys]
+
+    def col(name, default=np.nan):
+        return np.array([np.nan if r is None else r.get(name, default) for r in sel], dtype=np.float64)
+    vt = {"key": keys, "kappa": kap, "cover": cover, "counted": counted, "seed": int(seed),
+          "fold": np.array([k[0] for k in keys]), "view_type": np.array([str(d["view_type"]) for d in ds]),
           "motion": np.array([str(d["motion"]) for d in ds]), "clip": np.array([str(d["clip"]) for d in ds]),
           "t": np.array([float(d["t"]) for d in ds], dtype=np.float64),
           "centre": np.array([d.get("centre", [np.nan] * 3) for d in ds], dtype=np.float64).reshape(-1, 3),
-          "false_claim": np.array([r.get("false_claim_share", np.nan) for r in sel], dtype=np.float64),
-          "generated": bool(any(r.get("generated", False) for r in sel))}
+          "false_claim": col("false_claim_share"),
+          "generated": bool(any(r.get("generated", False) for r in sel if r is not None))}
     for var in VARIANTS:
-        vt[f"psnr_{var}"] = np.array([r[f"psnr_{var}"] for r in sel], dtype=np.float64)
-        vt[f"lpips_{var}"] = np.array([r[f"lpips_{var}"] for r in sel], dtype=np.float64)
+        vt[f"psnr_{var}"] = col(f"psnr_{var}")
+        vt[f"lpips_{var}"] = col(f"lpips_{var}")
     vt["block"], vt["stratum"] = block_ids(vt["t"], vt["clip"], vt["fold"], vt["view_type"])
+    vt["draw"], vt["draw_stratum"] = draw_keys(vt["t"], vt["clip"], vt["view_type"])
     return vt
 
 
+def seed_noise(rows, desc, geoms, anchors, arms, variant: str = HEADLINE_VARIANT) -> dict:
+    """Seed-noise floor of the "RVV larger" rule, measured, never typed: for every arm in `arms` with score rows of each seed in
+    SEED_NOISE_SEEDS on SEED_NOISE_FOLD, the sample SD (ddof 1) over those seeds of the headline RVV (p 0.8, tier 3 dB) of that
+    fold alone (its counted views, its geometry, the frozen limits). The floor is the LARGEST such SD (conservative); None when
+    no arm has every seed (the rule's condition then fails)."""
+    f = SEED_NOISE_FOLD
+    by = {}
+    for arm in dict.fromkeys(arms):
+        have = {int(r.get("seed", 0)) for r in rows if r["arm"] == arm and str(r["fold"]) == f}
+        if not set(SEED_NOISE_SEEDS) <= have:
+            by[arm] = None
+            continue
+        if geoms is None or f not in geoms:
+            raise ValueError(f"no geometry for fold {f}: the seed-noise floor cannot be measured")
+        vals = []
+        for s in SEED_NOISE_SEEDS:
+            vt = view_table(rows, desc, arm, seed=s, folds=(f,))
+            c = vt["counted"]
+            ok = passes(vt[f"psnr_{variant}"][c], vt[f"lpips_{variant}"][c], anchors, HEADLINE_TIER_DB)
+            vals.append(rvv(monotone(reliability_table(vt["kappa"][c], ok, vt["block"][c])), {f: geoms[f]}, HEADLINE_P)["rvv_units3"])
+        by[arm] = {"sd": float(np.std(vals, ddof=1)), "rvv_by_seed": [float(x) for x in vals]}
+    sds = [x["sd"] for x in by.values() if x is not None]
+    return {"value": max(sds) if sds else None, "by_arm": by, "fold": f, "seeds": list(SEED_NOISE_SEEDS), "variant": variant,
+            "p": HEADLINE_P, "tier_db": HEADLINE_TIER_DB}
+
+
 def _sub(vt, m):
-    return {k: ([x for x, keep in zip(v, m) if keep] if isinstance(v, list) else (v if isinstance(v, bool) else v[m]))
+    return {k: ([x for x, keep in zip(v, m) if keep] if isinstance(v, list) else (v if isinstance(v, (bool, int, float, str)) else v[m]))
             for k, v in vt.items()}
 
 
@@ -854,7 +980,8 @@ def arm_report(vt, anchors, geoms, variant: str = HEADLINE_VARIANT, n_boot: int 
         for t in TIERS_DB:
             rows = monotone(reliability_table(v["kappa"], tiers[t], v["block"]))
             r = rvv(rows, geoms, p)
-            bs = block_bootstrap(v["kappa"], tiers[t], v["block"], v["stratum"], geoms, p, n=n_boot, seed=seed)
+            bs = block_bootstrap(v["kappa"], tiers[t], v["block"], v["stratum"], geoms, p, n=n_boot, seed=seed,
+                                 draw=v["draw"], draw_stratum=v["draw_stratum"])
             grid[f"p{p:g}_d{t:g}"] = {"p": p, "tier_db": t, "kappa_star": r["kappa_star"], "kappa_star_ci": bs["kappa_star_ci"],
                                       "rvv_units3": r["rvv_units3"], "ci": bs["rvv_ci"], "ceiling_units3": r["ceiling_units3"],
                                       "share_of_ceiling": r["share_of_ceiling"], "per_fold": r["per_fold"],
@@ -865,8 +992,13 @@ def arm_report(vt, anchors, geoms, variant: str = HEADLINE_VARIANT, n_boot: int 
     sens = {}
     for bs_s in BLOCK_SENS_S:
         b2, s2 = block_ids(v["t"], v["clip"], v["fold"], v["view_type"], bs_s)
-        o = block_bootstrap(v["kappa"], hp, b2, s2, geoms, HEADLINE_P, n=n_boot, seed=seed)
+        d2, ds2 = draw_keys(v["t"], v["clip"], v["view_type"], bs_s)
+        o = block_bootstrap(v["kappa"], hp, b2, s2, geoms, HEADLINE_P, n=n_boot, seed=seed, draw=d2, draw_stratum=ds2)
         sens[f"{bs_s:g}s"] = {"ci": o["rvv_ci"], "kappa_star_ci": o["kappa_star_ci"]}
+    off = v["view_type"] == "off"                                         # how many independent pieces the off-path evidence has
+    indep = {"off_path_blocks": {f"{f}|clip {c}": int(len(np.unique(v["block"][off & (v["fold"] == f) & (v["clip"] == c)])))
+                                 for f, c in sorted(set(zip(v["fold"][off], v["clip"][off])))},
+             "draw_units": int(len(np.unique(v["draw"]))), "note": COVERAGE_NOTE}
     val = validation_table(v["kappa"], hp, v["block"], v["fold"], v["view_type"], v["motion"], HEADLINE_P)
     if val["fallback"] is not None and geoms is not None:
         val["fallback"]["rvv_units3"] = _mean_volume(geoms, val["fallback"]["kappa_star"])
@@ -885,6 +1017,7 @@ def arm_report(vt, anchors, geoms, variant: str = HEADLINE_VARIANT, n_boot: int 
     return {"variant": variant, "label": GENERATED_LABEL if vt["generated"] else "faithful", "note": LABEL,
             "anchors": dict(anchors), "n_views": int(len(c)), "n_counted": int(c.sum()),
             "grid": grid, "headline": f"p{HEADLINE_P:g}_d{HEADLINE_TIER_DB:g}", "curve": head_rows, "block_sensitivity": sens,
+            "independence": indep,
             "per_fold_kappa_star": per_fold_ks, "near_station_share": near, "validation": val,
             "false_claim_share": float(fc.mean()) if fc.size else None,
             "guards": {"onpath_pass": float(hp[on].mean()) if on.any() else None, "n_onpath": int(on.sum())}}
@@ -899,6 +1032,64 @@ def _fmt(x, f="{:.4g}"):
     return "n/a" if x is None else f.format(x)
 
 
+def _arm_markdown(arm, d, gate_ok) -> list:
+    """One arm. The RVV number is printed only when the census gate holds and validation made a claim; "not validated" prints
+    it unbolded under "RVV (not validated)" AFTER the pass table and the fallback; generated content is labelled as such."""
+    h = d[HEADLINE_VARIANT]
+    g = h["grid"][h["headline"]]
+    v = h["validation"]
+    st = v["status"]
+    gen = h["label"] == GENERATED_LABEL
+    cell = f"p {HEADLINE_P:g}, tier {HEADLINE_TIER_DB:g} dB, {HEADLINE_VARIANT}"
+    L = [f"## Arm `{arm}`" + (f" — {GENERATED_LABEL}" if gen else ""), ""]
+    curve = ["| bin | kappa range | views | blocks | pass | isotonic | data | tested |", "|---|---|---|---|---|---|---|---|"]
+    for r in h["curve"]:
+        curve.append(f"| {r['bin']} | [{r['lo']:g}, {r['hi']:g}) | {r['n']} | {r['blocks']} | {_fmt(r['pass'], '{:.3f}')} | "
+                     f"{_fmt(r['iso'], '{:.3f}')} | {r['data']} | {r['tested']} |")
+    curve.append("")
+    oos = v.get("out_of_sample") or {}
+    valt = [f"Validation (leave-one-fold-out, p {HEADLINE_P:g}): {v['status']}; tp {v['table']['tp']} fp {v['table']['fp']} "
+            f"fn {v['table']['fn']} tn {v['table']['tn']}; pooled precision {_fmt(v['precision'], '{:.3f}')} over {v['n_pred']} "
+            f"predicted reliable. The out-of-sample part is the off-path views only (each fitted without its fold's off-path "
+            f"views): {oos.get('n_pred')} predicted reliable, precision {_fmt(oos.get('precision'), '{:.3f}')}. "
+            f"View types {v.get('in_fit')} are in the fit (in-sample).", "",
+            "| stratum | views | predicted reliable | precision | sample |", "|---|---|---|---|---|"]
+    for gname in ("by_fold", "by_view_type", "by_motion"):
+        for key, r in v[gname].items():
+            smp = ("in fit" if key in (v.get("in_fit") or []) else "out-of-sample") if gname == "by_view_type" else "pooled"
+            valt.append(f"| {gname[3:]}:{key} | {r['n']} | {r['n_pred']} | {_fmt(r['precision'], '{:.3f}')} | {smp} |")
+    valt.append("")
+    if not gate_ok:
+        return L + [f"Headline RVV ({cell}): not reported (census gate failed) — {LABEL}. Pass table only:", ""] + curve + valt
+    if st == "no claim":
+        return L + [f"Headline RVV ({cell}): no claim (validation predicted no view reliable) — {LABEL}.", ""] + curve + valt
+    ci = g["ci"] or [None, None]
+    num = (f"{_fmt(g['rvv_units3'])} units³ [{_fmt(ci[0])}, {_fmt(ci[1])}], kappa* {_fmt(g['kappa_star'])}, "
+           f"share of ceiling {_fmt(g['share_of_ceiling'])}")
+    grid = ["| RVV grid | p | tier dB | kappa* | RVV units³ | 95 % interval | share of ceiling |", "|---|---|---|---|---|---|---|"]
+    for key, x in h["grid"].items():
+        c = x["ci"] or [None, None]
+        grid.append(f"| {key} | {x['p']:g} | {x['tier_db']:g} | {_fmt(x['kappa_star'])} | {_fmt(x['rvv_units3'])} | "
+                    f"[{_fmt(c[0])}, {_fmt(c[1])}] | {_fmt(x['share_of_ceiling'])} |")
+    grid.append("")
+    note = [f"Intervals: {COVERAGE_NOTE}. Off-path time blocks per fold and clip: {h.get('independence', {}).get('off_path_blocks')}.", ""]
+    if st == "not validated":
+        fb = [f"Fallback (one kappa* per motion class, each fitted on its own views): {v['fallback']}", ""]
+        L += [f"RVV (not validated) ({cell}): {num}; failing {v['failing']} — {LABEL}.", ""] + curve + fb + grid + note + valt
+    else:
+        title = f"Headline RVV ({GENERATED_LABEL})" if gen else "Headline RVV"
+        L += [f"{title} ({cell}): **{num}** — validation: **{st}** — {LABEL}.", ""] + grid + note + curve + valt
+    raw = d["raw"]
+    L += [f"Arm label: **{h['label']}**. Per-fold kappa* (each fold alone): {h['per_fold_kappa_star']}. "
+          f"Share of the headline volume within one camera spacing of a tested passing station: {h['near_station_share']} "
+          "(the rest is extrapolation along kappa). False-claim share on never-filmed pixels: "
+          f"{_fmt(h['false_claim_share'], '{:.3f}') if h['false_claim_share'] is not None else 'not in the score rows'}.",
+          "", f"On-path pass rate at the headline tier: {_fmt(h['guards']['onpath_pass'], '{:.3f}')}. "
+          f"Block-length sensitivity: {h['block_sensitivity']}. Raw-variant headline RVV: "
+          f"{_fmt(raw['grid'][raw['headline']]['rvv_units3'])} units³ (raw validation: {raw['validation']['status']}).", ""]
+    return L
+
+
 def _markdown(rep) -> str:
     L = [f"# RVV v1 — set {rep['set']} ({LABEL})", "",
          f"version {rep['version']} · prereg sha256 `{rep['prereg_sha256'][:16]}…` · limits from arm `{rep['limits']['arm']}` "
@@ -906,39 +1097,13 @@ def _markdown(rep) -> str:
          f"Census gate: **{'OK' if rep['census']['gate_ok'] else 'FAILED'}** (highest populated bin "
          f"{rep['census']['highest_populated']}, first bin without data {rep['census']['first_bin_without_data']}, "
          f"overflow {rep['census']['overflow']}). An RVV with a failed census gate is not reported as a result.", ""]
+    gate_ok = bool(rep["census"]["gate_ok"])
     for arm, d in rep["arms"].items():
-        h = d[HEADLINE_VARIANT]
-        g = h["grid"][h["headline"]]
-        L += [f"## Arm `{arm}`", "",
-              f"Headline RVV (p {HEADLINE_P:g}, tier {HEADLINE_TIER_DB:g} dB, {HEADLINE_VARIANT}): **{_fmt(g['rvv_units3'])} units³** "
-              f"[{_fmt((g['ci'] or [None])[0])}, {_fmt((g['ci'] or [None, None])[1])}], kappa* {_fmt(g['kappa_star'])}, "
-              f"share of ceiling {_fmt(g['share_of_ceiling'])} — validation: **{h['validation']['status']}** "
-              f"(precision {_fmt(h['validation']['precision'])}; failing {h['validation']['failing']}) — {LABEL}.", "",
-              "| RVV grid | p | tier dB | kappa* | RVV units³ | 95 % interval | share of ceiling |", "|---|---|---|---|---|---|---|"]
-        for key, x in h["grid"].items():
-            ci = x["ci"] or [None, None]
-            L.append(f"| {key} | {x['p']:g} | {x['tier_db']:g} | {_fmt(x['kappa_star'])} | {_fmt(x['rvv_units3'])} | "
-                     f"[{_fmt(ci[0])}, {_fmt(ci[1])}] | {_fmt(x['share_of_ceiling'])} |")
-        L += ["", "| bin | kappa range | views | blocks | pass | isotonic | data | tested |", "|---|---|---|---|---|---|---|---|"]
-        for r in h["curve"]:
-            L.append(f"| {r['bin']} | [{r['lo']:g}, {r['hi']:g}) | {r['n']} | {r['blocks']} | {_fmt(r['pass'], '{:.3f}')} | "
-                     f"{_fmt(r['iso'], '{:.3f}')} | {r['data']} | {r['tested']} |")
-        v = h["validation"]
-        L += ["", f"Validation (leave-one-fold-out, p {HEADLINE_P:g}): {v['status']}; tp {v['table']['tp']} fp {v['table']['fp']} "
-              f"fn {v['table']['fn']} tn {v['table']['tn']}.", "", "| stratum | views | predicted reliable | precision |",
-              "|---|---|---|---|"]
-        for gname in ("by_fold", "by_view_type", "by_motion"):
-            for key, r in v[gname].items():
-                L.append(f"| {gname[3:]}:{key} | {r['n']} | {r['n_pred']} | {_fmt(r['precision'], '{:.3f}')} |")
-        if v["fallback"] is not None:
-            L += ["", f"Fallback (one kappa* per motion class): {v['fallback']}"]
-        L += ["", f"Arm label: **{h['label']}**. Per-fold kappa* (each fold alone): {h['per_fold_kappa_star']}. "
-              f"Share of the headline volume within one camera spacing of a tested passing station: {h['near_station_share']} "
-              "(the rest is extrapolation along kappa). False-claim share on never-filmed pixels: "
-              f"{_fmt(h['false_claim_share'], '{:.3f}') if h['false_claim_share'] is not None else 'not in the score rows'}.",
-              "", f"On-path pass rate at the headline tier: {_fmt(h['guards']['onpath_pass'], '{:.3f}')}. "
-              f"Block-length sensitivity: {h['block_sensitivity']}. Raw-variant headline RVV: "
-              f"{_fmt(d['raw']['grid'][d['raw']['headline']]['rvv_units3'])} units³.", ""]
+        L += _arm_markdown(arm, d, gate_ok)
+    sn = rep.get("seed_noise")
+    if gate_ok and sn is not None:
+        L += [f"Seed-noise floor (fold {sn['fold']}, seeds {sn['seeds']}, headline cell, largest SD over arms with every seed): "
+              f"{_fmt(sn['value'])} units³; by arm {sn['by_arm']}.", ""]
     if rep.get("capture_effort"):
         L += ["## Capture effort (beside every RVV)", "", "```", json.dumps(rep["capture_effort"], indent=1), "```", ""]
     L += [f"Every RVV above describes ONE room: {LABEL}. Claims about methods still need the four-part primary-metric test."]
@@ -946,7 +1111,12 @@ def _markdown(rep) -> str:
 
 
 def _cmd_limits(a) -> int:
-    lim = limits_from_baseline(json.loads(Path(a.views).read_text()), arm=a.arm)
+    desc = load_descriptors(a.root)
+    if not desc:
+        print(f"REFUSED: no descriptors under {Path(a.root) / 'geometry'}: the counted set comes from geometry; run `census` "
+              "first", file=sys.stderr)
+        return 2
+    lim = limits_from_baseline(json.loads(Path(a.views).read_text()), arm=a.arm, desc=desc)
     out = Path(a.root) / "limits.json"
     if out.exists():
         old = json.loads(out.read_text())
@@ -978,6 +1148,10 @@ def _cmd_table(a) -> int:
     for arm in sorted({r["arm"] for r in rows}):
         vt = view_table(rows, desc, arm)
         rep["arms"][arm] = {var: arm_report(vt, lim[var], geoms, var, n_boot=a.n_boot, seed=a.seed) for var in VARIANTS}
+    try:
+        rep["seed_noise"] = seed_noise(rows, desc, geoms, lim[HEADLINE_VARIANT], sorted(rep["arms"]))
+    except ValueError:
+        rep["seed_noise"] = None
     if a.frames:
         fr = json.loads(Path(a.frames).read_text())
         rep["capture_effort"] = {}
@@ -999,25 +1173,32 @@ def _cmd_compare(a) -> int:
     lim, rows, desc, geoms = _load_common(a)
     var = a.variant
     vc, vb = view_table(rows, desc, a.cand), view_table(rows, desc, a.base)
-    ib = {key: i for i, key in enumerate(vb["key"])}
-    pairs = [(i, ib[key]) for i, key in enumerate(vc["key"]) if key in ib and vc["counted"][i] and vb["counted"][ib[key]]]
-    ic, jb = np.array([x[0] for x in pairs], int), np.array([x[1] for x in pairs], int)
+    if list(vc["key"]) != list(vb["key"]) or not np.array_equal(vc["counted"], vb["counted"]):
+        raise ValueError("candidate and baseline differ in their view list: both come from the same descriptors")
+    jb = np.flatnonzero(vb["counted"])                                  # the same counted set for both arms, by construction
+    ic = jb
+    pairs = list(jb)
     k, blk, st = vb["kappa"][jb], vb["block"][jb], vb["stratum"][jb]
     pc = {t: passes(vc[f"psnr_{var}"][ic], vc[f"lpips_{var}"][ic], lim[var], t) for t in TIERS_DB}
     pb = {t: passes(vb[f"psnr_{var}"][jb], vb[f"lpips_{var}"][jb], lim[var], t) for t in TIERS_DB}
     p, ht = HEADLINE_P, HEADLINE_TIER_DB
-    bs = block_bootstrap(k, pc[ht], blk, st, geoms, p, n=a.n_boot, seed=a.seed, paired_with=pb[ht])
+    bs = block_bootstrap(k, pc[ht], blk, st, geoms, p, n=a.n_boot, seed=a.seed, paired_with=pb[ht],
+                         draw=vb["draw"][jb], draw_stratum=vb["draw_stratum"][jb])
     tier_diffs = {f"d{t:g}": rvv(monotone(reliability_table(k, pc[t], blk)), geoms, p)["rvv_units3"]
                   - rvv(monotone(reliability_table(k, pb[t], blk)), geoms, p)["rvv_units3"] for t in TIERS_DB}
     on = vb["view_type"][jb] == "on"
     onc = float(pc[ht][on].mean()) if on.any() else None
     onb = float(pb[ht][on].mean()) if on.any() else None
     sheet = None if a.sheet_agrees is None else (a.sheet_agrees == "yes")
-    lr = larger_rule(bs["diff_rvv"], bs["diff_rvv_ci"], a.seed_noise, tier_diffs, onc, onb, a.primary_verdict, sheet)
+    sn = seed_noise(rows, desc, geoms, lim[var], [a.cand, a.base] + list(a.noise_arm), variant=var)
+    gen = bool(vc["generated"] or vb["generated"])
+    lr = larger_rule(bs["diff_rvv"], bs["diff_rvv_ci"], sn["value"], tier_diffs, onc, onb, a.primary_verdict, sheet,
+                     generated=gen)
     print(lr["printed"])
     print(json.dumps({"label": lr["label"], "failed": lr["failed"], "diff": bs["diff_rvv"], "ci": bs["diff_rvv_ci"],
                       "diff_kappa_star": bs["diff_kappa_star"], "diff_kappa_star_ci": bs["diff_kappa_star_ci"],
                       "tier_diffs": tier_diffs, "onpath_cand": onc, "onpath_base": onb, "n_pairs": len(pairs),
+                      "seed_noise": sn["value"], "seed_noise_by_arm": sn["by_arm"], "generated": gen,
                       "cand": a.cand, "base": a.base, "variant": var, "note": LABEL}))
     return 0
 
@@ -1109,7 +1290,8 @@ def main(argv=None) -> int:
         if nm == "compare":
             s.add_argument("--cand", required=True)
             s.add_argument("--base", required=True)
-            s.add_argument("--seed-noise", type=float, default=None)
+            s.add_argument("--noise-arm", action="append", default=[],
+                           help="another arm whose leave4 seeds 0/1/2 enter the measured seed-noise floor (repeatable)")
             s.add_argument("--primary-verdict", default=None)
             s.add_argument("--sheet-agrees", choices=("yes", "no"), default=None)
             s.add_argument("--variant", default=HEADLINE_VARIANT, choices=VARIANTS)
@@ -1128,8 +1310,15 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
-        return {"limits": _cmd_limits, "table": _cmd_table, "compare": _cmd_compare, "census": _cmd_census,
-                "geometry": _cmd_geometry}[a.cmd](a)
+        fn = {"limits": _cmd_limits, "table": _cmd_table, "compare": _cmd_compare, "census": _cmd_census,
+              "geometry": _cmd_geometry}[a.cmd]
+        if a.cmd not in ("limits", "table", "compare"):
+            return fn(a)
+        try:
+            return fn(a)
+        except (ValueError, KeyError) as e:                               # refused input: never a partial result
+            print(f"REFUSED: {e}", file=sys.stderr)
+            return 2
 
 
 if __name__ == "__main__":

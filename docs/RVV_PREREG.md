@@ -32,6 +32,11 @@ of evidence; it only says how far out that evidence reaches.
 3. **Motion class.** The step from the view to its `nulls.nearest_order` frame (k = 1, poses only), expressed in the view's camera frame:
    cos(step, view axis) >= 0.5 -> the nearest frame is ahead, the view stepped **back**; <= -0.5 -> **forward**; otherwise **side**.
 4. **Counting.** A view counts only if its observed share (observed pixels / all pixels, unknown against) is >= 0.5 and it has a kappa.
+   Both come from the view's **descriptor** (`descriptors.json`, geometry only), never from a score row, so the view list and the counted set
+   are the same for every arm and every seed. Per arm only seed 0 is used. Refused (exit 2, no table): a score row without a descriptor; two rows
+   for one view, arm and seed; a counted view with no row (omitting a view never removes it from the denominator); a row whose view type differs
+   from its descriptor's; a row whose observed share differs from the descriptor's by more than **SHARE_TOL = 0.02** (masks and descriptor
+   disagree). Uncounted views need no row.
 5. **Pass.** A counted view passes tier D (0, 3, 6 dB) when masked PSNR >= Q10 - D **and** masked LPIPS <= L90 x 10^(D/10). Q10 / L90 come from
    `limits.json` (section 3). A NaN score on a counted view is an error, never a silent drop.
 6. **Reliability curve.** Counted views of all folds pooled into kappa bins: bin 0 = [0, 0.0125), bin k = [0.0125 x 2^(k-1), 0.0125 x 2^k) for
@@ -67,9 +72,9 @@ of evidence; it only says how far out that evidence reaches.
 
 ## 3. Limits rule (`limits.json`)
 Q10 = 10th percentile of masked PSNR, L90 = 90th percentile of masked LPIPS (numpy `percentile`, linear), over the **stock** arm's on-path held-out
-views (`view_type == "on"`, seed 0, observed share >= 0.5) pooled over folds, separately for the colour and the raw variant; >= 20 such views or
+views (`view_type == "on"`, seed 0, counted by the descriptors as in 2.4) pooled over folds, separately for the colour and the raw variant; >= 20 such views or
 refusal. `rvv limits` writes `<root>/limits.json` once. Rerun on the same scores: unchanged, exit 0. Different scores: refused, exit 2, the file
-is never rewritten. A retrained baseline does not move the limits. Tiers D = 0 / 3 / 6 dB are error ratios 1 / 2 / 4.
+is never rewritten. No descriptors under `<root>/geometry/`: refused, exit 2. A retrained baseline does not move the limits. Tiers D = 0 / 3 / 6 dB are error ratios 1 / 2 / 4.
 
 ## 4. Constants (as implemented; `tests/test_eval_rvv.py::test_constants_equal_the_approved_plan` pins them)
 | Constant | Value |
@@ -91,6 +96,8 @@ is never rewritten. A retrained baseline does not move the limits. Tiers D = 0 /
 | Bootstrap | 2,000 resamples, seed 0, 95 % percentile interval |
 | Validation gate | precision >= 0.7 pooled; no stratum with >= 20 predicted-reliable views under 0.5 |
 | "RVV larger" | gain > 2 x seed noise; on-path pass rate drop <= 0.05 |
+| Seed noise | measured: fold `leave4`, training seeds 0 / 1 / 2, sample SD (ddof 1) of the one-fold headline RVV; largest over arms |
+| SHARE_TOL | 0.02 (score-row observed share against the descriptor's) |
 | Baseline arm | `stock` |
 
 ## 5. Folds, gap rule, census gate
@@ -106,7 +113,12 @@ is never rewritten. A retrained baseline does not move the limits. Tiers D = 0 /
 - Arms per fold (run plan, Phase 3): floor · nearest frame · reprojected frame(s) · stock · current recipe · oracle (`all3`) · bridge (the
   existing leaky models) · Difix (files on the masks; no RVV: it has no near-path views, and it is non-commercial, research comparison only).
   Nulls and the oracle get an RVV by the same rule as live controls.
-- Limits come from **stock, seed 0** only. Seed noise for comparisons comes from three seeds of the stock recipe on leave4 (`--seed-noise`).
+- Limits come from **stock, seed 0** only.
+- **Seed noise is measured, never typed.** `compare` reads score rows with `seed` 0 / 1 / 2 on fold leave4 for the candidate, the base and every
+  `--noise-arm` (the run plan: A3 current recipe and A6 stock). For each such arm with all three seeds it recomputes the one-fold headline RVV
+  (p 0.8, tier 3 dB, the frozen limits, leave4's geometry) per seed and takes the sample SD; the floor is the **largest** SD over those arms. No
+  arm with all three seeds -> no floor -> condition 10.3 fails. Training-seed variance is **not** inside the bootstrap interval (section 8); it
+  enters only here. A one-fold SD is larger than the SD of a three-fold mean would be, so the floor is conservative.
 - Leak handling is the fold builder's (Phase 0): start points only those with >= 2 training-list observations; per-fold depth copy with every map
   marked unreliable where its inference chunk held a held-out frame. The existing leave2 / leave4 models were seeded with held-out-clip geometry
   and colour: they are scored as the "bridge" arm and never set limits.
@@ -126,23 +138,40 @@ is never rewritten. A retrained baseline does not move the limits. Tiers D = 0 /
   1/15 s). 2,000 resamples (seed 0): blocks redrawn with replacement within their stratum; the curve, kappa\* and RVV recomputed; the bin medians
   (the curve's knots) are those of the full data; a bin's block count in a replicate is the number of drawn blocks with a view in it. 95 %
   percentile intervals for pass rate, kappa\* and RVV. Geometry is held fixed (its sampling error is the two-seed spread).
-- **Paired differences** draw the same blocks for both arms, on the views counted in both.
+- **Block counts.** A bin's block count in a replicate is the number of **distinct** blocks with positive weight that have a view in it (a block
+  drawn twice is one block).
+- **One filmed moment, one draw.** The same clip is a held-out path in one fold and training in another, and its views appear in more than one
+  fold. Draw units are time blocks of clip x view type (fold ignored); a unit is drawn once per replicate and its weight applies to that moment in
+  every fold, so a correlated moment is not counted as independent evidence twice.
+- **Paired differences** draw the same units for both arms, on the descriptor-counted views (the same for both arms by construction).
 - **Also printed:** intervals at 2-s and 4-s blocks, per-fold kappa\* (each fold alone), the share of the headline volume within one camera
   spacing of a tested passing station (the rest is extrapolation along kappa), the false-claim share on never-filmed pixels when the score rows
   carry it, the on-path pass rate.
-- **Stated limit:** intervals are conditional on these three held-out paths and say so.
+- **Stated limit:** intervals are conditional on these held-out paths and say so. **Coverage is below nominal.** Scores along a path stay correlated
+  out to about 40 list frames (autocorrelation at lag 10 / 20 / 40: 0.76 / 0.45 / -0.15 leave4, 0.71 / 0.50 / 0.08 leave2), so a 200-view
+  off-path fold holds about 5-6 independent samples (n_eff 5.5 / 200 and 4.9 / 200; paired differences 8.4 and 9.9). A 3-s block is shorter than
+  that correlation length (40 list frames is about 5 s at clip 4's spacing and more at clips 2-3), so blocks are not independent. In simulation at
+  a 20-frame window this block bootstrap covered **0.74-0.82** of the time (batch-means t interval 0.78-0.94) for a nominal 0.95. Every printed
+  interval carries this note and the number of off-path blocks per fold and clip. The block length is the approved constant and is not changed
+  after this was measured.
 
 ## 9. Validation gate and fallbacks (mandatory beside every RVV)
 - Leave-one-fold-out at the headline cell: each fold's views are predicted reliable (kappa <= kappa\*) from a curve fitted without that fold's
   off-path views. 2 x 2 table predicted against measured pass; **precision** = measured passes among the predicted reliable.
+- **What is out-of-sample.** Only the off-path views were left out of the fit that predicts them; on-path and gap views of the same fold stay
+  in that fit. The off-path precision is printed separately as the **out-of-sample** figure; the on-path and gap strata are marked "in fit".
 - Strata: fold · view type (on-path / gap / left-out clip) · motion class (forward / side / back).
 - **Gate:** precision >= 0.7 pooled and no stratum with >= 20 predicted-reliable views under 0.5 -> "validated". Otherwise the figure prints as
-  **"RVV (not validated)"**, the pass table leads, and the pre-declared fallback is printed: one kappa\* per motion class (each class fitted on
-  its own views), volume counted per heading with its class's frontier. No view predicted reliable -> "no claim".
+  **"RVV (not validated)"** (never bold, never "Headline"), the pass table leads, and the pre-declared fallback is printed: one kappa\* per
+  motion class (each class fitted on its own views), volume counted per heading with its class's frontier. No view predicted reliable -> "no
+  claim", and no volume is printed. A failed census gate prints "not reported (census gate failed)" with the pass table only: no volume, grid or
+  interval. An arm with generated content prints "Headline RVV (plausible, unverified)".
 
 ## 10. The "RVV larger" rule (all required; a missing input fails its condition)
+0. no generated content in either arm (a score row with `generated: true` makes the arm "plausible, unverified"; it never makes a faithful
+   "RVV LARGER");
 1. paired 95 % interval of the RVV difference excludes 0 (lower bound > 0);
-2. gain > 2 x seed noise;
+2. gain > 2 x seed noise (measured as in section 6; no floor = fails);
 3. same sign (> 0) at all three tiers;
 4. on-path pass rate at most 0.05 lower than the base;
 5. primary-metric verdict not "worse";
@@ -161,6 +190,12 @@ Output: "RVV LARGER" or "RVV NOT LARGER" with the failed conditions named.
 - Stated expectation before measuring: clip-level held-out views will very likely fail every tier, and **the first frontier will sit within a
   few camera spacings** of the filmed path.
 - Generative repainting (Difix3D+) closed about 2 % of the off-path gap and damaged filmed positions.
+- Earlier single-clip gap tests: whole-picture PSNR **27.0 / 21.4 / 19.6 / 16.5 dB** at 0-2 / 2-6 / 6-12 / > 12 camera spacings from the
+  nearest trained camera. Median frame step **0.012** units; filmed path **20.45** units; surfaces about 3 units from the camera in clips 3-4 and
+  about 7 in clip 2.
+- Score autocorrelation along the held-out paths and the simulated coverage of this block bootstrap (section 8: 0.74-0.82), measured on the
+  existing leaky leave4 / leave2 models after the constants were approved. They changed the wording of the intervals, not a constant.
+- None of the numbers in this section is an RVV: no RVV of the owner's room had been computed when this was written.
 
 ## 12. Choices made in this step, where the design notes differ or say nothing
 - Time block 3.0 s (run plan) instead of the design's 2.0 s; sensitivity at 2.0 s and 4.0 s.
@@ -169,6 +204,12 @@ Output: "RVV LARGER" or "RVV NOT LARGER" with the failed conditions named.
 - Shell r0 = the median within-clip frame step (the plan fixes ratio and count only).
 - The evidence share uses one camera spacing (median frame step) around each passing held-out view's centre; the design said "one bin-width".
 - Bootstrap knots (bin medians) are held at the full-data values; the 2-s / 4-s sensitivity reports the headline cell only.
+- Counting from descriptors with SHARE_TOL = 0.02 between a score row's observed share and its descriptor's (the plan says "counted" without
+  saying from which file; rows could otherwise drop or shift views).
+- Seed noise: fold leave4, seeds 0 / 1 / 2, one-fold headline RVV, sample SD, largest over the arms given (the plan says "three seeds of the
+  stock recipe on leave4" and leaves the arm set and the statistic open).
+- Draw units shared across folds by clip x view type (section 8).
+- The validation's out-of-sample figure is the off-path views alone (the plan leaves the on-path and gap views in the fit).
 - Not in v1 code (design section E robustness rows, not in the plan): coverage sensitivity at 0.25 / 0.75, half-octave-shifted bins, a
   uniform-ring heading run, out-of-fold skill of angle and distance / depth, descriptor transfer. They can be added later as printed checks; they
   never change the headline.
@@ -183,6 +224,8 @@ Output: "RVV LARGER" or "RVV NOT LARGER" with the failed conditions named.
 - **kappa is one number** for forward, side and back motion; motion strata and the per-class fallback are the check.
 - **Gap views are along-path**, not off-path: the view-type stratum keeps them apart.
 - **One room**, three paths, one phone: every number is "one room: descriptive".
+- **Intervals under-cover** (section 8): about 0.74-0.82 simulated against 0.95 nominal, with about 5-6 independent samples per off-path fold.
+  A "RVV LARGER" whose interval only just excludes 0 is weaker than the interval says.
 
 ## 14. Commands (`python -m afterframe.eval.rvv <sub>`)
 - `census --scene <fold scene> --depth <folder of <stem>.npy> --frames frames.json --fold leaveK --out <root>/geometry/leaveK [--images images]
@@ -192,5 +235,6 @@ Output: "RVV LARGER" or "RVV NOT LARGER" with the failed conditions named.
 - `limits --root <root> --views views.json [--arm stock]` -> `limits.json` (write once).
 - `table --root <root> --views views.json --prereg docs/RVV_PREREG.md [--set DEV] [--n-boot 2000] [--seed 0] [--frames frames.json]`
   -> `rvv.json` + `rvv.md` (grid, curve, validation table, census, capture effort).
-- `compare --root <root> --views views.json --cand <arm> --base <arm> --seed-noise <x> --primary-verdict <BETTER|SAME|WORSE>
-  [--sheet-agrees yes|no] [--variant colour|raw] [--n-boot] [--seed]` -> the "RVV larger" verdict (last line JSON).
+- `compare --root <root> --views views.json --cand <arm> --base <arm> [--noise-arm <arm>]... --primary-verdict <BETTER|SAME|WORSE>
+  [--sheet-agrees yes|no] [--variant colour|raw] [--n-boot] [--seed]` -> the "RVV larger" verdict (last line JSON, with the measured seed
+  noise). Refused input (see 2.4) exits 2 with "REFUSED: ..." and writes nothing.
