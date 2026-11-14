@@ -2,6 +2,27 @@
 
 Old state blocks moved out of `CLAUDE.md` verbatim, newest batch first. Not loaded into context; grep it.
 
+<!-- archived 2026-11-14 18:46Z by card-trim.py -->
+
+## Current state (2026-11-13 18:10 — COUCH-ONLY BUILD: trained on the 129 photos that show the couch; the streaky mass goes, the couch is not fixed; START HERE in a FRESH session, then 17:45)
+- **Owner, about 17:46: "i just want to work with what we have, just pull up images that have the couch in it and train on it".** Done in-session. Everything in `runs/make/owner_compare/_couch/`.
+- **Which photos have the couch (new `runs/make/owner_tools/couch_photos.py`):** couch = the surface frame 605 shows (635 of the 1,187 pieces of the view's "foreground" rectangle, 47 % of its weight;
+  the rest is the streaky mass: with the full list no camera shows more than 48 % un-hidden, my first version selected 0 photos). A photo counts when at least half of that surface is in the picture
+  and not hidden (model depth, tolerance 1.05). Clip 1 / 2 / 3 / 4: in the picture 112 / 284 / 114 / 130; **not hidden 0 / 129 / 0 / 0** (best photo shows 21 / 100 / 6 / 2 %).
+  The 129 are frames 516 to 646 of clip 2, one sweep: fan 29.1 deg, 45.2 to 69.1 deg from the owner's view, nearest 2.32 units. All 129 were already in the all3 build.
+  Contact sheet LOOKED AT (`sheet_couch_photos.jpg`): every one shows the brown sectional with the box on the seat.
+- **Build `runs/make/owner_room4/couch/` (`job_couch.sh`, queue job `20261113-224934-f724ff`, exit 0):** the all3 recipe (30,000 steps, seed 0, thin 1, needle 1, depth guidance), list
+  `prepared_full/lists/train_couch.txt`; 398,852 pieces (all3: 877,006), 890 s, 2.0 GiB. Bundle linked as `owner_room4_couch`; link with the owner's view carried over by `pose_transfer.py`:
+  `http://localhost:5391/?bundle=owner_room4_couch&pose=-0.1062%2C0.8852%2C-4.8479%2C1.2385%2C-0.6714%2Cf` (the viewer serves its scene.json, HTTP 200; NOT opened in the browser by me).
+- **Comparison, same cameras for both builds (new `couch_compare.py`; drawn with the training renderer at 1280 x 720, 60 deg): LOOKED AT `sheet_couch_compare.jpg` and `pair_couch_compare.jpg`.**
+  Stops 0 and 1: both clean. From stop 2 on, the current build grows the white streaky mass at the lower right; the couch-only build has NO such mass, it has black emptiness there instead
+  (solid 0.96 0.94 0.90 0.86 0.84 0.80 over the six stops, 0.49 at the owner's view; all3: 0.98 to 0.99, 0.93). The couch itself is not cleaner: back and arm read as a shape, the surface is a
+  mottled, streaky brown, the seat darker and holed; walls speckled; the kitchen and the right 40 % of the owner's view are gone (not in those photos). No photo exists from that side, so no score.
+- **Reading (mine):** the streaky mass is made of pieces the OTHER photos put there (the couch photos alone do not make it); the couch surface off its 29 deg fan stays rough either way.
+  Focus does not replace missing directions. What the viewer's fade does on all3 (15:40 / 16:15 blocks) is the cheap form of the same clean-up.
+- **Next:** unchanged: the couch arc from the view's side. With what exists: try the fade (`&tidy=1`) on all3 against the couch-only build at the owner's view. Nothing committed.
+
+
 <!-- archived 2026-11-14 10:25Z by card-trim.py -->
 
 ## Current state (2026-11-13 17:45 — DIFIX SCORED AGAINST THE TRUTH on the two leave-one-clip-out builds: a little closer off the path, clearly worse on filmed positions; START HERE in a FRESH session)
