@@ -20,9 +20,11 @@
 // AI repaint on rest (DESIGN_P section 2), armed only by ?repaint=1 together with a valid ?guess (and a repaint_url on this machine):
 // without it none of the code below runs, no request is made, the R key does nothing and every frame is the one above. Armed: when
 // the pose (position, rotation, fov, aspect, drawing-buffer size) has not changed for 400 ms and the layer is drawn with r = 0
-// (G2b, 2026-11-14: only where the filmed picture has no say. Measured on fold leave4 against held-out photos: with the repaint
-// blended in wherever r < 1 the shown picture was 0.35 dB worse at the 73 views with 0 < r < 1 than without it, interval above 0.
-// ?repaint=band keeps that first rule, any r < 1, for comparison; with it the composite below is r F + (1 - r) P), G is
+// (G2b, 2026-11-14: only where the filmed picture has no say; ?repaint=band keeps the first rule, any r < 1, for comparison, and with
+// it the composite below is r F + (1 - r) P. The evidence is narrow and mixed, one room, one fold: against held-out photos, at the 73
+// views with 0 < r < 1, leaving the repaint out is +0.35 dB raw PSNR [+0.014, +0.963], median -0.01 dB, better at 31 of 73 views; the
+// gain is at the 48 gap views (+0.60 dB), the 25 off-path views go the other way (-0.13 dB, LPIPS worse by 0.018). Nothing was shown
+// for r = 0 itself: at the 24 gap views with r = 0 the repaint is 1.5 dB WORSE than the guess model. The switch stays an experiment), G is
 // drawn once more without the path line, read back (a buffer larger than the service's work size is first area-averaged down to that
 // size on the GPU: REVIEW_PV, a 3840 x 2160 buffer was posted as an 11 MB PNG), sent as a PNG to the local repaint service (POST /repaint) and its answer P
 // replaces G in the composite: shown = r F + (1 - r) P, marked exactly like G (the path line keeps F's own pixels). Any pose change
@@ -435,12 +437,13 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
     if (!R) return "";
     if (R.refused) return "\n" + R.error;
     if (!R.on) return "\nAI repaint off (R)";
+    // in the band the repaint is not used whatever the service says: no word about the service there (G2b review)
+    if (S.on && S.r < 1 && !rpHere()) return "\nAI repaint: on, not used this close to the filmed path (showing the guess model)";
     if (R.available === false) return R.loading ? "\nAI repaint: the service is still loading its model (showing the guess model)" : "\nAI repaint: service not running (tools/guess_repaint.sh start)";
     if (R.available === null) return "\nAI repaint: checking the service at " + rpBase;
     if (R.phase === "requesting") return "\nAI repaint: working (showing the guess model)";
     if (R.phase === "error") return `\nAI repaint failed (${R.error}); move the view to try again (showing the guess model)`;
-    if (S.on && S.r < 1 && rpHere()) return "\nAI repaint: on, rest the view to repaint it (showing the guess model)";
-    if (S.on && S.r < 1) return "\nAI repaint: on, not used this close to the filmed path (showing the guess model)";
+    if (S.on && S.r < 1) return "\nAI repaint: on, rest the view to repaint it (showing the guess model)";
     return "\nAI repaint: on, nothing to repaint here";
   };
   const hud = () => {
