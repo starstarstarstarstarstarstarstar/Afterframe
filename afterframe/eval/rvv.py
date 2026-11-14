@@ -880,6 +880,136 @@ def load_geoms(root) -> dict:
     return out
 
 
+NULL_ARMS = ("floor", "N0", "N1", "N1x4")    # holdout's built-in nulls: identical in every score file of a fold
+CONTROL_LABEL = "control (trained on test views, or declared oracle / leaky): never a faithful figure"
+_ROW_SAME_TOL = 1e-6
+
+
+def _same_row(a, b) -> bool:
+    for k in set(a) | set(b):
+        x, y = a.get(k), b.get(k)
+        if isinstance(x, (int, float)) and isinstance(y, (int, float)) and not isinstance(x, bool):
+            if not (x == y or abs(float(x) - float(y)) <= _ROW_SAME_TOL):
+                return False
+        elif x != y:
+            return False
+    return True
+
+
+def load_rows(paths):
+    """Score rows of one or more views files (comma-separated in one string, or a list), each read by `holdout.read_views`
+    ({"rows": [...]} with provenance and meta beside, as holdout writes it, or a bare list).
+
+    Every row gets `seed`: the row's own, else the label suffix "NAME@sK" (the arm is then NAME), else the training seed holdout
+    records in meta.arms[label]["seed"] (the run's config), else 0; a suffix that disagrees with a recorded seed is refused.
+    A second row for the same (arm, seed, fold, view) is refused unless both are identical (the nulls every holdout score call
+    writes again). Returns (rows, arm_info, files): arm_info[arm] carries what decides whether the arm can ever be a faithful
+    figure (`control_reason`): the declared flags and holdout's tripwire counts from meta.arms, the number of rows marked
+    trained_on_view True, and of rows whose trained_on_view is present but None (a file arm: training unknown)."""
+    from afterframe.eval.holdout import read_views
+    if isinstance(paths, (str, Path)):
+        paths = [p for p in str(paths).split(",") if p]
+    rows, info, files, seen = [], {}, [], {}
+    for p in paths:
+        d = json.loads(Path(p).read_text())
+        rs = read_views(p)
+        meta = (d.get("meta") or {}) if isinstance(d, dict) else {}
+        am = meta.get("arms") or {}
+        files.append({"path": str(p), "sha256": _sha(p), "shape": "dict" if isinstance(d, dict) else "list",
+                      "fold": meta.get("fold"), "folds": sorted({str(r["fold"]) for r in rs}),
+                      "reference_depth": d.get("reference_depth") if isinstance(d, dict) else None, "n_rows": len(rs)})
+        dup = 0
+        for r0 in rs:
+            r = dict(r0)
+            label = str(r["arm"])
+            name, suffix = label, None
+            if "@s" in label:
+                name, s = label.rsplit("@s", 1)
+                if not s.isdigit():
+                    raise ValueError(f"{p}: arm label {label!r}: the seed suffix is '@s<integer>'")
+                suffix = int(s)
+            mi = am.get(label) or {}
+            rec = mi.get("seed")
+            if suffix is not None and rec is not None and int(rec) != suffix:
+                raise ValueError(f"{p}: arm label {label!r} says seed {suffix}, its run's config says seed {rec}")
+            if "seed" in r:
+                seed = int(r["seed"])
+                if suffix is not None and seed != suffix:
+                    raise ValueError(f"{p}: arm label {label!r} says seed {suffix}, the row says seed {seed}")
+            else:
+                seed = suffix if suffix is not None else (int(rec) if rec is not None else 0)
+            r["arm"], r["seed"] = name, seed
+            a = info.setdefault(name, {"declared": set(), "trained_on_test_views": 0, "trained_outside_train_list": 0,
+                                       "trained_rows": 0, "unknown_rows": 0, "rows": 0, "files": set(), "seeds": set()})
+            for flag in ("oracle", "leaky"):
+                if mi.get(flag):
+                    a["declared"].add(flag)
+            for k in ("trained_on_test_views", "trained_outside_train_list"):
+                a[k] = max(a[k], int(mi.get(k) or 0))
+            if "trained_on_view" in r:
+                if r["trained_on_view"] is None:
+                    a["unknown_rows"] += 1
+                elif bool(r["trained_on_view"]):
+                    a["trained_rows"] += 1
+            a["rows"] += 1
+            a["files"].add(str(p))
+            a["seeds"].add(seed)
+            key = (name, seed, str(r["fold"]), str(r["view"]))
+            if key in seen:
+                if not _same_row(seen[key], r):
+                    raise ValueError(f"two different score rows for (arm, seed, fold, view) {key} (second in {p})")
+                dup += 1
+                a["rows"] -= 1
+                continue
+            seen[key] = r
+            rows.append(r)
+        files[-1]["identical_duplicates"] = dup
+    for a in info.values():
+        a["declared"], a["files"], a["seeds"] = sorted(a["declared"]), sorted(a["files"]), sorted(a["seeds"])
+    return rows, info, files
+
+
+def control_reason(info) -> str | None:
+    """Why an arm can never be a faithful figure (None = it can): declared oracle / leaky, holdout's tripwire counts (trained on
+    test views of the fold, or on photos outside its train list), a row trained on its own view, or a row whose training is
+    unknown (trained_on_view None: a file arm). Such an arm is a control: never in the faithful table, never the limits arm,
+    never a candidate or base of `compare`, never in the seed-noise floor."""
+    if not info:
+        return None
+    why = []
+    if info.get("declared"):
+        why.append("declared " + " / ".join(info["declared"]))
+    if info.get("trained_on_test_views"):
+        why.append(f"trained on {info['trained_on_test_views']} test view(s) of the fold")
+    if info.get("trained_outside_train_list"):
+        why.append(f"trained on {info['trained_outside_train_list']} photo(s) outside the fold's train list")
+    if info.get("trained_rows"):
+        why.append(f"{info['trained_rows']} score row(s) of views it trained on (trained_on_view)")
+    if info.get("unknown_rows"):
+        why.append(f"{info['unknown_rows']} score row(s) with unknown training (trained_on_view None)")
+    return "; ".join(why) or None
+
+
+def check_sources(root, files) -> dict:
+    """The masks behind the score rows and the descriptors must come from ONE reference depth: for every fold with a census
+    record of its depth source, a views file that names its own source (holdout writes it beside the rows) must name the same
+    one. A bare-list file names none and is not checked (recorded). Returns {fold: census source}; a mismatch raises."""
+    src = {}
+    for p in sorted((Path(root) / "geometry").glob("*/census.json")):
+        c = json.loads(p.read_text())
+        if c.get("reference_depth") is not None:
+            src[p.parent.name] = c["reference_depth"]
+    for f in files:
+        rd = f.get("reference_depth")
+        if rd is None:
+            continue
+        for fold in f["folds"]:
+            if fold in src and json.loads(json.dumps(src[fold])) != json.loads(json.dumps(rd)):
+                raise ValueError(f"{f['path']}: its masks come from reference depth {rd}, the descriptors of fold {fold} from "
+                                 f"{src[fold]}: one reference geometry decides masks and descriptor")
+    return src
+
+
 def view_table(rows, desc, arm, seed: int = 0, folds=None) -> dict:
     """One arm (one training seed, default 0) on the DESCRIPTOR view list of the folds (all folds, or `folds`).
 
@@ -1097,9 +1227,18 @@ def _markdown(rep) -> str:
          f"Census gate: **{'OK' if rep['census']['gate_ok'] else 'FAILED'}** (highest populated bin "
          f"{rep['census']['highest_populated']}, first bin without data {rep['census']['first_bin_without_data']}, "
          f"overflow {rep['census']['overflow']}). An RVV with a failed census gate is not reported as a result.", ""]
+    if rep.get("views_subset_folds"):
+        L += [f"Descriptors cover a SUBSET of the test views on fold(s) {rep['views_subset_folds']} (a smoke): not the run's "
+              "census gate, not a result.", ""]
     gate_ok = bool(rep["census"]["gate_ok"])
     for arm, d in rep["arms"].items():
         L += _arm_markdown(arm, d, gate_ok)
+    for arm, c in (rep.get("controls") or {}).items():               # same rule, unbolded, never a faithful figure
+        L += [f"## Control `{arm}` — {CONTROL_LABEL}", "", f"Why a control: {c['reason']}.", ""]
+        L += [f"Not computed: {c['not_computed']}", ""] if "not_computed" in c else \
+            [s.replace("**", "") for s in _arm_markdown(arm, c, gate_ok)[2:]]
+    if rep.get("excluded"):
+        L += ["## Excluded arms (no figure)", ""] + [f"- `{arm}`: {why}" for arm, why in rep["excluded"].items()] + [""]
     sn = rep.get("seed_noise")
     if gate_ok and sn is not None:
         L += [f"Seed-noise floor (fold {sn['fold']}, seeds {sn['seeds']}, headline cell, largest SD over arms with every seed): "
@@ -1116,7 +1255,12 @@ def _cmd_limits(a) -> int:
         print(f"REFUSED: no descriptors under {Path(a.root) / 'geometry'}: the counted set comes from geometry; run `census` "
               "first", file=sys.stderr)
         return 2
-    lim = limits_from_baseline(json.loads(Path(a.views).read_text()), arm=a.arm, desc=desc)
+    rows, info, files = load_rows(a.views)
+    check_sources(a.root, files)
+    why = control_reason(info.get(a.arm))
+    if why:
+        raise ValueError(f"the limits arm {a.arm!r} is a control ({why}): limits come from a faithful stock arm only")
+    lim = limits_from_baseline(rows, arm=a.arm, desc=desc)
     out = Path(a.root) / "limits.json"
     if out.exists():
         old = json.loads(out.read_text())
@@ -1135,21 +1279,56 @@ def _load_common(a):
     lim_p = Path(a.root) / "limits.json"
     if not lim_p.exists():
         raise SystemExit(f"{lim_p} missing: run `limits` first")
-    return (json.loads(lim_p.read_text()), json.loads(Path(a.views).read_text()), load_descriptors(a.root), load_geoms(a.root))
+    rows, info, files = load_rows(a.views)
+    src = check_sources(a.root, files)
+    return json.loads(lim_p.read_text()), rows, load_descriptors(a.root), load_geoms(a.root), info, files, src
+
+
+def sort_arms(rows, desc, info) -> tuple:
+    """(faithful arms, excluded {arm: reason}, controls {arm: reason}) of a table over the descriptor folds. A control
+    (`control_reason`) never enters the faithful table; an arm without seed-0 rows on every descriptor fold is excluded with
+    its reason instead of refusing the whole table (its RVV would be a mean over fewer folds)."""
+    folds = sorted({k[0] for k in desc})
+    faithful, excluded, controls = [], {}, {}
+    for arm in sorted({r["arm"] for r in rows}):
+        why = control_reason(info.get(arm))
+        if why:
+            controls[arm] = why
+            continue
+        have = {str(r["fold"]) for r in rows if r["arm"] == arm and int(r.get("seed", 0)) == 0}
+        miss = [f for f in folds if f not in have]
+        if miss:
+            excluded[arm] = f"no seed-0 score rows on fold(s) {miss}: the RVV is a mean over every fold with descriptors"
+            continue
+        faithful.append(arm)
+    return faithful, excluded, controls
 
 
 def _cmd_table(a) -> int:
-    lim, rows, desc, geoms = _load_common(a)
+    lim, rows, desc, geoms, info, files, src = _load_common(a)
     dv = list(desc.values())
     blk, _ = block_ids([d["t"] for d in dv], [d["clip"] for d in dv], [d["fold"] for d in dv], [d["view_type"] for d in dv])
     cen = census([np.nan if d.get("kappa") is None else d["kappa"] for d in dv], blk)
+    faithful, excluded, controls = sort_arms(rows, desc, info)
     rep = {"set": a.set, "version": VERSION, "prereg_sha256": _sha(a.prereg), "prereg": str(a.prereg), "views": str(a.views),
-           "views_sha256": _sha(a.views), "limits": lim, "census": cen, "n_boot": a.n_boot, "seed": a.seed, "arms": {}}
-    for arm in sorted({r["arm"] for r in rows}):
+           "views_sha256": files[0]["sha256"] if len(files) == 1 else [f["sha256"] for f in files], "views_files": files,
+           "reference_depth": src, "limits": lim, "census": cen, "n_boot": a.n_boot, "seed": a.seed, "arms": {},
+           "excluded": excluded, "controls": {},
+           "views_subset_folds": [q.parent.name for q in sorted((Path(a.root) / "geometry").glob("*/census.json"))
+                                  if json.loads(q.read_text()).get("views_subset")]}
+    for arm in faithful:
         vt = view_table(rows, desc, arm)
         rep["arms"][arm] = {var: arm_report(vt, lim[var], geoms, var, n_boot=a.n_boot, seed=a.seed) for var in VARIANTS}
+    for arm, why in controls.items():                                  # live controls: the same rule, never a faithful figure
+        c = {"reason": why, "label": CONTROL_LABEL}
+        try:
+            vt = view_table(rows, desc, arm)
+            c.update({var: arm_report(vt, lim[var], geoms, var, n_boot=a.n_boot, seed=a.seed) for var in VARIANTS})
+        except (ValueError, KeyError) as e:
+            c["not_computed"] = str(e)
+        rep["controls"][arm] = c
     try:
-        rep["seed_noise"] = seed_noise(rows, desc, geoms, lim[HEADLINE_VARIANT], sorted(rep["arms"]))
+        rep["seed_noise"] = seed_noise(rows, desc, geoms, lim[HEADLINE_VARIANT], faithful)
     except ValueError:
         rep["seed_noise"] = None
     if a.frames:
@@ -1170,8 +1349,12 @@ def _cmd_table(a) -> int:
 
 
 def _cmd_compare(a) -> int:
-    lim, rows, desc, geoms = _load_common(a)
+    lim, rows, desc, geoms, info, files, src = _load_common(a)
     var = a.variant
+    for role, arm in [("candidate", a.cand), ("base", a.base)] + [("noise arm", x) for x in a.noise_arm]:
+        why = control_reason(info.get(arm))
+        if why:
+            raise ValueError(f"the {role} {arm!r} is a control ({why}): it never enters a comparison")
     vc, vb = view_table(rows, desc, a.cand), view_table(rows, desc, a.base)
     if list(vc["key"]) != list(vb["key"]) or not np.array_equal(vc["counted"], vb["counted"]):
         raise ValueError("candidate and baseline differ in their view list: both come from the same descriptors")
@@ -1207,10 +1390,31 @@ def _fold_inputs(a):
     """Cameras of a fold scene, its lists, reference depth per frame (<depth>/<stem>.npy, K scaled to the map) and clips."""
     from afterframe.ingest.colmap_scene import load_colmap_scene, read_list
     scene_dir = Path(a.scene)
+    if Path(a.out).name != str(a.fold):
+        raise SystemExit(f"REFUSED: --out {a.out} must end in the fold name {a.fold!r}: `table` keys geometry by that folder "
+                         "and descriptors by --fold, and the two must agree")
     sc = load_colmap_scene(scene_dir, images=a.images)
     lists = {vt: sorted(read_list(scene_dir / "lists" / f"{vt}.txt")) for vt in ("train", "on", "gap", "off")}
+    sub = getattr(a, "views", None)
+    if sub:
+        want = list(dict.fromkeys(n for p in str(sub).split(",") if p for n in read_list(p)))
+        known = {n for vt in ("on", "gap", "off") for n in lists[vt]}
+        stray = [n for n in want if n not in known]
+        if stray:
+            raise SystemExit(f"REFUSED: --views names {len(stray)} view(s) outside the fold's test lists, e.g. {stray[:3]}")
+        ws = set(want)
+        for vt in ("on", "gap", "off"):
+            lists[vt] = [n for n in lists[vt] if n in ws]
+    need = [n for vt in ("train", "on", "gap", "off") for n in lists[vt]]
+    gone = [n for n in need if not (Path(a.depth) / f"{Path(n).stem}.npy").exists()]
+    if gone:
+        raise SystemExit(f"REFUSED: {len(gone)} of {len(need)} reference depth map(s) missing under {a.depth} (train AND test views "
+                         f"are needed), e.g. {gone[:3]}: run `holdout refdepth` over both lists first")
     fr = json.loads(Path(a.frames).read_text())
     by_file = {Path(f["file"]).name: f for f in fr["frames"]}
+    nofr = [n for n in need if Path(n).name not in by_file]
+    if nofr:
+        raise SystemExit(f"REFUSED: {len(nofr)} view(s) not in {a.frames}, e.g. {nofr[:3]}")
 
     def cam(fname):
         i = sc.index(fname)
@@ -1220,6 +1424,20 @@ def _fold_inputs(a):
         Kd[1] *= d.shape[0] / sc.height
         return Kd, np.asarray(sc.w2c[i], dtype=np.float64), d
     return sc, lists, by_file, cam
+
+
+def depth_source(depth_dir) -> dict:
+    """The reference-depth source a folder of maps names (holdout `refdepth` meta.json), the way holdout's masks record it."""
+    mp = Path(depth_dir) / "meta.json"
+    return json.loads(mp.read_text()).get("reference_depth") if mp.exists() else {"kind": "unknown", "folder": str(depth_dir)}
+
+
+def _census_inputs(a, lists) -> dict:
+    from afterframe.eval.holdout import sha256_lines
+    views = [n for vt in ("on", "gap", "off") for n in lists[vt]]
+    return {"fold": str(a.fold), "reference_depth": depth_source(a.depth), "depth": str(Path(a.depth).resolve()),
+            "scene": str(Path(a.scene).resolve()), "views_subset": bool(getattr(a, "views", None)), "n_views": len(views),
+            "list_sha256": {"train": sha256_lines(lists["train"]), "views": sha256_lines(views)}}
 
 
 def _cmd_census(a) -> int:
@@ -1247,6 +1465,7 @@ def _cmd_census(a) -> int:
     (od / "descriptors.json").write_text(json.dumps(out, indent=1))
     blk, _ = block_ids([d["t"] for d in out], [d["clip"] for d in out], [d["fold"] for d in out], [d["view_type"] for d in out])
     cen = census([np.nan if d["kappa"] is None else d["kappa"] for d in out], blk)
+    cen.update(_census_inputs(a, lists))
     (od / "census.json").write_text(json.dumps(cen, indent=1))
     print(json.dumps({"fold": a.fold, "views": len(out), "gate_ok": cen["gate_ok"], "bins": [b["n"] for b in cen["bins"]]}))
     return 0
@@ -1261,11 +1480,19 @@ def _cmd_geometry(a) -> int:
     clip = [int(by_file[Path(f).name]["source"]) for f in lists["train"]]
     probe = cam((lists["off"] or lists["on"])[0])
     Kv, (h, w) = probe[0], probe[2].shape
+    from afterframe.eval.holdout import sha256_file
+    ck = sha256_file(Path(a.ckpt) / "ckpt.pt")
+    src = depth_source(a.depth)
+    if src.get("kind") == "splat" and src.get("ckpt_sha256") not in (None, ck):
+        raise SystemExit(f"REFUSED: the reference depth under {a.depth} comes from another splat ({src.get('run')}) than --ckpt "
+                         f"{a.ckpt}: virtual views, masks and free space use ONE reference geometry (PREREG section 7)")
     sd = SplatDepth(SplatModel.from_run(a.ckpt, device=a.device))
     g = geometry_pass(tK, tW, tD, (w, h), lambda K, T, W, H: sd.depth(K, T, W, H), view_K=Kv, seed=a.seed, clip=clip,
                       device=a.device, train_names=lists["train"])
     out = Path(a.out) / f"geometry_s{a.seed}.npz"
     save_geometry(out, g)
+    (Path(a.out) / f"geometry_s{a.seed}.json").write_text(json.dumps(dict(_census_inputs(a, lists), ckpt=str(Path(a.ckpt).resolve()),
+                                                                          ckpt_sha256=ck, seed=int(a.seed)), indent=1))
     print(json.dumps({"fold": a.fold, "out": str(out), "shells": len(g["shell_vol"]), "positions": int(len(g["pos"])),
                       "free": int(np.asarray(g["pos_free"]).sum()), "coverage": g["coverage"]}))
     return 0
@@ -1277,7 +1504,7 @@ def main(argv=None) -> int:
     for nm in ("limits", "table", "compare"):
         s = sp.add_parser(nm)
         s.add_argument("--root", required=True)
-        s.add_argument("--views", required=True)
+        s.add_argument("--views", required=True, help="views.json of `holdout score` (or a bare row list); several: comma-separated")
         if nm == "limits":
             s.add_argument("--arm", default=BASELINE_ARM)
         else:
@@ -1304,6 +1531,9 @@ def main(argv=None) -> int:
         s.add_argument("--out", required=True)
         s.add_argument("--images", default="images")
         s.add_argument("--device", default="cpu")
+        if nm == "census":
+            s.add_argument("--views", default=None, help="comma-separated list file(s): describe only these test views (a smoke "
+                                                        "subset; census.json then says views_subset)")
         if nm == "geometry":
             s.add_argument("--ckpt", required=True, help="run folder of the reference splat (SplatModel.from_run)")
             s.add_argument("--seed", type=int, default=SAMPLER_SEEDS[0])

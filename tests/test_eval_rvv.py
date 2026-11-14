@@ -788,3 +788,114 @@ def test_near_station_share_counts_only_volume_near_passing_stations():
     assert abs(R.near_station_share(g, 0.4, [[0.0, 0.0, 0.0]], radius=0.5) - want) < 1e-12
     two = [fake_geom(), fake_geom(seed=1)]
     assert R.near_station_share(two, 0.4, np.concatenate([two[0]["pos"], two[1]["pos"]])) == 1.0
+
+
+# ---------------- the interface to holdout: its views.json, as `holdout score` writes it ----------------
+DEPTH_SRC = {"kind": "splat", "label": "oracle-style splat depth (nulls.SplatDepth)", "run": "all3", "ckpt_sha256": "ab" * 32,
+             "alpha_min": 0.5}
+
+
+def holdout_file(path, fold, rows, arms_meta, depth=DEPTH_SRC):
+    """A views file in holdout's shape: provenance + meta (arms = load_splat_arm's info) + row_keys + rows."""
+    from afterframe.eval import holdout as Hd
+    out = []
+    for r in rows:
+        r = {k: v for k, v in r.items() if k != "seed"}                       # holdout rows carry no seed
+        r.setdefault("ssim_raw", 0.8)
+        r.setdefault("whole_psnr_raw", r["psnr_raw"] - 2.0)
+        r.setdefault("colour_gain_db", r["psnr_colour"] - r["psnr_raw"])
+        r.setdefault("trained_on_view", False)
+        r.setdefault("block", "s0_b000")                                       # holdout's own block id: rvv recomputes its own
+        assert set(Hd.ROW_KEYS) <= set(r)
+        out.append(r)
+    doc = {"set": "DEV", "evaluator": "test", "scene": "/x", "list_sha256": {}, "reference_depth": depth,
+           "meta": {"fold": fold, "lean": True, "nudge": False, "nudge_every": 0, "n_views": len(out), "n_views_fold": len(out),
+                    "methods": sorted({r["arm"] for r in out}), "arms": arms_meta, "psnr_cap_db": 60.0, "image_size": [537, 957]},
+           "row_keys": list(Hd.ROW_KEYS), "row_doc": {}, "rows": out}
+    path.write_text(json.dumps(doc))
+    return path
+
+
+def arm_info(seed, **kw):
+    return dict({"seed": seed, "oracle": False, "leaky": False, "trained_on_test_views": 0, "trained_outside_train_list": 0,
+                 "run": "x", "ckpt_sha256": "0" * 64}, **kw)
+
+
+def test_holdout_views_go_through_limits_and_table(tmp_path, capsys):
+    root = tmp_path / "room"
+    root.mkdir()
+    rows = write_root(root)                                                    # bare list (E2's format) = the reference answer
+    prereg = tmp_path / "PREREG.md"
+    prereg.write_text("frozen text")
+    bare = ["--root", str(root), "--views", str(root / "views.json")]
+    assert R.main(["limits"] + bare) == 0 and R.main(["table"] + bare + ["--n-boot", "60", "--prereg", str(prereg)]) == 0
+    ref = json.loads((root / "rvv.json").read_text())
+    (root / "limits.json").unlink()
+    for f in ("leave2", "leave4"):                                             # census record of the depth source, as `census` writes
+        (root / "geometry" / f / "census.json").write_text(json.dumps({"reference_depth": DEPTH_SRC, "fold": f}))
+    s0 = [r for r in rows if int(r.get("seed", 0)) == 0]
+    floor = [dict(r, arm="floor", psnr_colour=10.0, psnr_raw=9.0, lpips_colour=0.7, lpips_raw=0.71) for r in s0 if r["arm"] == "stock"]
+    oracle = [dict(r, arm="oracle", psnr_colour=40.0, trained_on_view=True) for r in s0 if r["arm"] == "stock"]
+    files = []
+    for f in ("leave2", "leave4"):
+        fr = [r for r in s0 + floor + oracle if r["fold"] == f]
+        files.append(holdout_file(root / f"views_{f}.json", f, fr, {"stock": arm_info(0), "cand": arm_info(0),
+                                                                      "oracle": arm_info(0, oracle=True, trained_on_test_views=398)}))
+    seeds = [dict(r, arm="stock" if r["seed"] == 1 else "stock@s2") for r in rows if int(r.get("seed", 0)) > 0]
+    seeds += [r for r in floor if r["fold"] == "leave4"]                       # the nulls again: identical rows collapse
+    files.append(holdout_file(root / "views_leave4_seeds.json", "leave4", seeds, {"stock": arm_info(1), "stock@s2": arm_info(2)}))
+    views = ",".join(str(p) for p in files)
+    hv = ["--root", str(root), "--views", views]
+    loaded, info, fl = R.load_rows(views)
+    assert len(loaded) == len(rows) + 2 * len(floor) and fl[-1]["identical_duplicates"] == len(floor) // 2
+    assert {r["seed"] for r in loaded if r["arm"] == "stock"} == {0, 1, 2} and all("@" not in r["arm"] for r in loaded)
+    assert R.control_reason(info["stock"]) is None and "declared oracle" in R.control_reason(info["oracle"])
+    assert R.main(["limits"] + hv + ["--arm", "oracle"]) == 2                  # a control never sets the limits
+    assert not (root / "limits.json").exists()
+    assert R.main(["limits"] + hv) == 0
+    assert json.loads((root / "limits.json").read_text()) == ref["limits"]    # same rows, same frozen limits
+    assert R.main(["table"] + hv + ["--n-boot", "60", "--prereg", str(prereg)]) == 0
+    rep = json.loads((root / "rvv.json").read_text())
+    assert set(rep["arms"]) == {"stock", "cand", "floor"} and set(rep["controls"]) == {"oracle"} and rep["excluded"] == {}
+    for arm in ("stock", "cand"):                                              # holdout's shape changes no number
+        assert rep["arms"][arm]["colour"]["grid"] == ref["arms"][arm]["colour"]["grid"]
+    assert rep["seed_noise"]["value"] == pytest.approx(ref["seed_noise"]["value"]) and "oracle" not in rep["seed_noise"]["by_arm"]
+    assert "trained_on_view" in rep["controls"]["oracle"]["reason"] and "colour" in rep["controls"]["oracle"]
+    assert rep["reference_depth"] == {"leave2": DEPTH_SRC, "leave4": DEPTH_SRC}
+    md = (root / "rvv.md").read_text()
+    sec = md[md.index("## Control `oracle`"):]
+    assert R.CONTROL_LABEL in sec and "**" not in sec.split("## Excluded")[0].split("Every RVV above")[0]
+    args = ["--n-boot", "40", "--primary-verdict", "BETTER", "--sheet-agrees", "yes"]
+    assert R.main(["compare"] + hv + ["--cand", "oracle", "--base", "stock"] + args) == 2       # a control is never compared
+    assert R.main(["compare"] + hv + ["--cand", "cand", "--base", "stock"] + args) == 0
+    capsys.readouterr()
+    # a model that trained on one of its views, undeclared, is a control too; so is a file arm of unknown training
+    sneaky = [dict(r, arm="sneaky", trained_on_view=(i == 0)) for i, r in enumerate(r for r in s0 if r["arm"] == "cand")]
+    unknown = [dict(r, arm="difix", trained_on_view=None) for r in s0 if r["arm"] == "cand"]
+    half = [dict(r, arm="half") for r in s0 if r["arm"] == "cand" and r["fold"] == "leave4"]
+    extra = [holdout_file(root / f"x_{f}.json", f, [r for r in sneaky + unknown + half if r["fold"] == f],
+                          {"sneaky": arm_info(0), "half": arm_info(0)}) for f in ("leave2", "leave4")]
+    hv2 = ["--root", str(root), "--views", ",".join(str(p) for p in files + extra)]
+    assert R.main(["table"] + hv2 + ["--n-boot", "40", "--prereg", str(prereg)]) == 0
+    rep = json.loads((root / "rvv.json").read_text())
+    assert set(rep["controls"]) == {"oracle", "sneaky", "difix"} and "unknown" in rep["controls"]["difix"]["reason"]
+    assert set(rep["excluded"]) == {"half"} and "leave2" in rep["excluded"]["half"]   # one fold missing: excluded, not a refusal
+    assert R.main(["compare"] + hv2 + ["--cand", "sneaky", "--base", "stock"] + args) == 2
+    # refusals: a duplicate that differs, a seed suffix against the run's seed, masks from another depth than the descriptors
+    bad = holdout_file(root / "bad.json", "leave4", [dict(s0[-1], psnr_colour=s0[-1]["psnr_colour"] + 1)], {})
+    assert R.main(["table"] + ["--root", str(root), "--views", f"{views},{bad}", "--n-boot", "20", "--prereg", str(prereg)]) == 2
+    with pytest.raises(ValueError):
+        R.load_rows([holdout_file(root / "sfx.json", "leave4", [dict(s0[-1], arm="stock@s1")], {"stock@s1": arm_info(2)})])
+    other = dict(DEPTH_SRC, ckpt_sha256="cd" * 32)
+    odd = [holdout_file(root / f"o_{f}.json", f, [r for r in s0 if r["fold"] == f], {}, depth=other) for f in ("leave2", "leave4")]
+    assert R.main(["table"] + ["--root", str(root), "--views", ",".join(map(str, odd)), "--n-boot", "20", "--prereg", str(prereg)]) == 2
+    assert "one reference geometry" in capsys.readouterr().err
+
+
+def test_census_out_folder_must_be_the_fold(tmp_path):
+    with pytest.raises(SystemExit, match="fold name"):                        # refused before any scene is opened
+        R.main(["census", "--scene", str(tmp_path), "--depth", str(tmp_path), "--frames", str(tmp_path / "f.json"),
+                "--fold", "leave4", "--out", str(tmp_path / "geometry" / "leave2")])
+    assert R.depth_source(tmp_path) == {"kind": "unknown", "folder": str(tmp_path)}
+    (tmp_path / "meta.json").write_text(json.dumps({"reference_depth": DEPTH_SRC}))
+    assert R.depth_source(tmp_path) == DEPTH_SRC

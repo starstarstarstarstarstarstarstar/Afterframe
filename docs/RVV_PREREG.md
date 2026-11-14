@@ -229,10 +229,15 @@ Output: "RVV LARGER" or "RVV NOT LARGER" with the failed conditions named.
 
 ## 14. Commands (`python -m afterframe.eval.rvv <sub>`)
 - `census --scene <fold scene> --depth <folder of <stem>.npy> --frames frames.json --fold leaveK --out <root>/geometry/leaveK [--images images]
-  [--device cpu]` -> `descriptors.json` + `census.json` (geometry only).
+  [--device cpu] [--views <list>]` -> `descriptors.json` + `census.json` (geometry only; `census.json` names the reference-depth source;
+  `--views` describes a subset for a smoke and marks it `views_subset`). `--out` must end in the fold name.
 - `geometry --scene ... --depth ... --frames ... --fold leaveK --out <root>/geometry/leaveK --ckpt <reference run> [--seed 0|1] [--device]`
   -> `geometry_s<seed>.npz`.
-- `limits --root <root> --views views.json [--arm stock]` -> `limits.json` (write once).
+- `limits --root <root> --views views.json [--arm stock]` -> `limits.json` (write once). `--views` of every command takes holdout's
+  views.json (several: comma-separated) or a bare row list. A row's seed is its own, else the label suffix `NAME@sK`, else the run's
+  recorded seed, else 0. An arm declared oracle / leaky, or with any row trained on its own view or of unknown training, is a
+  **control**: never the limits arm, never compared, never in the seed-noise floor; `table` reports it apart under the same rule.
+  Masks whose reference depth differs from the descriptors' are refused.
 - `table --root <root> --views views.json --prereg docs/RVV_PREREG.md [--set DEV] [--n-boot 2000] [--seed 0] [--frames frames.json]`
   -> `rvv.json` + `rvv.md` (grid, curve, validation table, census, capture effort).
 - `compare --root <root> --views views.json --cand <arm> --base <arm> [--noise-arm <arm>]... --primary-verdict <BETTER|SAME|WORSE>
