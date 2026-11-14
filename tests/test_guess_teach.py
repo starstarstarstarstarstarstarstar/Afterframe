@@ -84,6 +84,8 @@ def test_views_file_skips_comments(tmp_path):
         T.check_views([(1, "1,2,3,0,0", None), (2, "snap,4", None)])
     with pytest.raises(ValueError):
         T.check_views([])
+    with pytest.raises(ValueError, match="line 5"):                     # straight down is caught by the early check too
+        T.check_views([(5, f"0.5,0,-1.5,0,{-math.pi / 2!r}", None)])
 
 
 def test_look_dir_reproduces_the_views_saved_in_the_real_viewer():
@@ -499,6 +501,15 @@ def test_script_refuses_bad_arguments(tmp_path):
     assert r.returncode == 2 and "not under" in r.stderr
     r = run("--dry-run", "demo", str(views), GUESS_ALLOW_ANY_OUT="0", GUESS_OUT_ROOT=str(REPO / "runs" / "make" / "owner_room4"))
     assert r.returncode == 2 and "not under" in r.stderr
+    # a folder that this script did not make (a guess_chain folder has the same marker names) is refused, and so is an output
+    # folder that would hold one of its own inputs
+    chain = tmp_path / "out" / "oldchain"
+    (chain / "done").mkdir(parents=True)
+    (chain / "done" / "prepare").write_text("")
+    r = run("--dry-run", "oldchain", str(views))
+    assert r.returncode == 3 and "not made by this script" in r.stderr
+    r = run("--dry-run", "demo", str(views), GUESS_START=str(tmp_path / "out" / "demo" / "round_3" / "model"))
+    assert r.returncode == 2 and "inside the output folder" in r.stderr
     bad = tmp_path / "bad.txt"
     bad.write_text(COUCH_URL + "\nsnap,3\n")                             # a line that cannot be taught is caught before anything runs
     r = run("--dry-run", "demo", str(bad))
@@ -647,6 +658,7 @@ def test_script_runs_end_to_end_with_stubs_resumes_and_refuses_other_views_or_se
     assert res["label"] == T.LABEL and res["totals"]["taught_views"] == 1 and res["totals"]["skipped_views"] == 1
     assert res["views"][0]["note"] == "V1 a far view" and res["views"][1]["note"] == "on the path" and all(Path(s).is_file() for s in res["sheets"])
     assert (td / "views.txt").read_text() == views.read_text() and "steps=2000" in (td / "settings.txt").read_text()
+    assert "difix_env=" in (td / "settings.txt").read_text() and len((td / "launches.tsv").read_text().splitlines()) == 1
     assert json.loads((td / "start_model.json").read_text())["label"] == T.LABEL
     assert "plausible, unverified" in r.stdout.splitlines()[-2]
     # a rerun: everything is done, nothing runs again

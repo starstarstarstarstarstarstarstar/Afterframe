@@ -132,7 +132,9 @@ def check_views(entries):
         raise ValueError("the views file holds no saved view")
     for e in entries:
         try:
-            parse_pose(e[1])
+            p = parse_pose(e[1])
+            if abs(math.cos(p["pitch"])) < 1e-6:      # look = +-up whatever the scene's up is: the camera has no defined roll
+                raise ValueError("looking straight along up: the camera has no defined roll")
         except ValueError as err:
             raise ValueError(f"views file line {e[0]}: {err}") from None
     return len(entries)

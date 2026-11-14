@@ -56,6 +56,13 @@ case "$TD" in
   "$GUESS_ROOT"/*) ;;
   *) [[ ${GUESS_ALLOW_ANY_OUT:-0} == 1 ]] || { echo "refusing: the output folder $TD is not under $GUESS_ROOT" >&2; exit 2; } ;;
 esac
+for m in "$F" "$START" "$F_BUNDLE"; do   # the output folder may never hold (or be) one of its own inputs
+  case "$m/" in "$TD"/*) echo "refusing: $m lies inside the output folder $TD" >&2; exit 2;; esac
+done
+if [[ -d $TD && -n "$(ls -A "$TD" 2>/dev/null)" && ! -f $TD/settings.txt ]]; then
+  # e.g. a folder of tools/guess_chain.sh, whose step markers have the same names: its models would be overwritten
+  echo "refusing: $TD exists and was not made by this script (no settings.txt): use a new NAME" >&2; exit 3
+fi
 for m in "$F" "$START"; do [[ -f $m/config.json ]] || { echo "model $m has no config.json" >&2; exit 1; }; done
 env CUDA_VISIBLE_DEVICES= "$PY" -m afterframe.guess.teach check-views --views "$VIEWS" || exit 2
 SETTINGS="faithful=$F
@@ -65,6 +72,8 @@ faithful_bundle=$F_BUNDLE
 faithful_name=$F_NAME
 rounds=$ROUNDS steps=$STEPS pseudo_weight=$PSEUDO_WEIGHT pseudo_every=$PSEUDO_EVERY
 difix=$DIFIX_ARGS
+difix_env=$(realpath -m "$DIFIX_ENV")
+python=$PY
 damage_every=$EVERY"
 INFO=$("$PY" -m afterframe.guess.render_views parent-info --model "$F") || { echo "cannot read $F/config.json" >&2; exit 1; }
 SCENE=${INFO%%$'\t'*}
@@ -87,6 +96,8 @@ if (( ! DRY )); then
   else
     printf '%s\n' "$SETTINGS" > "$TD/settings.txt"
   fi
+  # every launch is logged with the code it ran (not compared: a rerun after a fix to a late step is allowed, and visible here)
+  printf '%s\t%s\n' "$(date -Iseconds)" "$(git rev-parse HEAD 2>/dev/null || echo unknown)$([[ -n "$(git status --porcelain --untracked-files=no -- afterframe tools 2>/dev/null)" ]] && echo -dirty)" >> "$TD/launches.tsv"
 fi
 echo "guess teach: $NAME, views $VIEWS, faithful $F, start $START, $ROUNDS rounds of $STEPS steps, out $TD$( ((DRY)) && echo ' (dry run: nothing is written)')"
 
@@ -200,4 +211,4 @@ run damage GPU $NEED_RENDER "" "${TE[@]}" damage --faithful "$F" "${MODELS[@]}" 
 run report CPU 0 "" "${CPU[@]}" afterframe.guess.teach report --target-dir "$TD" --out "$TD/result.json"
 if (( DRY )); then echo "PLAN end: print the bundle folder and the viewer link"; exit 0; fi
 echo "guess teach $NAME: done -> $TD/result.json   (everything in it is \"$LABEL\": AI-generated, not filmed)"
-echo "show it: ln -sfn $TD/bundle viewer/public/${F_NAME}_taught_$NAME   then open  ?bundle=$F_NAME&guess=${F_NAME}_taught_$NAME"
+echo "show it: ln -sfn $TD/bundle viewer/public/GUESS_NAME   (a name of your choice), then open  ?bundle=$F_NAME&guess=GUESS_NAME"
