@@ -2,6 +2,1572 @@
 
 Old state blocks moved out of `CLAUDE.md` verbatim, newest batch first. Not loaded into context; grep it.
 
+<!-- archived 2026-11-13 23:53Z by card-trim.py -->
+
+## Current state (2026-11-13 17:05 — CAMERA WALK done: the couch seat holds; what breaks is narrow-fan pieces seen 56 deg off; START HERE in a FRESH session, then 16:40)
+- **Owner, 16:45: "do the camera walk and figure out why the couch breaks".** New `owner_tools/walk_probe.py OUT BUNDLE FRAME POSES PROBE NAME [STOPS]`:
+  from a filmed camera to the saved view in equal steps, always aimed at the thing; three rows (the model, colour fixed at degree 0, the
+  layer the filmed camera draws alone) and five numbers per stop. Run: frame 605 -> the owner's view, 6 stops, `_noise/walk/walk_sheet.jpg`.
+- **LOOKED AT the sheet:** the couch seat stays a clean seat at all six stops. Rows 1 and 2 are the same picture. What grows stop by stop is
+  a grey-white streaky mass at the lower right (the side the camera moves to), which ends up covering the near part of the couch.
+- **Numbers, stop 0 -> 5 (angle against the filmed camera 0 -> 49.9 deg, distance 2.26 -> 2.60 units):** share of the picture in the box that
+  comes from the filmed layer 97 -> 91 %; the layer alone 100 -> 98 % solid; seen from behind 0 % at every stop; direction-dependent colour
+  4.1 to 7.0 of 255. So NOT holes, NOT the back of a shell, NOT colour (and, 16:40: not depth scatter, not needles).
+- **The owner's own couch rectangle (their look direction, not mine):** only 58 % of its weight is the layer frame 605 draws. Of everything
+  drawn there: never drawn by a filmed camera 0 %; seen from behind 5 %; **same side but over 20 deg outside the filmed fan 90 %** (filmed
+  fan median 32 deg, the view 56 deg from the mean filmed direction, pieces 0.078 units = 3 x the usual size); inside the fan 5 % (fan 131 deg).
+- **Reading (the last step is an inference, not a test):** the couch area was filmed across about 32 deg of directions (one pass of clip 2
+  at 2.1 units; clips 3 / 4 from over 6 units on the same side); the island top, which looks right from all round, has a fan of 129 deg.
+  No build has tested whether widening the fan fixes it: that needs footage from the other side.
+- **Next:** the owner films the couch in an arc from the view's side (about 20 s) -> rebuild -> rerun `walk_probe.py` (bar: the lower-right
+  mass gone at stops 3 to 5). Software candidate, untested: fade narrow-fan pieces harder near the eye. Nothing committed.
+
+## Current state (2026-11-13 16:40 — the owner meant the COUCH (the brown smear): filmed, built as one thin layer, cause of the streaks NOT found; START HERE, then 16:15)
+- **Owner, 16:20: "i was talking about the couch".** In the 16:15 block the couch is the rectangle called "foreground" (I took it for a plain
+  floor: wrong). Same view, same folder `runs/make/owner_compare/_noise/`.
+- **The couch IS in the videos, LOOKED AT (`probe/onpath_foreground.jpg`, clip 2 frames 635 / 605 / 515 / 575):** a brown sectional couch with
+  cushions, a patterned pillow, a rug with a skateboard; photo and model from the same camera agree, 36.3 to 42.0 dB. Cameras with at least
+  half of its pieces in the picture (no hiding test), clip 1 (every 2nd) / 2 / 3 / 4: 61 / 245 / 112 / 131, nearest 2.19 / 2.14 / 6.81 / 6.28 units.
+- **Ruled out (new `owner_tools/depth_spread.py`: blend-weighted depth and depth squared from a filmed camera):** the couch is NOT a cloud
+  along the line of sight: spread 0.052 / 0.053 units (frames 605 / 515) = 1.0 of its pieces' size, 94 % of its pieces solid; control,
+  the desk: 0.045 units = 1.4 piece sizes, 73 % solid. **Ruled out too:** needle shapes: longest / middle axis median 2.3 (desk 2.4, whole
+  scene 3.8), 16 % of the weight over 4 (desk 32 %).
+- **Measured and still standing:** the view sees the couch from 48 deg off the nearest direction any camera had it in the picture, from
+  0.26 units above the highest camera, 2.60 units away; 1,187 pieces twice the usual size (0.053 against 0.026 units); the fabric is nearly
+  plain (photo sharpness 6 to 10 in the crops, the desk's 118 to 124).
+- **NOT found: what makes the streaks from that side.** Untested candidates: colour of the pieces at directions nobody filmed (try `&sh=0`),
+  seeing a side of the couch no clip filmed, a layer that is thin but shaped wrongly. **Next = the decisive look:** step the camera from
+  frame 605's spot to the owner's view (5 or 6 stops, `shot_at_camera.mjs` + teleport) with `sh=0` beside the default, and LOOK where it
+  breaks. Nothing committed.
+
+## Current state (2026-11-13 16:15 — the owner's NOISY VIEW explained: the space was filmed, the VIEW is far off the path; START HERE in a FRESH session, then 15:40)
+- **Owner, about 15:50: "are we really missing information on this space? look all the vids ... figure out why this is noise"**, view
+  `?bundle=owner_room4_all3&tidy=0&pose=-0.1062%2C0.8852%2C-4.8479%2C-4.9059%2C-0.7182%2Cf&fov=photo` (the desk corner with two monitors).
+  Everything in `runs/make/owner_compare/_noise/` (`view_everything_drawn.png`, `probe/`, `tidy1/view_as_seen.png`).
+- **The view, LOOKED AT:** desk, monitors and plant recognisable in the distance; brown smear across the middle, streaks right and below.
+  It stands 1.98 units = 135.8 camera steps from the nearest filmed camera (frame 622, clip 2; clip 1 2.99, clip 3 2.82, clip 4 6.98),
+  0.26 units ABOVE the highest filmed camera (heights along up: cameras -0.25 to 0.17, the view 0.43), looking 41 deg down.
+- **The space IS in the videos, LOOKED AT (`probe/onpath_desk.jpg`, frames 707 / 623 / 653 / 593 of clip 2):** photo and model from the same
+  camera are the same desk, 33.6 to 35.4 dB. Cameras with at least half of the desk's pieces in the picture (no hiding test), clip 1 (every
+  2nd) / 2 / 3 / 4: 45 / 117 / 89 / 106, nearest 2.94 / 2.04 / 7.45 / 7.11 units. The view asks 0.36 of the detail filmed there.
+- **Why it is noise = the direction, not missing footage.** Angle at each spot between the view and the nearest camera that has it in the
+  picture: desk 24 deg, foreground 48, right 33, pile (pink thing) 66. Direction range the cameras saw each from (centre test, median):
+  desk 15 deg, foreground 18, right 21, pile 5. Foreground = 1,187 pieces twice the usual size over a plain surface (photo sharpness 6 to 10).
+  Right = 259 pieces 9 x the usual size (0.226 against 0.026 units), no camera of clip 2 has them, nearest that draws them 8.73 units away,
+  and the view magnifies them 2.33 x beyond anything filmed. Clip 1 was only checked by geometry: it is not in this build.
+- **Fade on (`&tidy=1`), LOOKED AT:** the streaks right and below dissolve into flat haze (picture 45.28 of 255 from fade-off); the desk and
+  plant stay; the brown smear left of centre stays, dimmer. The link I gave the owner at 15:40 had `tidy=0`, so they flew with the fade off.
+- **Next:** (1) the owner films the desk corner from two more sides and from close (the fix with evidence: every clip saw it from one side);
+  (2) or test what software can do for a 24 to 66 deg step aside: this is the plan's off-path question, candidates A6 (generated repair, not
+  run) and stronger depth guidance; (3) viewer loads the unpacked file (15:40 block). Nothing committed.
+
+
+<!-- archived 2026-11-13 21:11Z by card-trim.py -->
+
+## Current state (2026-11-13 15:40 — WHERE THE BLUR IS: not photo -> 3D on the filmed path (half a pixel); the site's packed file costs colour; START HERE in a FRESH session, then 14:55)
+- **Owner, about 15:05: "can we make an algo to counter the blur from photo to 3d? ... the stove is clear in this photo"** (pasted a video frame).
+  The frame is `frame_00915.jpg` (clip 3 = `IMG_1055.MOV`; camera index 514 in the three-clip bundles; thumbnail correlation 0.90).
+- **New tool `owner_tools/photo_vs_model.py`** (known answer printed every run: a photo blurred by sigma 1.5 and moved (+1.50, -0.70) px reads back
+  as 1.48 / (+1.62, -0.63) and 1.49 / (+1.51, -0.74)). ONE picture: photo beside the model drawn from the photo's own camera, per rectangle.
+  ALL: every STEP-th camera on an 8 x 4 grid of windows: whole-camera offset, the part every camera of a clip shares (lens), blur sigma.
+- **Frame 915 on `owner_room4_all3`, LOOKED AT (`owner_compare/_blur/f915_all3/crop_stove.jpg`, `pair.jpg`):** the 3D stove is the photo's stove,
+  slightly softer. Whole picture 34.9 dB. Stove: 36.6 dB, model sharpness 0.59 of the photo, = the photo blurred by sigma 0.49 px, offset
+  (-0.07, +0.14) px. Island: 31.6 dB, 0.60, 0.49 px. Microwave: 35.5 dB, 0.54, 0.51 px. **Stove and island are reproduced equally well here.**
+- **120 cameras (every 10th of 1,200; `_blur/all_all3/shift.json`), clips 2 / 3 / 4:** blur sigma median 0.48 / 0.55 / 0.57 px (p90 0.67 / 0.80 /
+  0.83); a whole camera off by median 0.08 / 0.07 / 0.11 px (p90 0.18 / 0.16 / 0.29); lens part median 0.08 px, worst window 0.59 px (a corner).
+  So the cameras solved on half-size pictures are NOT a blur source, and photo -> 3D on the filmed path costs about half a pixel.
+- **The site at that spot, LOOKED AT (`_blur/site_all3/cam_514_photofov.png`):** stove, microwave, fridge, cabinets, island all clear; the ceiling
+  has yellow / purple blotches the direct render does not have. New tools `owner_tools/shot_at_camera.mjs` (stand on filmed camera I, photo
+  overlay off; computes yaw / pitch itself because `state()` holds the pre-snap angles while snapped), `site_arms.mjs`, `site_vs_model.py`.
+- **Site against the model drawn directly at the same view (`_blur/arms_all3/`, 1280 x 720, 60 deg; shot-to-shot floor 0.00):** the packed
+  `scene.spz` drawn with the TRAINING rasteriser is already 3.96 of 255 from the model (stove 2.01, ceiling 3.85); the site 4.90 (2.66, 4.50).
+  `haze=0` no change, `ext=1` 4.88, twice the pixel density 4.95. **So about four fifths of the site's loss is the packing (217 MB -> 19.6 MB),
+  not the browser renderer.** Untried fix: let the viewer load `scene.ply` (`viewer/src/main.ts:227` loads `scene.spz` only).
+- **CORRECTION (mine):** "stove side sharpness 30 against island 245" compared two different things (a dark, plain stove against a bright,
+  cluttered island), so it does not show the stove is worse built. The fair measure (model against its own photo) is 0.59 against 0.60.
+  "Software is exhausted, only new footage helps" was too strong and is withdrawn.
+- **Still not explained:** why the stove side looks soft from the owner's saved view 4. Measured only: view 4 is 3.40 units from those pieces
+  (nearest filmed camera 1.30), at least 9.4 deg from any filmed camera's direction (no hiding test, so a lower bound); island top 2.86 /
+  1.19 units, 4.1 deg. No picture of the stove from between frame 915's spot and view 4 has been made.
+- **Asked the owner for:** the address of a view where the stove looks blurry to THEM in `owner_room4_all3` (P key copies it).
+  Link given: `http://localhost:5391/?bundle=owner_room4_all3&tidy=0&pose=0.6003%2C-0.0573%2C-0.6852%2C-0.6881%2C-0.1083%2Cf&fov=photo`.
+- **Next:** (1) viewer loads the unpacked file, scored with `site_arms.mjs` + `site_vs_model.py` (bar: under the packed file's 3.96);
+  (2) walk the camera from frame 915's spot to view 4 in steps and LOOK where the stove degrades. Nothing committed.
+
+## Current state (2026-11-13 14:55 — both sharpness builds READ: no gain on the stove side; recommendation given = capture guidance; then 14:13)
+- **`owner_room4_all3`** (three same-day clips, ALL 1,200 pictures): 877,006 pieces, 912 s, peak 8.7 GiB. **`owner_room4_all3_mcmc`**
+  (`--mcmc --cap 2000000`): 2,000,000 pieces, 1,701 s, peak 10.3 GiB. Both linked in `viewer/public/`; neither opened in the browser.
+- **LOOKED AT (`owner_compare/_clear/clear_sheet.jpg`, direct renders, views 4 / 2):** the stove side is equally soft in all three columns;
+  the 2,000,000-piece build adds streaks low left by the stairs and a dark blob top left in view 2. Sharpness at view 4, three clips / all
+  1,200 / 2,000,000 pieces: stove rectangle 30 / 36 / 25, island top 245 / 242 / 260, whole 71 / 69 / 76; view 2 whole 57 / 60 / 64.
+  No run-to-run noise floor measured for these, so read as "no gain", with the picture agreeing.
+- `clip_agree.py`, clips 2 / 3 / 4: all 1,200: median 32.7 / 33.2 / 32.7 dB, model sharpness / photo 0.73 / 0.54 / 0.54; 2,000,000 pieces:
+  33.1 / 33.8 / 33.4 dB, 0.68 / 0.54 / 0.54 (600 pictures: 32.8 / 33.0 / 33.1 dB, 0.72 / 0.53 / 0.58). 0 % under 25 dB everywhere.
+- **So twice the pictures and 2.3 x the pieces did not sharpen the stove side:** the footage is the remaining lever with evidence behind it.
+- **The kitchen cannot be walked:** every `owner_room4*` bundle has `walk: false` ("the dominant surface lies below only 24 to 36 % of the
+  path cameras (need 50 %)", floor-patch strength 0.25 to 0.27), so the viewer starts flying. The floor was barely filmed.
+- **Owner pasted a five-system vision** (core / capture guidance / scene understanding / game layer / generated extension, plus a test agent)
+  and asked what to work on next. **Recommended: capture guidance as one closed loop on the kitchen** (a "film this next" map and shot list
+  -> the owner films about a minute: stove / fridge side from half the distance, and the floor -> rebuild -> same views, same numbers).
+  Awaiting the owner's go. Parts that exist: `owner_tools/coverage_map.py` (direction range only; last run on the single-clip scene),
+  `onpath_region.py` (detail filmed per piece), `clip_agree.py`, `evidence.bin`. GPU queue empty after 14:50. Nothing committed.
+
+## Current state (2026-11-13 14:13 — COMBINED fade rule built (evidence x aim on the evidence fan); two sharpness builds queued; START HERE in a FRESH session, then 13:56)
+- **Owner, about 14:00: "do ... can we make [everything else] clear the same way you did with the island? you combine the rules too".**
+- **Combined rule, scored on the same five hold-outs (`_rating/eval6.txt`), J = catch - damage:** mean of the four off-path runs / the two corner-clip
+  runs / next to the path: evidence alone +0.277 / +0.310 / +0.010 · old pair (centre soft x aim) +0.192 / +0.307 / -0.086 · evidence x aim on the
+  old range +0.294 / +0.339 / +0.003 · **evidence x aim on the weighted fan +0.322 / +0.385 / +0.011** (adopted by the rule fixed beforehand: beats
+  evidence alone off the path, no worse near it, beats the simpler variant by more than 0.02). Spearman (error against share faded per pixel):
+  +0.47 / +0.23 / +0.48 / +0.37: **the plan's 0.5 bar is still NOT met**, so the fade stays an opt-in style.
+- **Built:** `evidence.bin` is now 6 bytes per piece (looks code, misfit, fan degrees, mean direction x y z; `fan_angle_deg`, `unpack_fan`; the 2-byte
+  form still loads). Viewer with `?tidy=1`: evidence fade x the aim rule reading the evidence fan + direction (`A.evFan`); `?fade=old` = older pair.
+  `tests/test_export_evidence.py` 7 tests; with the two other export test files 21 passed; `tsc` exit 0.
+  Evidence rewritten for `full_build/bundle` and `three_build/bundle` (median fan 48 / 47 deg).
+- **In the browser, `owner_room4_full&tidy=1`, LOOKED AT (`_rating/comb_v4/ev.png`):** floor and island sides solid, **the junk patch low left is gone**
+  (soft haze in its place); stove side unchanged. Picture 3.61 / 10.47 / 4.72 of 255 from fade-off at views 4 / 3 / 2. With a black backdrop
+  (`&haze=0`) the viewer equals a direct render of the formula to the noise floor (4.56 against 4.65; `owner_tools/ev_render.py`).
+- **Why the island is clear and the stove side is not, same-day clips only (`three_v2`, `onpath_region.py`):** island top: nearest camera that draws it
+  1.14 units away, best filmed detail 767 px per unit, photo sharpness 25 to 41 in the crops, model 57 to 81 % of the photo. Stove side: 2.02 units,
+  433 px per unit, photo sharpness 15 to 20, model 31 to 66 %. The island was filmed from about half the distance with about twice the sharpness.
+- **RESUME HERE after a `/clear` (14:28):** `owner_room4_all3` finished building (exit 0, linked); `owner_room4_all3_mcmc` was still training.
+  Neither has been looked at. When `tools/gpuq.py status` shows both done: `bash runs/make/owner_room4/after_clear.sh` (safe to rerun: renders,
+  per-clip scores, sharpness table, `owner_compare/_clear/clear_sheet.jpg`), then LOOK at the sheet against the three-clip column and report
+  to the owner whether either build sharpens the stove side. Owner was told: the island is clear because it was filmed from half the distance
+  with twice the sharpness; filming the stove / fridge side the same way is the fix with evidence behind it.
+- **Queued 14:04 (`job_clear.sh`), NOT read yet:** `owner_room4_all3` (three same-day clips, ALL 1,200 pictures) and `owner_room4_all3_mcmc`
+  (same + `--mcmc --cap 2000000`); a background step renders views 4 / 2, runs `clip_agree.py`, writes `owner_compare/_clear/clear_sheet.jpg`.
+  Compare against `owner_room4_three` (600 pictures, 868,041 pieces; stove rectangle sharpness 30, island 245 at view 4).
+
+## Current state (2026-11-13 13:56 — FADE OFF BY DEFAULT; new EVIDENCE rating built, scored on held-out photos, in exporter + viewer; then 12:50)
+- **Owner, about 13:15: "turn fade off for default and do deep research on how to design the rating properly and implement the rating system".**
+- **Fade off by default (`viewer/src/main.ts`):** `?tidy=1` or the T key turns it on (the base layer follows it). Browser: new default = the earlier
+  fade-off shot (0.000 of 255), `?tidy=1&fade=old` = the earlier default (0.000). `tsc` exit 0.
+- **Research (web, sourced brief in the session; wiki log has the gist):** published per-piece ratings are sums or maxima of blending weight
+  (LightGaussian, RadSplat) or Fisher scores (PUP 3D-GS, FisherRF); none is a centre test, none measures view-angle spread, none was tested on
+  "rear layer of a real surface against junk". Protocol to use: held-out photos, error against rating (Spearman, sparsification, catch / damage).
+- **Bench: `runs/make/owner_tools/rating_eval.py OUT.json NEAR_RUN OFF_RUN...`** (run with `PYTHONPATH=.`). Per hold-out run: every candidate rating
+  from the TRAIN cameras; on the held-out photos GOOD pixels (error <= 2.2 of 255) and BAD (>= 11.6) (median / 95th percentile of the near-path
+  run `owner_holdout/depth/every8`); **catch** = share of the weight on BAD pixels the fade removes, **damage** = same on GOOD, **J = catch - damage**.
+  Five hold-outs: `owner_holdout/depth/{every8,gap,end}` (clip 1, half size) and NEW `owner_room4/leave4`, `leave2` (one corner clip held out,
+  full size, 400 train / 200 test pictures; `job_leave_clip.sh K`). Results: `owner_compare/_rating/eval5.txt` / `.json`.
+- **Today's rating (centre test), fade as the viewer applied it (soft x aim):** J gap +0.07, end +0.08, leave4 +0.32, leave2 +0.29, near path -0.09;
+  it removes 30 to 91 % of the held-out picture. Camera-count variants (drawn >= 1 px, share shown, weight against own best, effective cameras):
+  no better near the path (best +0.19). **Direction range does help FAR off the path** (weighted fan x aim: leave4 +0.39, leave2 +0.35) and hurts near it.
+- **NEW rating = evidence (`afterframe/export/evidence.py`, `evidence.bin`, 2 bytes per piece, beside the unchanged `support.bin`):**
+  `looks_sr` = sum over train cameras of blending weight / focal^2 (steradians; 0 = never drawn) and `misfit` = error of the TRAINING photos where the
+  piece is drawn. Viewer: footprint the piece asks for now (`footprint_sr`, same unit) -> share = footprint / (looks + footprint); fully drawn up to
+  `EV_SHARE[0]`, gone at `[1]`; replaces soft + aim when the bundle has the file (`?fade=old`, `?ev=lo,hi`). `bundle.py` writes it (`--no-evidence` skips).
+  **Limits (0.1, 0.4) by a rule fixed beforehand** (best mean J on leave4 + leave2: 0.31; not negative on gap / end): J gap +0.39, end +0.10,
+  leave4 +0.26, leave2 +0.36, near path +0.01; mean of the four off-path runs 0.28 against 0.19 for today's.
+  **Plan's bar (Spearman >= 0.5 with held-out error) is NOT met:** share +0.45 / +0.18 / +0.36 / +0.57 (gap / end / leave4 / leave2); `misfit` alone
+  +0.51 near path, +0.42 / +0.37 / +0.29 / -0.05. So the fade stays a style, off by default; honest mode still reads `support.bin`.
+  Caveat: only 1 to 3 % of the corner-clip hold-outs' pixels are GOOD, so damage there rests on few pixels.
+- **In the browser, `owner_room4_full` + `&tidy=1`, LOOKED AT (`_rating/final_v4/ev.png`, `final_v3/ev.png`):** floor and island sides stay solid
+  (picture 3.00 / 3.83 of 255 from fade-off at views 4 / 2; the old fade: 12.07 / 12.04); the junk patch low left is dimmer, not gone; at view 3
+  (eye inside the ceiling's pieces) the fog turns into ragged streaks (9.00 from fade-off): not better there. Viewer = direct render of the formula
+  (`owner_tools/ev_render.py`) within 7.0 of 255 (floor 4.65; the viewer's backdrop is haze, the render's black). Evidence written for
+  `owner_room4/full_build/bundle` and `three_build/bundle` (20 s each; 20.7 % / 19.6 % of pieces are never drawn by any train camera).
+- **Tests:** `tests/test_export_evidence.py` 5 new (packing, footprint known answers, one piece alone = its footprint, hidden behind opaque / half
+  see-through, misfit = photo error); with `test_export_support.py` + `test_export_bundle_meta.py`: 19 passed.
+- **Next candidates:** evidence fade x aim rule on the weighted fan (best far off the path) scored on the same five runs · `misfit` as a second factor ·
+  honest mode on evidence (owner's call: it changes what "not filmed" means) · the softness (more pieces, all 1,200 same-day pictures).
+- **Nothing committed.** New / changed repo files: `afterframe/export/evidence.py`, `tests/test_export_evidence.py`, `afterframe/export/bundle.py`, `viewer/src/main.ts`.
+
+
+<!-- archived 2026-11-13 19:52Z by card-trim.py -->
+
+## Current state (2026-11-13 12:50 — both confirming tests READ; then 12:20 for the measurements)
+- **Floor: cause CONFIRMED, fix NOT found.** `owner_room4_full_drawn` (rating = cameras that draw a piece with >= 1 px; job took 6 s) with the fade ON,
+  LOOKED AT (`_room4_full_tidy/v4_drawn/default.png`): floor solid; picture within 1.37 / 0.91 / 1.23 of 255 of the fade-off picture at views 4 / 3 / 2
+  (old default: 12.07 / 8.19 / 12.04); the fade removes 0 to 1 % of the floor rectangles (was 26 to 55 %). **Control FAILED:** the low-left blob is
+  back (fade removes 23 % of it, was 86 %). The 1 px rule is too lenient at full size: it equals switching the fade off, and it marks 57 % of
+  all pieces weak (tiny ones, 1.1 % of the filmed weight) while un-hiding junk. Whole-scene number for the CURRENT rating: the soft rule removes
+  pieces carrying 22 % of the weight the filmed cameras themselves draw. In today's numbers the direction range of the DRAWING cameras separates
+  blob (39 to 72 deg) from floor / island side (111 to 180 deg): one blob, one view, NOT tuned into a rule.
+  **Next for this:** design the rating on several junk patches and several good surfaces (candidates: share shown, direction range of drawing
+  cameras, centre test OR drawn test); it changes `afterframe/export/support.py` = the honesty layer's input, so the owner decides.
+- **Stove side: the day-old clip explains the dark streaks, NOT the softness.** `owner_room4_three` (first clip left out: 600 pictures, 868,041
+  pieces, 801 s, 5.3 GiB), LOOKED AT (`four_vs_three.jpg`, `three_v4_browser/tidy0.png`): fridge, wall above the counter, upper cabinets and
+  microwave are clean and recognisable, the black streaks are gone; things on the counter and the stove front are as soft as before.
+  Sharpness in the stove rectangle at view 4 (direct render): 32 with four clips, 30 with three (no gain; no seed-to-seed noise floor measured).
+  Clips 2 / 3 / 4 against their own pictures: median 32.8 / 33.0 / 33.1 dB (with clip 1 in: 31.8 / 31.7 / 31.2), 0 % under 25 dB;
+  model sharpness / photo 0.72 / 0.53 / 0.58 (was 0.77 / 0.61 / 0.56: no gain). The blob low left is in both builds.
+  **Still open for the softness:** the model is softer than its own training photos everywhere (0.5 to 0.8 of the photo), the photos of that side are
+  darker and softer than the island's (photo sharpness 15 to 17 against 26 to 40 in the crops), piece count FELL to 868 k with fewer pictures,
+  600 of 1,200 same-day pictures used. Untried: lower grow threshold / `--mcmc --cap`, all 1,200 pictures, `--exposure`.
+- **Owner's links (view 4):** three clips, fade off: `http://localhost:5391/?bundle=owner_room4_three&pose=-2.6286%2C-1.5163%2C3.7190%2C2.4802%2C-0.5503%2Cf&tidy=0` ·
+  four clips: `bundle=owner_room4_full` · re-rated: `bundle=owner_room4_full_drawn` (fade on). The default (fade on) still erases floor in `_full` and `_three`.
+- **Base layer:** `base` -> `base_fine` also in `owner_room4_depth` (12:48, same cloud file, that bundle NOT looked at; built 12:31, 1,115,450 pieces, not judged).
+- **New tools (`runs/make/owner_tools/`, git-ignored):** `fade_probe.py`, `hidden_probe.py`, `drawn_probe.py`, `onpath_region.py`, `clip_agree.py`,
+  `support_drawn.py`; jobs `owner_room4/job_support_drawn.sh`, `job_three_build.sh`. Run with `PYTHONPATH=.`. GPU queue empty at 12:48. Nothing committed.
+
+## Current state (2026-11-13 12:20 — WHY the floor and stove side smear: two causes found and measured; then 12:00)
+- **Owner, 12:04: "why the stove side and floor smear, beginning with the viewer's fading rule switched off".** All on `owner_room4_full`,
+  the owner's saved views 2 / 3 / 4; pictures and numbers in `runs/make/owner_compare/_room4_full_tidy/`.
+- **Fade off (`&tidy=0`), LOOKED AT (`v4/`, `v3/`, `v2/` `default.png` against `tidy0.png`):** the floor around the island is a solid dark floor
+  and the island's side panels are there; with the fade on both dissolve into grey haze. The stove side stays soft either way.
+  Split (`v4_split/`): the SOFT rule alone gives the default picture (2.39 of 255 from it); the aim rule alone keeps most of the floor.
+- **FLOOR = the viewer hides real pieces (rating bug).** `owner_tools/fade_probe.py` (direct render = browser shot to 4.65 of 255; fade scale 12.07):
+  the soft rule removes 34 % (floor left of the island), 26 % (aisle), 55 % (foreground) of the drawn weight; island top 14 %, stove side 18 %.
+  Those pieces are rated "0 cameras, 0 deg" in `support.bin`, yet `drawn_probe.py` (100 of 800 cameras) finds them DRAWN by a median 11 to 42
+  of 100 cameras over 111 to 180 deg, like their neighbours rated strong; none is drawn by no camera. `hidden_probe.py`: their centres sit
+  6 to 8 % behind the drawn depth even in the best camera, about 0.10 units (2.5 spacings) under the top floor layer: a second layer the cameras
+  do see through the first. `support.py`'s centre-depth test calls that layer hidden (its own docstring for `compute_contribution` says so).
+  **Control:** the bright blob low left in view 4 is rightly faded (shown 7 to 16 % in filmed pictures, range 39 to 72 deg; aim rule removes 86 %).
+- **STOVE SIDE = the scene is wrong there; first clip against the other three.** Clip 1 was filmed 2026-11-12 09:44, clips 2 to 4 on
+  2026-11-13 10:07 to 10:09 (`ffprobe`). LOOKED AT (`clip1_vs_new/sheet.jpg`, `v4_probe/onpath_stove_side.jpg`): on the 12th a foil tray of
+  food is on the stove and other things stand by the toaster; on the 13th the stove top is bare. Clip 1's frames there are also motion-blurred.
+  `clip_agree.py` (model against its OWN training pictures, 50 cameras per clip): clip 1 median 29.3 dB, p10 24.5, 18 % under 25 dB,
+  model sharpness 0.39 of the photo; clips 2 / 3 / 4: 31.8 / 31.7 / 31.2 dB, p10 30.0 / 30.3 / 26.8, 0 / 0 / 2 % under 25, 0.77 / 0.61 / 0.56.
+  7 of the 8 worst cameras are clip 1's. Brightness photo / model is 0.99 to 1.005 in every clip (no brightness gap in this measure).
+  Not a detail limit: view 4 asks 0.22 of the best filmed detail there (`onpath_region.py`).
+- **View 3's fogged right third:** the eye is 0.27 units (6.7 spacings) from 16 big pieces (51 spacings from the nearest filmed camera): the saved
+  spot sits in the ceiling's pieces. Not the floor / stove question.
+- **QUEUED 12:16 (ids in `runs/make/owner_room4/jobid_*`), both fixed before any result:**
+  1. `owner_room4_support_drawn` (`owner_tools/support_drawn.py`): hard-link copy of the bundle rated by cameras that DRAW each piece
+     (>= 1 px of weight, `compute_contribution`'s existing definition) -> `owner_room4_full_drawn`. Read: floor at views 2 / 3 / 4 with the fade ON;
+     the blob must still fade.
+  2. `owner_room4_three_build` (`job_three_build.sh`): the full-size recipe with clip 1's 200 pictures left out (600 of 800) -> `owner_room4_three`.
+     Read: stove side at the same views (same coordinates), `clip_agree.py` for clips 2 to 4.
+- **Base layer made opt-in (mine, 12:20):** `owner_room4_cloud_fuse` wrote the fine-cloud layer as `base` into `owner_room4` (12:05) and
+  `owner_room4_full` (12:16); LOOKED AT (`v2_base/`, `v4_base/`): dark and bright blobs over well-built surfaces, 23.91 of 255 from the picture
+  before. Renamed to `base_fine` in both `scene.json` (`&basev=fine` shows it); default equals the earlier picture again (0.000).
+  `owner_room4_depth` (building) will write its own `base`: rename it the same way before judging.
+
+## Current state (2026-11-13 12:00 — `owner_room4_full` built and LOOKED AT; then 11:43 / 11:25 / 11:15)
+- **`owner_room4_full` (four clips, 800 full-size 1914 x 1074 pictures, `--thin 1.0 --needle 1.0 --depth-inv`):** 30,000 steps, 901 s, peak 6.8 GiB,
+  **1,130,479 pieces (the half-size quick build ended at 1,138,488: full-size pictures did NOT add pieces)**, bundle linked, 59.5 fps.
+- **LOOKED AT beside the quick build (`owner_compare/_room4_full/v4_sheet.jpg`, `v4_zoom.jpg`; views carried with a median 0.9-spacing fit error):**
+  walls and the stair-rail side are cleaner (fewer dark streaks: depth guidance); **the island is readable in both and about equally sharp**
+  (skillet, sink, tap, bottles, towel); **the stove / counter side on the right and the floor in the foreground are still smeared in both.**
+  Variance of the Laplacian quick -> full: view 2 273 -> 272, view 3 285 -> 353, view 4 469 -> 496 (small). Views 2 and 3 sheets made, not looked at.
+- **So the two fixes did different amounts:** more clips = the large gain (island from smear to readable); full-size pictures + depth = a small gain.
+  **Untested suspects for the remaining softness / smear:** the piece count did not grow with picture size (densification settings; try a lower
+  grow threshold or `--mcmc --cap` with a higher cap), 800 of 1,599 pictures used, the viewer's tidy fade on the right side (compare `&tidy=0`),
+  brightness differences between the wide-lens clips and the first clip (`--exposure`), and no clump probe has been run on any four-clip scene.
+- **Queue at 12:00:** `owner_room4_cloud_fuse` running (fine cloud, then base layers into `owner_room4` and `owner_room4_full`), then
+  `owner_room4_depth_build` (-> `owner_room4_depth`, writes its own base layer). Nothing else armed; no waiter scripts running.
+- **Owner's links:** `http://localhost:5391/?bundle=owner_room4_full&pose=-2.6286%2C-1.5163%2C3.7190%2C2.4802%2C-0.5503%2Cf` (view 4) ·
+  `...&pose=-4.4249%2C-1.5201%2C3.6144%2C2.3352%2C-0.1615%2Cf` (view 3) · same poses work with `bundle=owner_room4`.
+- **Uncommitted (owner has not asked):** everything since 2026-11-12, incl. `depth_fuse` (region colour, per-photo lens, check points), `depth_align`
+  (local field, fit points, `tracks_of`), `base_layer`, viewer `?basev=`, `owner_tools/{prepare_full,pose_transfer}.py`, `judge_scene.sh`, `base_versions.mjs`.
+
+## Current state (2026-11-13 11:43 — full-size build failed on a depth-fit bug, FIXED and resubmitted; START HERE, then 11:25 / 11:15)
+- **11:31: `owner_room4_full_build`, `_depth_build`, `_cloud_fuse` all failed at once** ("no reliable map of a training photo"; fuse exit 7; nothing
+  written, no bundle touched). **Cause (mine):** a several-source `prepared` scene is written with cameras and points only (no photo-to-point
+  records), so `depth_align.visible_points` found 0 points per photo and marked all 1,599 unreliable. The first quick scene was not affected.
+- **Fix (uncommitted):** `depth_align.tracks_of(scene, rec)`: when the scene records no matches, read WHICH points each photo saw from the scene's own
+  `sfm/sparse/0` (same names, poses, points); `visible_points(..., seen=)`; `depth_fuse`'s known-answer check uses it too. Single-clip default
+  path re-run: still identical to `aligned_all.npz`. 22 tests in the two depth files pass.
+- **Four-clip depth fit now:** 1,585 of 1,599 photos reliable (2 too few points, 3 scale out of band, 9 held-back error over 10 %), 1,217 points per
+  photo, held-back median error 4.00 % (scale + offset) and 2.98 % with the field (better in 1,577 photos).
+- **Resubmitted 11:41, in this order (ids in `runs/make/owner_room4/jobid_*`):** `owner_room4_full_build` (training, 800 full-size pictures, depth
+  guidance) -> `owner_room4_cloud_fuse` (fine cloud + base layers, 4,000,000, into every bundle that exists then) -> `owner_room4_depth_build`
+  (writes its own base layer). No waiter scripts are left running.
+- **Then:** `bash runs/make/owner_tools/judge_scene.sh owner_room4_full runs/make/owner_room4/full_build/bundle runs/make/owner_compare/_room4_full`
+  and LOOK at it beside `_room4/` (same three views); read `full_build/model/metrics.json` (`peak_vram_gib`, pieces).
+
+## Current state (2026-11-13 11:25 — FIRST FOUR-CLIP SCENE LOOKED AT: the island reads; START HERE, then 11:15)
+- **Owner, 11:18: "it still looks garbage"** (about the link to the OLD single-clip scene `owner_land1_thin4`; true there).
+- **`owner_room4` first quick build (half-size pictures, `make --thin 1.0`, no depth guidance, no base layer yet):** trained 494 s, 1,138,488 pieces,
+  peak 4.0 GiB, wiring check passed (margins 10.7 to 20.3 dB); bundle done 11:22; 59 to 60 fps.
+- **LOOKED AT (`owner_compare/_room4/v4_sheet.jpg`, `v3_sheet.jpg`; `owner_tools/judge_scene.sh NAME BUNDLE OUT` = pose transfer + shots):**
+  from the owner's views 4 and 3 **the island is a recognisable island**: white worktop, sink, tap, spray bottle, towel roll, skillet, chairs,
+  the stair rail, the map on the wall, pendant lamps. In the old scene the same views are a smear. **Still wrong:** the floor in the foreground and
+  the right side (stove, counters) are smeared with dark streaks; fog where the eye is close to a wall (right third of view 3); streaks by the rail.
+  The views are carried over approximately: the two camera solves differ by a median 1.8 camera spacings (p90 4.3, max 5.3) after the best fit.
+  View 2 shot, sheet not looked at. No clump probe run yet (`blocked_probe.py` + `multi_split.py`).
+- **Carried views in the new scene:** v4 `?bundle=owner_room4&pose=-2.6289%2C-1.5165%2C3.7194%2C2.4802%2C-0.5501%2Cf` ·
+  v3 `...pose=-4.4255%2C-1.5203%2C3.6147%2C2.3352%2C-0.1614%2Cf` · v2 `...pose=-2.5374%2C-0.2862%2C2.3587%2C1.9638%2C-0.1782%2Cf`.
+- **Still to come, detached (see 11:15):** depth maps + fits -> `owner_room4_full` (full-size + depth guidance) -> `owner_room4_depth` -> fine cloud
+  -> base layers into every bundle. Judge each with `judge_scene.sh`; compare `owner_room4_full` against `owner_room4` at the same three views.
+
+
+<!-- archived 2026-11-13 17:21Z by card-trim.py -->
+
+## Current state (2026-11-13 11:15 — FINER CLOUD built and measured; four-clip cameras done, builds running DETACHED; START HERE, then 10:45)
+- **Owner, 10:55: "what could we do to increase spatial fidelity of the cloud" -> "do that"** (local depth correction + tighter agreement, then every pixel).
+- **Built, uncommitted, opt-in (defaults unchanged: `depth_align` with no flags reproduces `aligned_all.npz` exactly):**
+  - `depth_align --local` (`fit_local`, `read_field`, `local_field`): after scale + offset, a smooth correction field per photo (8 x 5 control
+    values, smooth 0.3, ridge 0.1, clip 0.8 to 1.25; all fixed before any number). `--fit-points even|odd` fits on half the camera solve's
+    points; `depth_fuse --check-points odd|even` checks the cloud on the other half (an untouched known answer).
+  - First clip, held-back points (never in the fit): **median depth error 3.71 % -> 2.60 %, better in 386 of 392 photos.**
+  - Agreement rule by a rule set before the number (3 % x 2.60 / 3.71, to the nearest 0.5 %) = **2 %**.
+- **Cloud arms on the first clip, all scored on 14,829 ODD points the fit never saw (`owner_land1_depth/fine/job_arms.sh`):**
+  `a0` so far (3 %, every 2nd pixel, cell 0.25): 4.53 M points, off the surface 0.262 % of depth (median), worst tenth 2.22 %, 76.4 % of points have cloud within 1 spacing
+  `a1` + correction: 4.13 M, 0.257 %, 1.80 %, 79.9 % · `a2` + 2 %: 3.99 M, 0.246 %, 1.85 %, 79.2 % · `a4` 1 % (NOT the rule's value): 3.58 M, 0.262 %, 1.99 %, 77.7 % (too strict: loses)
+  **`a3` = a2 + every pixel + cell 0.125: 20.47 M points, 0.175 %, 1.80 %, 81.4 %.**
+- **Production form (`job_fuse_fine.sh` -> `fused_fine.npz`, maps fitted on all points, region colour, 32 cells = 4 spacings):** 20,336,316 points.
+  Bundle `owner_land1_thin4`: **`base` = fine (2,494,719 splats, cell 0.0299, budget 4,000,000, 19.9 MB)**, `base_region` = the 10:25 layer
+  (`&basev=region`), `base_dot`, `base_mean`. Browser: default equals the fine shot (0.000), `&basev=region` equals the earlier default (0.000); 56 to 59 fps.
+- **LOOKED AT (`owner_compare/_cloud_fine/v4_sheet.jpg`, `v4_zoom.jpg` = clouds drawn directly; `_base_fine/v4_sheet.jpg` = viewer):** drawn directly the
+  fine cloud is visibly crisper (stove, door, window, far room, edges), with some new small holes; in the viewer the gain is modest (right side
+  clearer, left wall slightly patchier: smaller dots do not bridge sparse spots); **the island top is still unreadable in both** (first clip only).
+- **Tests 11:12:** eleven CPU files 89 passed + 1 skipped (2 new in `test_recon_depth_align.py`), `tsc` exit 0.
+- **Four-clip cameras DONE 11:11 (56 min): 1,599 of 1,600 frames in ONE scene (399 / 400 / 400 / 400), reprojection 0.70 px.** The three new
+  clips are WIDE-lens (focal 438 px against 820 at 960 px width). Full-size twin written: `prepared_full/` 1914 x 1074, 1,599 pictures,
+  train list 800; full picture reduced against the half-size one: shift 0.1 to 0.5 half-size pixels, match 0.93 to 0.97.
+- **Running / armed, all detached:** `make_owner_room4_model` (half size, started 11:13) -> bundle -> `owner_room4` -> `job_cloud.sh` (REWRITTEN: maps +
+  `aligned.npz` for the trainer + `aligned_local.npz` for the cloud) · `after_cloud2.sh` -> `job_full_build.sh` (`owner_room4_full`) + `job_depth_build.sh`
+  (`owner_room4_depth`) · `after_all.sh` -> `job_cloud_fuse.sh` (fine settings, every 2nd photo, every pixel) -> base layers (4,000,000) into every bundle.
+- **NOT judged yet: any four-clip picture.** Use `pose_transfer.py`, `base_versions.mjs`, `blocked_probe.py` + `multi_split.py`.
+- **Trap 11:12 (cost 2 minutes of GPU idle):** a waiter that loops on `pgrep -f PATTERN` is kept alive by ANY process whose command line contains
+  PATTERN, including my own background shells that mention it. Wait on FILES, not on `pgrep -f`; never put a waiter's pattern in another command's text.
+
+## Current state (2026-11-13 10:45 — owner's bar restated; HALF-SIZE training found; full-size four-clip build armed; START HERE, then 10:25)
+- **Owner, 10:35 / 10:38 (angry, and right):** the island was filmed several times in the new clips; no separate clip per object; "stop here"
+  was NOT an instruction to stop. **The bar: every space that was FILMED must look clear when stepping off the path. Spaces not filmed do not matter.**
+- **Found 10:41: every owner scene so far was trained on 960 x 540 pictures** (`make` default `--long-side 1600` halves a 1920 px clip:
+  a quarter of the phone's pixels; `--long-side 1920` keeps it whole). A direct cause of softness everywhere, on the path too.
+- **Overnight hold-out rows read (`holdout_table.py --against depth`):** `sh1` (colour cap) 30.83 / 18.11 / 15.17 dB and `sharp` (sharp frames only)
+  29.92 / 15.02 / 15.48 (every8 / gap / end) are both worse than `depth` (32.35 / 19.45 / 17.29) on every split; neither is kept. `depth` stays the recipe.
+- **Four-clip camera search (`runs/make/owner_room4`, started 10:15):** at 10:44 1,203 of 1,600 frames in ONE scene (clip 1: 182, clip 2: 397,
+  clip 3: 399, clip 4: 226 so far), in a long global adjustment; still running, nothing final.
+- **Armed behind it, all detached (logs in the run folder):**
+  1. `after_cameras.sh`: `make --thin 1.0` (half-size model + bundle) -> `viewer/public/owner_room4` -> `job_cloud.sh` (depth maps, fit, cloud by region) -> base layer.
+  2. `after_cloud2.sh` (replaced `after_cloud.sh`): `owner_tools/prepare_full.py` (NEW: full-size twin of the solved scene from
+     `frames_full/`, same 1,600 picks at 1920 x 1080, lens scaled x2; train list = every 2nd placed picture per clip, fixed before any result)
+     -> queue `job_full_build.sh` (full size + `--thin 1.0 --needle 1.0 --depth-inv`) -> `owner_room4_full`; then `job_depth_build.sh`
+     (same recipe, half size, for the comparison) -> `owner_room4_depth`. `prepare_full.py` prints its own known answers; NOT run yet.
+- **To judge (nothing judged yet):** `owner_tools/pose_transfer.py OLD_BUNDLE NEW_BUNDLE NAME VIEW.json...` carries the owner's saved views into
+  the new scene (tested old-on-old: error 1e-14 spacings); `base_versions.mjs` for shots; `blocked_probe.py` + `multi_split.py` for clumps
+  (the two-clip scene of 11-12 failed that way). Full-size pictures on the card: about 6 MB each, so watch `peak_vram_gib`.
+- **Trap hit 10:43:** `pgrep -f NAME` + `kill` in one command killed the command's own shell (exit 144); the stale waiter did die. Kill by a PID read in a SEPARATE command.
+
+## Current state (2026-11-13 10:25 — colour by REGION built and looked at; four-clip scene building DETACHED; START HERE, then 22:55)
+- **Owner, 10:10: "i prefer grain and I took 3 new videos of the room from each corner and pick the best photo per region instead of per dot".**
+- **Colour by region: built, uncommitted, opt-in.** `depth_fuse --color region` (`color_by_region`, after the `best` cloud): space cut into
+  cubes of `REGION_CELLS` 16 cloud cells (4 camera spacings); every photo scores every region (sum over the region's points it SEES, depth
+  within 3 %, of cos(normal, line to camera) / depth^2); a region's choice also counts `REGION_SHARE` 0.5 x its 6 neighbours' scores; best
+  `REGION_TOP` 4 photos kept; each point takes the pixel of the first of them that sees it, else its old colour. Positions untouched.
+  All three settings fixed before any picture. Cloud file gains `rank`, `photo`. Also: `fuse` / CLI take ONE LENS PER PHOTO (several clips).
+  - Clip (`runs/make/owner_land1_depth/job_fuse_region.sh`, small lane) -> `fused_region.npz`: 9,240 regions; **80.7 % of points take
+    their region's first photo**, 6.0 / 2.9 / 1.8 % the 2nd / 3rd / 4th, 8.6 % keep the old colour; 387 of 392 photos are some region's
+    first; touching regions with the same first photo: 33.6 %.
+  - Bundle `owner_land1_thin4`: `base` = region (default, 1,307,647 splats), `base_dot` = last night's per-dot best (`base_dot.ply`
+    byte-identical to last night's `base.ply`), `base_mean`. Viewer: `?basev=NAME` draws `scene.base_NAME` (`dot`, `mean`); `tsc` exit 0.
+  - **LOOKED AT (`runs/make/owner_compare/_base_region/v4_sheet.jpg`, `v4_zoom.jpg`, `v3_sheet.jpg`; `owner_tools/base_versions.mjs`):**
+    the speckle on the big left wall and floor is mostly gone against per dot, edges stay crisper than the mean; mottled patches remain where
+    regions change photo; **the island top is still an unreadable smear in all three** (no photo of this clip looked down on it).
+    Browser: `&basev=dot` equals last night's shot (0.000); region vs dot 6.43 / 4.09 / 4.37 of 255 at views 4 / 3 / 2. No sharpness number claimed.
+- **Tests 10:23:** last night's eleven CPU files, 87 passed + 1 skipped with the GPU hidden (3 new in `test_recon_depth_fuse.py`: one photo
+  per region with a per-dot control arm; hidden-point + own-lens with a wrong-lens control arm; one lens per photo = one lens for all).
+  `tests/test_cand_table.py::test_manifest_from_real_job_lists_equals_todays_garden_manifest` FAILS when the whole folder is run (benchmark
+  manifest against `runs/` job lists; no file of this work touches it; not investigated).
+- **The three new clips** (`~/Downloads/IMG_1054/1055/1056.MOV`, copied to `data/owner/corners/`; 25 s living room, 29 s INTO the kitchen
+  LOOKING DOWN ON THE ISLAND, 16 s dining end + island from above; landscape, wide lens; sheet `owner_compare/38_corner_clips_frames.jpg`,
+  looked at). Treated as build footage (the owner brought them for this), NOT the sealed pass B.
+- **Four-clip scene, running DETACHED (survives the session):** `runs/make/owner_room4/` = first clip + the three, 400 frames each (1,600).
+  `cameras.sh` (joint camera search, started 10:15, log `detached.log`) -> `after_cameras.sh` (waits, log `after_cameras.log`): `make ... --thin 1.0`
+  (model + bundle through the GPU queue) -> link `viewer/public/owner_room4` -> `job_cloud.sh` (queue: depth maps -> fit -> cloud by region,
+  into `depth/`) -> base layer (1,500,000). **Nothing of it read yet.** To read: `make.json` cameras `per_source` (placed per clip),
+  `after_cameras.log`, then `blocked_probe.py` + `multi_split.py` (the two-clip scene of 11-12 FAILED with opaque clumps: check for them),
+  then LOOK in the viewer: `http://localhost:5391/?bundle=owner_room4`. No depth guidance in this build (`make` has no switch for it).
+- **Still open from last night:** picture job for the `fused` rows (needs the owner's word) · overnight recipe ladder (no go given) ·
+  hold-out table and sheets 36 / 37 / 38 not on the comparison page · three-view / five-camera check not rerun at 1.3 million points.
+
+## Current state (2026-11-12 22:55 — base layer coloured from the ONE BEST LOOK per point: built, a trade of blur for grain; START HERE, then 22:42 / 22:35)
+- **Owner, 22:44: "do it"** (colour the base from the single best photo per point instead of the mean of about 22). Built, uncommitted, opt-in:
+  - `depth_fuse --color best` (`fuse(color=)`, `merge_grid(quality=)`): a kept point keeps its OWN photo's pixel; a grid cube takes the colour of
+    the member with the highest quality = cos(normal, line to its camera) / depth^2; the cloud file gains `quality`. Positions and keep rule
+    unchanged. Rule fixed before looking. `base_layer.thin_cloud(quality=)` picks the same way when thinning; `--name` writes a second layer.
+  - Clip (`runs/make/owner_land1_depth/job_fuse_best.sh`, small lane) -> `fused_best.npz`: 4,527,288 points, **positions identical to
+    `fused.npz` (max difference 0.0)**, 62.67 % kept, colours differ by a mean 20.2 of 255.
+  - Bundle `owner_land1_thin4` now holds `base` (best look, 1,307,647 splats, 11.3 MB) and `base_mean` (mean colours, same points, 11.0 MB).
+    Viewer: `?basev=mean` draws `base_mean` (`tsc` exit 0). Checked in a browser: `&basev=mean` equals the earlier mean-colour shot (0.0),
+    the default equals the best-colour shot (0.0), the two differ by 10.44 of 255; 58 fps.
+- **Result at the owner's fourth view, LOOKED AT (`_owner_view/v4/base_best/compare.jpg`):** variance of the Laplacian 342.7 -> 372.9, mean
+  horizontal step 2.69 -> 3.09. **But the picture shows GRAIN, not readable detail:** neighbouring cubes take different photos, so walls
+  and the worktop are speckled light / dark; colours on the island are more distinct, nothing on it became readable. The numbers count the grain
+  as sharpness, so they do not support "sharper". Not "fixed". Which version reads better is the owner's call (B = layer off, `&basev=mean`).
+- **Tests 22:54:** eleven CPU files, 84 passed + 1 skipped with the GPU hidden (3 new: 2 in `test_recon_depth_fuse.py`, 1 in `test_export_base_layer.py`).
+- **Not rerun at 1.3 million points:** the three-view sheet and the five-filmed-camera identity check of 22:35 (strength is still 0 at a filmed
+  camera by construction). `runs/make/owner_tools/base_shots.mjs OUT owner_land1_thin4` reruns both.
+- **If grain is the complaint next:** pick the best PHOTO per region rather than per cube (neighbouring cubes then share a photo), or blend the
+  two best looks; flat discs along the normals for the blob edges. The island seen from above stays unreadable without footage from above.
+
+## Current state (2026-11-12 22:42 — owner's FOURTH view: "still blurry"; read this block first, then 22:35)
+- **Owner:** `...&pose=-0.5019%2C-2.3912%2C6.8535%2C-3.3597%2C-0.5428%2Cf` "still blurry". Stored `runs/make/owner_compare/_owner_view/v4/`.
+  The view: 26.5 spacings from the nearest filmed camera (`frame_00151.jpg`, aimed 108 deg away), **18.5 spacings ABOVE camera height
+  (the cameras' heights span 3.5), looking 31 deg DOWN onto the island**; 135 filmed cameras aim within 30 deg of it, the nearest 44.9 spacings away.
+- **Two causes, LOOKED AT (`v4/view_as_seen.png`, `v4/cull_facing.jpg`, `v4/base_1p5m/view_as_seen.png`):**
+  1. Mine: the base layer was thinned to 460,212 points (cell 0.78 spacings). The full cloud (4,527,288 points) drawn from the same spot has
+     visibly cleaner walls, floor and far room. **Rebuilt the bundle's base with `--max-points 1500000`: 1,307,647 points, cell 0.0382
+     (half a spacing), `base.spz` 11.0 MB; 57.9 fps (2,358,851 splats, GPU also training).** Left wall and floor cleaner, fewer blobs. This budget
+     was changed AFTER looking at view 4 (the module default stays 500,000). The three-view / five-camera check of 22:35 was NOT rerun at this size.
+  2. Not mine: the island's top and the things on it are a smear in the splat scene (sharp fragments over a blur) AND in the full cloud
+     (grey-white streaks). No setting tried tonight makes that sharp: the phone never looked down on it, the worktop is white and shiny, and the
+     cloud's colour is the mean of about 22 photos.
+- **Next candidates (none built):** base colour from the ONE best photo per point at full photo size with every depth pixel (`depth_fuse` change;
+  targets the blur on well-seen surfaces) · flat discs along the normals · a 30-second clip filmed from above the island (the only fix for this view).
+
+
+<!-- archived 2026-11-13 15:44Z by card-trim.py -->
+
+## Current state (2026-11-12 22:35 — BASE LAYER built in the viewer (plan step 5); START HERE in a fresh session, then 22:27 / 22:16)
+- **Owner, 22:28: "build the base layer in the viewer".** Built, uncommitted, opt-in per bundle, never in `?study=1`:
+  - Export `afterframe/export/base_layer.py` (+ `tests/test_export_base_layer.py`, 3 tests, CPU):
+    `python -m afterframe.export.base_layer --cloud FUSED.npz --bundle BUNDLE [--max-points 500000]` (CPU, about 1 min): cloud thinned on a
+    grid (2x its cell, then 1.25x coarser until under the budget) -> plain round splats (radius 0.6 x 3-neighbour distance, opacity 0.95)
+    -> `base.ply`, `base.spz`, `base_normal.bin` (3 bytes per splat, `pack_dirs`), `scene.json` `base` {...}. Budget fixed before any picture.
+    Done for `owner_land1_thin4`: **460,212 base splats**, cell 0.0597 (0.78 spacings), `base.spz` 4.0 MB; old `scene.json` kept as `scene.json.before_base`.
+  - Viewer `viewer/src/main.ts` (`tsc` exit 0): second `SplatMesh` with its own modifier: each base splat is pushed `BASE_BACK` = 1 spacing
+    away from the eye along its own line of sight (so scene pieces on the same surface draw in front; the base shows where they have faded);
+    not drawn when its normal faces away from the eye (`BASE_FACING` [0, 0.2] on the cosine) or within `BASE_NEAR` [3, 6] spacings; strength =
+    the tidy style's (max of the two fades), `visible = false` at 0. `?base=0` / key **B** off; `T` off turns it off too. Settings fixed before looking.
+- **Checked in a browser, LOOKED AT (`runs/make/owner_tools/base_shots.mjs` -> `runs/make/owner_compare/_base/`, sheet `37_base_layer_three_views.jpg`):**
+  - Five filmed cameras (0, 100, 200, 300, 391): layer off against on **max pixel difference 0.0** (strength 0 there).
+  - Share of the picture that is not haze, off -> on: view 1 77.7 -> 73.4 % · **view 2 35.9 -> 61.6 %** · **view 3 22.4 -> 38.0 %**.
+    (The measure counts pixels unlike the haze colour, so a pale wall reads as haze: it undercounts, most in view 1.)
+  - Views 2 and 3: the island worktop is one continuous surface under the tap / towel roll / statue (those stay sharp in front), island side,
+    floor and far cabinets filled. Soft, blotchy, round blobs along the cloud's edges. View 1: more solid (worktop slab) but blurrier overall: a wash.
+  - 60 fps with the layer on (1,051,204 + 460,212 splats; capped by the screen; GPU also training). Base order check 0.003 units.
+- **Tests 22:34:** eleven CPU files, 82 passed (79 + 3 new). GPU test files last run 22:14 (19 passed, 1 skipped), before this step (no trainer change since).
+- **Known limits / next:** blob edges and softness (try a finer grid or flat discs along the normals: new settings, fix before looking);
+  view 1 needs a look at what the base covers; other bundles need `base_layer` run (and `support_dir`); comparison page has no section for
+  36 / 37 yet; picture job for the `fused` rows still unsubmitted; overnight recipe ladder proposed, not launched.
+
+## Current state (2026-11-12 22:27 — owner's THIRD saved view: the data is there, the viewer does not draw it; read this block first, then 22:16)
+- **Owner, 22:20:** `...&pose=-3.2761%2C-2.9167%2C7.9699%2C2.7888%2C-0.1510%2Cf` "we have footage of this but still ends with a lot of blanks ...
+  the place that I am in was in frame before, so it should have generated spatial data". Stored: `runs/make/owner_compare/_owner_view/v3/`
+  (`view.json`, `view_as_seen.png`, `view_everything_drawn.png`; export check error 0). **The owner is right (measured, pictures LOOKED AT):**
+  - The spot: 55.4 spacings from the nearest filmed camera (`frame_00165.jpg`, aimed 80 deg away), 22 spacings above camera height, 120 from the
+    path's middle. **It was inside the picture in 73 of 392 frames**, from 87 to 210 spacings away (median 161); in 49 of them the photo's own
+    depth surface is within 10 % of the spot, in 24 the photo looked past it, in 0 it was hidden.
+  - Within 20 spacings of the spot: splat scene 4,352 pieces (seen by a median 80 cameras, but over a median 13 deg of directions, so the
+    tidy style counts them as not pinned and fades them) against **44,277 fused-cloud points (median 36 agreeing photos)**.
+  - Picture not haze as the owner sees it: 22.4 %; splat pieces filmed over 60 deg or more: 17 %.
+  - **Fused cloud from the same spot** (`runs/make/owner_tools/cloud_view_cull.py`, new): every point = 98 % covered and USELESS (a beige wall:
+    the eye stands behind a surface filmed from the other side); only surfaces FACING the eye and not within 5 spacings = **50 % covered,
+    worktop one continuous slab, left wall continuous, far room readable, soft** (`v3/cull_facing.jpg`). Right third still a near blur.
+  - Loosening the viewer's pinned bar (`&aimp=5,15`): 22.4 % -> 38.8 % not haze, but what appears is smeared shards
+    (`v3/aimp_5_15/view_as_seen.png`): NOT the fix.
+- **So: plan step 5 (base layer `base.spz` = the fused cloud, drawn where splat pieces are faded) is the fix for "blanks where we have
+  footage", and it needs a facing rule (normal against the eye) and a near cut.** Not built. Cloud start in training (step 4) did not help.
+- Also asked 22:17: an overnight loop. Proposed, NOT launched (no go given): recipe ladder of 7 rungs x 3 splits on top of `depth`
+  (seed repeat for the noise floor, depth weight end 0.1 and 1.0, `--exposure`, `--aa`, `--mcmc --cap 2400000`, `--thin 3.0`), keep bar
+  +0.5 dB on both hard splits, then stack + full build. The picture job (`job_fused_pictures.sh`) is still not submitted.
+
+## Current state (2026-11-12 22:16 — the three `fused` rows are READ; the cloud start does not earn its place; read this block first, then 20:57)
+- **Hold-out table (49 hidden frames per row, dB; `holdout_table.py --against solid` / `--against depth`):**
+  `solid` every8 31.39 · gap 18.17 · end 15.16
+  `depth` every8 32.35 (+0.95, interval +0.68 to +1.25, 43 of 49) · gap 19.45 (+1.28, +1.08 to +1.52, 49 of 49) · end 17.29 (+2.13, +1.82 to +2.42, 49 of 49)
+  `fused` every8 32.75 · gap 19.63 · end 17.24; **against `depth`: every8 +0.41 (+0.10 to +0.76, 32 of 49) · gap +0.18 (+0.01 to +0.35, 38 of 49) ·
+  end -0.04 (-0.14 to +0.05, 24 of 49).**
+- **Cost of the cloud start:** `fused` ends at 2,772,103 / 2,765,805 / 2,666,973 pieces against `depth` 2,394,219 / 2,413,512 / 2,322,086
+  (x1.16 / 1.15 / 1.15) and trains 1308 / 1123 / 1237 s against 827 / 900 / 794 s. The small gains are not clean of "more pieces".
+- **Keep rule (gap AND end better, every8 not worse, pictures agree):** `depth` against `solid`: numbers pass on all three splits.
+  `--init-points` on top of `depth`: FAILS (`end` not better; `gap` interval touches 0). Not a kept step as built.
+- **Pictures LOOKED AT: `gap` only** (`runs/make/owner_compare/36_holdout_gap_solid_depth_fused.jpg`, 5 frames): `depth` and `fused` are both
+  cleaner than `solid` (door edges straight, stove readable at 5 spacings, no pale smear over it); `fused` cannot be told from `depth`;
+  **the island worktop seen from the untrained stretch (22 to 33 spacings) is a white smear in all three**, statue broken, towel roll gone.
+- **NOT done (the owner stopped the job at 22:13; do not submit without their word):** `end` / `every8` sheets and the two saved views
+  from the `every8` models with nothing hidden: `bash runs/make/owner_holdout/job_fused_pictures.sh` through gpuq `--small` (writes
+  `runs/make/owner_compare/_fused/`). So the plan's own test (worktop coherent at the saved views, aim rule OFF) is unanswered for
+  `depth` and `fused`; the `gap` sheet says no. Table not yet on the page (`<!--HOLDOUT-->`, section U).
+- **GPU test files 22:14 (`gpu_tests_a2`, exit 0):** 19 passed, 1 skipped (`tests/test_recon_a2.py` + `tests/test_methods_a2.py`), with the day's trainer changes.
+- **Queue now:** `sharp_gap` running, then `sharp_{end,every8}`, `sh1_{gap,end,every8}`. Full-build script from the cloud prepared, NOT queued:
+  `runs/make/owner_land1_fused/job.sh` (drop `--init-points --init-max` from it for a depth-only full build).
+- **Open question the rows raise:** the cloud start was sampled to 1,000,000 points with stock round start splats; untried: every cloud
+  point, flat splats along the cloud's normals, or a count cap so the piece count stays equal. Each is a new setting to fix BEFORE a score.
+
+## Current state (2026-11-12 20:57 — training FROM the fused cloud is built; `fused` rows queued, NOT read yet; read this block first, then 20:47 / 20:40)
+- **Owner, 20:50: "build training from the fused cloud (train_a2 --init-points)".** Plan step 4, build half: done, uncommitted, opt-in, NOT preregistered.
+- **`train_a2 --init-points FUSED.npz [--init-max N]`** (`load_init_points`, `train(..., init=)`; recorded in `a2_switches` with the
+  counts): the cloud's points (all, or a seeded random sample of N) are ADDED to the camera solve's points, one start splat each,
+  stock sizing. Added, not "instead of" (the plan's wording): the cloud has holes (23 % of the solve's points lie more than one
+  camera spacing from any cloud point), and this way the only change against the `depth` row is extra start points.
+  **Leak guard:** refused when any photo that made the cloud is not a training photo. Run on the real files: the all-frames
+  cloud with the `gap` lists -> "49 of the 392 photos ... not training photos (first: frame_00173.jpg)", exit 1, nothing trained.
+- **Tests 20:56:** 3 new in `tests/test_recon_a2.py` (red first, then green); ten CPU files 79 passed; 9 CPU-only trainer tests passed.
+  GPU test files not rerun yet (`gpu_tests_a2` is in the queue).
+- **Smoke on the clip (small lane, 400 steps, `smoke_fused_init`):** `gap` cloud from its 340 reliable TRAINING photos = 3,757,214
+  points (60.0 % of pixels kept; solve's points: 0.0158 units off its surface, 73.5 % within one spacing); start = 200,000 sampled
+  + 30,739 solve points = 230,739; ran, switches recorded. A smoke, not a score.
+- **Row recipe `fused` (`runs/make/owner_holdout/job_fused.sh SPLIT fused`, which calls `job_cloud.sh SPLIT`: maps -> fit -> cloud,
+  each from the split's training frames only, kept in `depthmaps/SPLIT/`):** `--thin 1.0 --needle 1.0 --depth-inv` +
+  `--init-points --init-max 1000000`. The 1,000,000 was fixed at 20:55 before any `fused` score: baseline rows END at 2.23 to
+  2.41 million pieces. **Read each row's final piece count (`model/metrics.json`) beside its score: a gain must not be "more pieces".**
+- **Queue, reordered 20:55 (normal lane):** `depth_end` (running) -> `depth_every8` -> `fused_{gap,end,every8}` -> `gpu_tests_a2` ->
+  `sharp_*` -> `sh1_*` (those seven were cancelled and re-queued behind the fused rows; same commands; ids in `jobid_*`).
+- **To read (keep rule unchanged):** `holdout_table.py --against solid` and `--against depth` · `holdout_sheet.py OUT.jpg gap solid depth fused`
+  (GPU, LOOK AT it) · both saved views with the aim rule OFF from the `every8` models (`view_render.py`) · if kept: full build
+  (cloud = `runs/make/owner_land1_depth/fused.npz`, all frames) -> bundle -> `support_dir` -> viewer.
+
+## Current state (2026-11-12 20:47 — first depth-guided hold-out row landed; read this, then the 20:40 block)
+- **`depth/gap` (trainer `--depth-inv`, frames 173-221 never trained on): 19.45 dB against `solid/gap` 18.17 dB = +1.28 dB
+  (95 % interval +1.08 to +1.52), better on 49 of 49 frames; abs diff 21.15 -> 18.01.** New baseline row: `solid/end` 15.16 dB.
+- **No verdict yet (keep rule):** `depth/end` running, `depth/every8` pending (it must not be worse), and the `gap` pictures have NOT
+  been looked at (`holdout_sheet.py OUT.jpg gap solid depth`, GPU). Queue after those: `sharp_*`, `gpu_tests_a2`, `sh1_*`.
+- Everything else as in the 20:40 block; next build is still `train_a2 --init-points fused.npz`.
+
+## Current state (2026-11-12 20:40 — plan step 3 DONE: fused depth cloud built and drawn at both saved views; read this block first, then 20:25)
+- **Owner, 20:27: "build the fused depth cloud, then draw it at your two saved views".** Plan = `/home/star/.claude/plans/synthetic-sparking-kite.md`, step 3 + tile D6.
+- **Built (uncommitted, opt-in, NOT preregistered): `afterframe/recon/depth_fuse.py` + `tests/test_recon_depth_fuse.py` (11 tests, CPU).**
+  Every 2nd pixel of every reliable photo's fitted map -> a point; kept if 2 or more photos standing elsewhere (lines of sight meet at
+  5 deg or more) have their own depth there within 3 %, AND more photos agree than see past it (their depth more than 10 % deeper;
+  the see-past half is an addition to the plan's wording, against the smear between an edge and the wall behind); the point moves to
+  the mean of the agreeing photos' positions and colours; merge on a grid of spacing / 4. Settings fixed before any picture.
+  `python -m afterframe.recon.depth_fuse --scene SFM --aligned ALIGNED.npz --out fused.npz [--list TRAIN.txt] [--control RAW.npz]`.
+- **Run on the clip (`runs/make/owner_land1_depth/job_fuse.sh`, small lane, 60 s, peak 1626 MiB) -> `fused.npz`, `fused_raw.npz`
+  (do-nothing arm), `fused_check.txt`:** 392 photos, 14,924,616 pixels, 62.7 % kept (26.4 % too few agree, 11.0 % seen past),
+  4,527,288 points, median 22 agreeing photos, 89 % with 5 or more. Known answer (29,665 sparse points of the camera solve): median
+  0.0147 units off the cloud's surface (0.26 % of their depth), but 23 % lie more than one camera spacing from any cloud point
+  (do-nothing arm: 6 %): **the rule also removed real surface.**
+- **Drawn, LOOKED AT (sheet 35, page section X; `runs/make/owner_tools/cloud_view.py`, full-size tiles in `owner_compare/_cloud/`):**
+  both views show ONE solid room: island + worktop a continuous slab with a clean front edge, walls and window in place; the
+  do-nothing arm is a wall of fog. Picture covered 85 % / 66 % (pinned splat pieces 35 % / 19 %). NOT sharp: soft and lumpy up close,
+  nothing on the island readable, the tap gone, holes in the back wall; worktop-band points within 0.03 units of the best flat plane
+  45 % / 39 % (splat pinned pieces 22 % / 23 %, do-nothing 27 % / 25 %). Decision rule of step 0: D6 is coherent as a shape -> the
+  pictures do pin the worktop, steps 4 and 5 stand; the cloud is a base, not a replacement.
+- **Tests 20:34:** ten CPU files, 79 passed (68 + 11 new). Page: 37 pictures load, 0 failed requests.
+- **Next (plan steps 2, 4, 5):** read the hold-out rows (`holdout_table.py --against solid`; `holdout_depth_gap` running, 9 pending) ·
+  `train_a2 --init-points fused.npz` + test, per-split clouds with `--list` (training frames only), rows `fused` in the normal lane ·
+  base layer `base.spz`. Open question for step 5: a finer grid / every pixel for close-ups (not tried: settings were fixed first).
+
+
+<!-- archived 2026-11-13 03:27Z by card-trim.py -->
+
+## Current state (2026-11-12 20:25 — NEW APPROVED PLAN, steps 0 and 1 done; START HERE in a fresh session)
+- **Owner, 20:12, second saved view** (`...&pose=-1.7169%2C-0.6867%2C4.5688%2C-3.8652%2C-0.1608%2Cf`, stored as
+  `runs/make/owner_compare/_owner_view/view2.json`): "major blanks ... the model is missing the counter top ... not combining pictures to
+  construct an actual proper spatial image". **Plan approved 20:14: `/home/star/.claude/plans/synthetic-sparking-kite.md`
+  ("one solid, coherent scene from all angles"); it replaces the 19:00 plan, whose leftovers are listed at its end.**
+- **The owner was right (measured):** the 20:10 aim rule drew only 5 % / 3 % of the worktop-height pieces at the two saved views,
+  although they were filmed over a median 67 / 68 deg.
+- **Step 0 done, LOOKED AT (sheet 33, `runs/make/owner_tools/view_diag.py`):** with only pieces filmed over 60 deg or more drawn, the
+  things on the island are sharp from the far side; plain colours and rounded shapes change nothing -> the smear is the UNPINNED pieces
+  in front. But the flat worktop itself is patches, not a surface: pinned pieces cover 35 % / 19 % of the picture, and only 18 % / 16 %
+  of the pinned band pieces sit within 0.03 units of the commonest height. Tile D6 (fused cloud) not made yet: it needs step 3.
+- **Step 1 done (viewer, uncommitted, `tsc` exit 0):** the aim fade now applies only to unpinned pieces (`AIM_PINNED_DEG = [30, 60]`,
+  `?aimp=lo,hi`). Worktop band drawn 5 % -> 90 % and 3 % -> 90 %; everything in view 53 % -> 64 % and 47 % -> 61 %; five filmed cameras
+  pixel-identical (0.0); LOOKED AT (sheet 34, page section W): objects back and sharp, the worktop surface still smeared patches,
+  much haze left in view 2. Not "fixed": the plan's test is a coherent worktop with the rule OFF.
+- **Next, in this order (plan steps 2 to 5):** read the hold-out rows (`holdout_table.py --against solid`; queue: `solid_end`,
+  `depth_*`, `sharp_*`, `gpu_tests_a2`, `sh1_*`, all normal lane) · build `afterframe/recon/depth_fuse.py` (+ tests) and draw the cloud
+  at both saved views (tile D6) · `train_a2 --init-points` and the `fused` hold-out rows · base layer `base.spz` in the viewer.
+
+## Current state (2026-11-12 20:10 — tidy style is now AIM-AWARE; depth rows re-queued; read this block first, then 20:00 / 19:40 / 19:30)
+- **Owner, 19:57: "ok go fix it"** (the tidy style did nothing at the saved view because it only measured distance from the path).
+- **Built (uncommitted, `tsc` exit 0):**
+  - Export: `compute_support(..., return_dir=True)` also returns each splat's mean filmed direction; `pack_dirs` / `unpack_dirs`; the
+    bundle step writes **`support_dir.bin`** (3 bytes per splat, `round(127 v) + 128`, same order as `scene.ply`; `support.bin` untouched).
+    Existing bundle: `python -m afterframe.export.support_dir --run RUN --bundle BUNDLE` (GPU, 17 s, about 4.5 GiB: too big for the
+    small lane). Done for `owner_land1_thin4`: recomputed coverage differs from its `support.bin` in 9 of 2,102,408 bytes, by 1.
+  - Viewer `viewer/src/main.ts`: `dirTex`, `aimU`, `eyeU`, `syncAim`; a splat seen from more than half its spread + `AIM_MARGIN_DEG`
+    ([20, 45]) off its mean filmed direction fades out; strength 0 up to pose cost 0.5 and full at 2 (`AIM_COST`; cost = the F key's:
+    spacings + degrees / 10); backdrop haze follows the stronger of the two fades; `mesh.enableViewToObject = true`.
+    Switches: `?aim=0..1`, `?aimm=lo,hi`; `T` / `?tidy=0` turn all of it off; a bundle without the file behaves as before.
+- **Checked, LOOKED AT (sheets 31, 32, page section V; 34 pictures load):** owner's view: smeared foreground and hanging blobs gone,
+  the band filmed from about that direction stays, roughly half the picture is haze; dark share 7.7 % -> 1.7 %; 59 to 60 fps.
+  Five filmed cameras: 5.9 before and after, pixel-identical (0.000). Four stand-back views: little change. No off-path NUMBER for
+  this style (it hides, it does not add). Margins looked at: [10,30], [20,45], [40,70]; default kept, set on one clip.
+- **Tests 20:06:** nine CPU files (export support / bundle meta / cli make / make fast / depth align / shape / sources / ply / budget):
+  68 tests, 0 failed; `test_export_support` has 2 new tests. GPU test files still queued (`gpu_tests_a2`).
+- **Queue mistake, fixed:** the depth rows were submitted at `high`, whose timeout is capped at 900 s, so `holdout_depth_gap` was cut off
+  (exit -15) and the `high` `holdout_depth_end` will be too. Everything is re-queued in the normal lane: `solid_end` ->
+  `depth_{gap,end,every8}` -> `sharp_*` -> `gpu_tests_a2` -> `sh1_*`. **`high` is for jobs under 15 minutes only.**
+  Depth maps for `gap` exist (340 of 343 photos reliable, 3.59 % median on held-back points) and are reused.
+- **Next:** read `depth` against `solid` when the rows land (first about 21:00); other bundles need `support_dir` before the aim-aware
+  style works on them; owner decisions unchanged (commit, defaults, replay mode, AI fill or re-film).
+
+## Current state (2026-11-12 20:00 — the owner's bad view is now a fixed test view; read this block first, then 19:40 and 19:30)
+- **Owner pasted the view (19:50):** `http://localhost:5391/?bundle=owner_land1_thin4&pose=2.3468%2C-0.4757%2C4.1239%2C-2.1825%2C-0.2609%2Cf`.
+  Reproduced and LOOKED AT (`runs/make/owner_tools/owner_view.mjs` -> `runs/make/owner_compare/_owner_view/{view.json,view_as_seen.png,
+  view_everything_drawn.png}`; export check on filmed camera 120: position and aim error 0).
+- **What that view is (measured):** 0.80 camera spacings from filmed camera `frame_00118.jpg`, i.e. ON the path, but aimed 116.6 deg
+  away from that camera's aim; none of the 23 filmed cameras within 15 spacings aims within 97 deg of it; the closest aim anywhere is
+  `frame_00167.jpg` (3.6 deg off), 46 spacings away. The viewer's explore view is 91 deg wide against the phone's 60 x 36 deg.
+  **The tidy style was at strength 0 there: it keys on distance from the path only, not on the aim. Design gap, not yet fixed.**
+- **Rendering that view from any trained model:** `runs/make/owner_tools/view_render.py OUT.jpg _owner_view/view.json [--ref PNG]
+  LABEL=RUN_DIR ...` (GPU). Check: direct render of the full model against the browser screenshot of the same scene, same framing,
+  8.6 of 255 apart (path line and packing included), LOOKED AT (`_owner_view/check_thin4.jpg`).
+- **Baseline rows so far (`solid`):** every8 31.39 dB · gap 18.17 dB (by distance to the nearest trained camera: 0-2 spacings 27.04,
+  2-6 21.36, 6-12 19.57, 12 and up 16.50 dB; mean abs diff median 24.5). `end` still queued behind the three depth rows.
+- **Next builds, in order:** (1) read `depth` against `solid` (table + `holdout_sheet.py` + `view_render.py` with the `every8` pair, which
+  is closest to a full model); (2) make the tidy style aim-aware: export each splat's mean filmed direction (`afterframe/export/support.py`
+  already computes it in its spread pass) to a NEW file beside `support.bin`, fade a splat when the ray onto it is outside the range it
+  was filmed from; (3) the rest of plan step 1.
+
+## Current state (2026-11-12 19:40 — depth guidance built and queued; read this block first, then the 19:30 block)
+- **Owner, 19:27: "keep going, build the depth guidance next".** Built (uncommitted, opt-in, NOT preregistered):
+  - `afterframe/recon/depth_align.py`: fits each photo's depth map to the camera solve's sparse points, one scale + offset per photo in
+    INVERSE depth (the reference Gaussian-splatting code's form), by robust least squares (ours), and marks a photo not reliable
+    (10 or fewer points, flat, scale outside 0.2x to 5x the median, or over 10 % off on held-back points; bar set before any score).
+    **Known-answer check on the clip (MapAnything maps on disk, fit on every second point, checked on the others): 3.71 % median
+    depth error, worst tenth 6.50 %, 392 of 392 reliable** (the reference's median / spread matching: 4.97 %, 11.13 %, 49 photos over 10 %).
+  - `train_a2 --depth-inv ALIGNED.npz [--depth-inv-weight 1.0 --depth-inv-final 0.01]`: L1 between rendered and map inverse depth, weight
+    falling geometrically 1.0 -> 0.01 (`inverse_depth_render`, `depth_inv_weight`, `depth_inv_loss`, `DepthInv`; in `a2_switches`).
+    Also `--sh-max N` (`sh_degree_at`). The older `--depth-prior` (correlation form) is untouched.
+  - Tests: `tests/test_recon_depth_align.py` (4, CPU) + 5 new in `tests/test_recon_a2.py`; 12 selected passed at 19:36 (one on the GPU).
+    400-step smoke run of the full trainer path with the term: ran, switches recorded.
+- **Depth hold-out rows queued at HIGH priority** (`runs/make/owner_holdout/job_depth.sh SPLIT TAG`): MapAnything maps from the split's
+  TRAINING frames only (`depthmaps/SPLIT/`, so no test picture feeds them) -> fit -> baseline recipe + `--depth-inv` -> score.
+  Queue order now: `holdout_solid_gap` (running) · `holdout_depth_{gap,end,every8}` · `holdout_solid_end` · `holdout_sharp_*` ·
+  `gpu_tests_a2` · `holdout_sh1_*`. **First row read: `solid/every8` 31.39 dB, mean abs diff median 3.8 (49 frames, 1.1 spacings).**
+- **To read the rows:** `PYTHONPATH=$PWD .venv/bin/python runs/make/owner_tools/holdout_table.py --against solid` (paired per-frame
+  difference with a 95 % interval) and `runs/make/owner_tools/holdout_sheet.py OUT.jpg SPLIT solid depth` (GPU, pictures to LOOK AT).
+  Keep rule: `gap` / `end` better, `every8` not worse, pictures agree. Then put the table at `<!--HOLDOUT-->` in page section U.
+- **Other depth source if this one does not help:** `.venv-da3` exists (DA3-BASE, Apache; `docs/PINS_DA3.md`, `afterframe/poses/ff_da3.py`);
+  its maps would go through the same `depth_align` check first. Research brief (19:24): reference recipe uses Depth Anything V2 Large
+  (non-commercial weights); evidence that capping colour terms helps off-path views is weak (one sparse-view paper).
+
+## Current state (2026-11-12 19:30 — plan "sharp and readable off the path": step 0 built, hold-out runs queued; read this block first)
+- **Owner, about 19:00, with a second screenshot: off the path the middle block is "trash ... blurry and unreadable" although it was
+  filmed "in 360".** Approved plan: `/home/star/.claude/plans/synthetic-sparking-kite.md` (step 0 measure, step 1 five fidelity runs,
+  step 2 second clip, step 3 owner decisions). All new behaviour opt-in.
+- **Step 0.1, viewer (uncommitted, `tsc` exit 0): key `P` writes the view into `?pose=` and copies the address; `?pose=` is loaded on
+  start** (`snap,I` or `x,y,z,yaw,pitch,w|f`; not in the study viewer). Checked in a browser (`runs/make/owner_tools/pose_check.mjs`,
+  `owner_compare/_pose`): reopened view 0.00007 units off, picture 0.129 of 255 from the saved one (same page twice: 0.000), LOOKED AT.
+  **Still needed from the owner: the address of the bad view (press P) and which scene it was.**
+- **Step 0.3, coverage (`runs/make/owner_tools/coverage_map.py` with the system `python3`, `loop_coverage.py`; page section U):**
+  camera POSITIONS go 353 deg round the middle of the path's loop, but that middle was inside the picture in 75 of 392 frames (19 %),
+  all from one 44-deg wedge; aim-to-middle angle median 72 deg. Solid splats inside the loop by height against the cameras:
+  0.3 to 1 unit below: spread median 85 deg (46.6 % over 90) · within 0.3: 64 deg · more than 1 unit below: 17 deg (36.0 % under 10).
+  **This corrects the plan's "a pass-by, not a 360 orbit": the owner did walk round it; the camera looked along the walk.**
+- **Step 0.2 / 0.4, hold-out score (`runs/make/owner_tools/holdout_lists.py`, `holdout.py`, `holdout_table.py`; data in
+  `runs/make/owner_holdout/`):** three splits of the 392 frames, 49 test frames each: `every8` (off-path ratio 1.12, the guard) ·
+  `gap` (frames 173-221 never trained on, ratio 17.83) · `end` (frames 352-400, ratio 5.23). Rows = `TAG/SPLIT/holdout.json`
+  (per frame: abs diff 0..255, PSNR, spacings and angle to the nearest TRAINED camera). Table: `holdout_table.py --against solid`.
+- **GPU queue (normal lane, `tools/gpuq.py`), in order:** `holdout_solid_{every8,gap,end}` (baseline = `--thin 1.0 --needle 1.0`) ·
+  `holdout_sharp_{gap,end,every8}` (step 1.1: same recipe, training frames under half the median sharpness left out: bar 213.7,
+  62 to 74 of 343 dropped; `lists_sharp/`, bar fixed before any score) · `gpu_tests_a2` (the GPU test files, once). About 16 min each.
+  New rows: `bash runs/make/owner_holdout/job2.sh LISTS_DIR SPLIT TAG [trainer flags]` through gpuq.
+- **Running in the background of this session:** a researcher agent (depth-prior form and model, colour-term cap; steps 1.3 / 1.4).
+- **Keep rule (plan):** a step counts only if `gap` / `end` improve and `every8` does not get worse, AND the looked-at view agrees.
+- **Next:** read the six rows · step 1.2 full size + `--aa` (needs a fair comparison across the two camera solves) · 1.3 depth guide ·
+  1.4 colour cap · 1.5 packing loss · step 2 two-clip clumps.
+
+
+<!-- archived 2026-11-13 01:04Z by card-trim.py -->
+
+## Current state (2026-11-12 18:50 — tidy style now fades to a HAZE of the scene's colour, not to black; read this block first)
+- **Owner, about 18:45, with a screenshot of a 1,500,000-splat (fog-like, `make`-built) scene: "there still a lot of black".** Cause: the
+  tidy style faded weakly seen splats into a BLACK backdrop; in a scene whose surfaces are fog-like that leaves everything half
+  see-through and sooty. Measured on `owner_land1` at three stand-back views: share of the picture darker than 30 of 255 =
+  46 %, 60 %, 66 %.
+- **Fix (viewer, uncommitted, `tsc` exit 0):** the backdrop goes from black (strength 0, at a filmed camera) to the scene's own
+  average colour (opacity-weighted mean of a 4,000-splat sample; strength 1). Same three views: 0.7 %, 0.8 %, 0.4 % dark. LOOKED AT
+  (sheet 30): no black; the well-filmed middle stays, the rest dissolves into light haze and looks washed out rather than sooty.
+  At the five filmed cameras the picture is unchanged (5.9 with and without, `owner_land1_thin4`). `?haze=0` keeps black;
+  `T` / `?tidy=0` still turn the whole style off. One flat colour: nothing is invented, and view "honest" is untouched.
+- **Honest limits:** the haze hides the black, it does not add the missing room; fog-like builds lose more to the fade than the
+  solid-wall build (`owner_land1_thin4`), so solid walls + tidy is the better pair. Constants still set on one clip.
+
+## Current state (2026-11-12 18:30 — multi-source MODELS read: clip + photos holds, two clips together does NOT; read this block first)
+- **The queue drained at 18:20; every owner build is done.** Per-source check = `blocked_probe.py` (trained model against each of its
+  own pictures, 0 to 255) split by `multi_split.py`; pictures LOOKED AT (sheet 29, page section T).
+  - **Clip + 57 stand-in photos (`owner_multi_stills`): holds.** Clip cameras median 3.3 (p90 4.3, max 6.4), photo cameras median 3.3
+    (p90 4.7, max 6.2), 0 blocked cameras; in the viewer a clip camera 6.1 and a photo camera 5.8 from its own picture, and the
+    pictures agree. Limit of the claim: the photos are cut from the SAME clip (same light, same moment), not independent photos.
+  - **Two clips together (`owner_multi_two`): FAILS as a scene.** Cameras joined (649 of 800) but the model has opaque clumps:
+    median 5.6, p90 10.4, max 51.0; 33 of 649 cameras have over 20 % of their picture covered by something nearer than a tenth of
+    their median depth; first clip 5.2 median (alone 3.3), upright clip 6.5 (p90 19.5). Viewer: 15.0, 8.4, 6.4, 34.2, 9.9 at five
+    cameras; blurred clumps over a third to a half of three of them. Cause NOT diagnosed. Untried: `--exposure` (the clips differ in
+    brightness), dropping the upright clip's 1.78x blow-up (turn instead of crop), `--thin`.
+- **Three bugs found by these scenes, fixed (uncommitted):** (1) `afterframe/export/support.py` spread pass asked for 4.84 GiB in one
+  allocation at 649 cameras and the bundle job died: its chunk now shrinks with the camera count (`SPREAD_BUDGET`), same answer
+  (test added); the 649-camera bundle then built. (2) `make` re-reported a failed bundle job for ever instead of submitting a new
+  one, even with `--force`: `run_bundle_stage` now resubmits after a recorded failure (test added). (3) the viewer snapped every
+  camera with the FIRST camera's lens: a photo camera read 40.1 from its own picture, 5.8 with each camera's own `K` (`fovOf`).
+- **Other builds, five standard cameras in the viewer (new draw order; first build 5.4):** `owner_land1_one` 7.7 · `owner_land1_fast2`
+  7.6 · `owner_land1_thin3` (thin + exposure) 8.1 · `owner_land1_thin4` 5.9. The one-search and fast builds are trained on the
+  cameras stage's own undistorted pictures while this score compares with the first build's frames, so 7.6 / 7.7 is NOT yet a fair
+  quality reading (both also come out darker: -3.4 / -3.8). Training alone took 612 s (one search) and 625 s (fast) against the
+  first build's 375 s model stage; not explained. NOT read: fast2 beside the quick pan (frames 310, 340), `owner_land1_n50` / `_n100`
+  (bundles exist, not linked), any stand-back view of these.
+- **Tests at 18:28:** nine CPU test files passed (the eight of 17:41 + `test_export_support`), `tsc` exit 0. GPU tests NOT rerun today.
+- **Uncommitted, all of today:** multi-source intake · `--needle` / shape limit inside `--thin` · viewer: draw order, per-camera lens,
+  tidy style, pixel density · support memory fix · bundle-retry fix. **Owner's open decisions:** commit · tidy style as default
+  (walk it, key T) · study viewer's draw order · solid walls as default · replay mode (recommended 17:25, no answer yet).
+
+## Current state (2026-11-12 18:06 — "tidy" viewer style: white blobs and fringe gone off the path, at the price of more black)
+- **Owner, 17:50: "just fix the white blobs and noise ... at least clean them up or put it in a style where noise is less apparent"**
+  (and: "I still feel like the vid I gave was sufficient", so no re-filming was proposed).
+- **Cause of the white blobs measured in the viewer** (`runs/make/owner_tools/rule_probe.mjs`, retrained scene `owner_land1_thin4`,
+  stand-back view from frame 352, blob = pixels over 240 in the crop x 870-1030, y 180-270): 1,247 px with everything drawn ·
+  hidden completely when splats seen from under 10 deg of direction spread are not drawn (364 px at 8 deg) · the NUMBER of cameras
+  makes no difference (1,160 px left when splats seen by fewer than 8 cameras are hidden). So they are pieces many cameras saw,
+  all from almost the same direction: their distance was never pinned down. (Not clipped-white clusters near the path: the large
+  bright clusters in the model sit 40 to 82 spacings away, at the far walls.)
+- **Built (viewer, uncommitted, `tsc` exit 0): the "tidy" style, default outside `?study=1`.** As the viewer leaves the filmed path
+  (starts 1 camera spacing off, full at 4) splats fade out by direction spread (0 at 10 deg, full at 14) and by camera count (0 at
+  2, full at 5) into the black background; AT a filmed camera the strength is 0. `T` key or `?tidy=0` turns it off; test switches
+  `?soft=0..1`, `?sh=0..3`. Constants `SOFT_SPREAD_DEG`, `SOFT_VIEWS`, `TIDY_SPACINGS` in `viewer/src/main.ts`, set on this ONE clip.
+- **Checked, LOOKED AT (sheet 28, page section S):** five filmed cameras 5.9 with and without the style (identical row in
+  `bright_split.py`) · blob 1,247 -> 0 px in the measured view; in the four stand-back views the blob is gone in three and a small
+  fragment is left in the fourth; the spiky fringe is gone in all four · price: in the measured view the share of the picture
+  darker than 8 of 255 goes 7.7 % -> 30 %: near cabinets, near wall and floor that were only seen at a glancing angle drop out,
+  with jagged edges. The middle of the room stays. A trade, not a pure gain; no off-path number exists.
+- **Tried and dropped:** plain colours off the path (no view-dependent terms): colourfulness 12.31 -> 12.15, blob unchanged. The
+  existing "clean" view (under 3 cameras or under 5 deg): removes the fringe, keeps the blob (1,127 px).
+- **Still open from earlier today:** multi-source models (queue; `wait_queue.sh` waiter) NOT read · replay mode recommended, not
+  started · owner decisions: commit · study viewer's draw order · solid walls as the default.
+
+## Current state (2026-11-12 17:45 — walls: streaks fixed in the viewer, long spikes removed by a length limit that is now part of `--thin`)
+- **Both spike experiments read, LOOKED AT (sheet 27, page section R).** Same scene, same stand-back spots (4.6 / 14.3 and 3.9 / 6.6
+  spacings from the nearest camera):
+
+  | scene | splats longer than a tenth of the scene scale | longest | all 392 filmed cameras, median (`probe.json`) | viewer, five cameras |
+  |---|---|---|---|---|
+  | thin run 2 (solid walls) | 814 | 78.1 | 3.73 | 6.0 |
+  | `owner_land1_thin2_trim` (limit applied after training) | 0 | 0.41 | 4.44 | 6.4 |
+  | `owner_land1_thin4` (`--thin 1.0 --needle 1.0`) | 10 | 2.63 | 3.75 | 5.9 |
+
+  Trim: spikes gone in all four views; on the path +0.68 median, 72 cameras worse by more than 1.0, none by more than 3.0.
+  Retrain: no camera worse by more than 1.0 (max +0.72); the LONG spikes are gone, a fringe of SHORT spikes is left along the top
+  (pieces within the limit: up to 0.41 units long at ratio 10), the two white blobs beside the window are smaller, not gone;
+  695 splats still over the limit (10 by more than 2x). Training 989 s against 766 s for thin run 2 (cause not isolated; the
+  limit sorted 2.3 M rows every step, since replaced by max / min, not re-timed). No off-path NUMBER exists (no held-out photos
+  off the path), so this is "looked at", not "works".
+- **Wired in (uncommitted): `make --thin W` now also trains with the limit** (`cli.THIN_NEEDLE = 1.0`, in the model stage key, so an
+  old `--thin` build counts as stale). Tests at 17:41: the eight CPU test files (the seven of 15:36 + `test_recon_shape`) all passed, 69 tests, `tsc` exit 0.
+  GPU tests (`test_recon_a2`) NOT rerun today.
+- **Next for the walls, if pursued:** tighten the limit for the short fringe (ratio 10 -> 4, or size cap 5 % -> 2 %: one 16-minute run
+  each, tuned on one clip) · the white blobs are a different fault (bright patches in front of the window; not long, not thin).
+- **Owner asked 17:25 "what are we lacking that make this true braindance and what can we achieve right now".** Answered with a gap
+  table. Facts checked: the viewer has no timeline / playback / sound / headset code; `frames.json` has a time per frame and the
+  bundle a camera per frame; both clips carry AAC stereo plus a 4-channel track this ffmpeg lists as "unknown". Recommended:
+  REPLAY MODE in the viewer (play / pause / scrub along the filmed path with the clip's sound, step out and back in). Not started:
+  the owner has not said yes.
+- **Queue at 17:40:** `make_clip_plus_stills_model` running; then `owner_land1_one`, `two_clips`, `owner_land1_fast2`, the n50 / n100
+  bundles. `owner_land1_thin3` finished (not read). Waiter `wait_queue.sh` (this session) fires when all are done; the 15:45 block's
+  "When they are done" list is still the plan, with `runs/make/owner_tools/multi_split.py PROBE.json RUN_DIR` for the per-source split.
+
+## Current state (2026-11-12 17:15 — "fix the walls": the pastel streaks were the viewer's drawing order, fixed; spikes being worked on)
+- **Owner, 16:55: "fix the walls".** Read as: solid walls WITHOUT the pastel streaks on the path and without the spikes / blobs off it.
+- **Cause of the streaks found and fixed (viewer, uncommitted, `tsc` exit 0):** the trainer blends splats in order of depth along
+  the view axis; the browser library's default orders by distance from the eye (`sortRadial: true`). `viewer/src/main.ts` now
+  passes `sortRadial: false` outside `?study=1` (`?sort=radial|z` overrides; the study viewer is unchanged, the owner decides).
+  Five cameras against the real frame (`bright_split.py`), before -> now: first build 6.3 -> 5.4 · solid walls (thin run 2)
+  8.6 -> 6.0 · full size 6.5 -> 5.8 · full size + solid walls 8.7 -> 6.3. LOOKED AT (sheet 25): streaks gone, number and picture
+  agree. `?ext=1` (full-precision splat centres in the library, twice the splat memory) gives a further 0.2 and stays opt-in.
+  NOT checked: whether turning on the spot flickers more with the trainer's order (the library says radial is steadier).
+- **So the 16:47 verdict below is corrected:** the solid-wall rule costs 0.5 to 0.6 on the path, not 2.2 (page sections P, Q).
+- **Where the rest of the on-path loss sits (`runs/make/owner_compare/_attr`, direct renders, five cameras):** trained model 2.9
+  (first) / 3.7 (solid) -> packed file drawn by the trainer's rasteriser 4.5 / 5.5 -> browser 5.4 / 6.0. So packing costs 1.6 to
+  1.8 (it drops splats under 1 px of total contribution, 47 % kept, and the file format rounds), the browser now only 0.5 to 0.9.
+- **Off the path the new order changes little (sheet 26): the spikes and white blobs are in the scene.** Measured in thin run 2:
+  814 splats longer than a tenth of the scene scale, the longest 78 units in a room about 10 across, all opaque; the library
+  prunes oversized splats only during the first 15,000 of the 30,000 steps. 48,363 of 2,273,154 splats are over the new shape
+  limit (first build 35,321).
+- **Built (uncommitted): `afterframe/recon/shape.py`** (limit: longest axis at most max(10 x middle axis, 1 % of the scene scale),
+  no axis over 5 %; `needle_loss`, `trim`), `train_a2 --needle W` (opt-in, recorded in `a2_switches`), `tests/test_recon_shape.py`
+  (6 passed; 68 passed across the CPU files at 17:12). NOT yet wired into `make`.
+- **Two experiments queued at NORMAL priority (in front of the owner's own low-lane builds; no benchmark job is waiting):**
+  `runs/make/owner_land1_thin2_trim` (the limit applied to thin run 2 AFTER training, then packed; viewer name
+  `owner_land1_thin2_trim`; `probe.json` = all 392 filmed cameras against the untrimmed model) and `runs/make/owner_land1_thin4`
+  (thin run 2 retrained with `--thin 1.0 --needle 1.0`; viewer name `owner_land1_thin4`). Background waiters of this session
+  take pairs + stand-back pictures into `runs/make/owner_compare/_walls/{z_trim,zb_trim,z_thin4,zb_thin4}`; if the session is
+  gone: `shot_pairs.mjs` / `shot_back.mjs` by hand ("0,15,30", frames 352 and 50), compare with `_walls/zb_thin2`.
+
+## Current state (2026-11-12 16:47 — full size + solid walls read; verdict corrected in the 17:15 block)
+- **`owner_land1_full_thin` finished 16:43, LOOKED AT (sheets 23, 24; page section P):** on the path the viewer picture is 8.7 from the
+  real frame against 6.5 for plain full size (`bright_split.py`, five cameras; thin run 2 8.6, first build 6.3), and the picture
+  agrees (pastel streaks on plain walls, counter, fridge). Standing back it looks like thin run 2, not better (its stand-back spots
+  are near, not identical: own camera solve, 5.2 / 13.5 and 4.0 / 5.8 spacings from the nearest camera). So full size does not
+  buy back the solid-wall rule's on-path cost: not a candidate for the quality setting.
+- **Queue at 16:45:** the benchmark's low-lane jobs are no longer listed as pending; `make_owner_land1_n50_model` running, then n100,
+  `owner_land1_thin3`, `clip_plus_stills`, `owner_land1_one`, `two_clips`, `owner_land1_fast2` (each `make` then queues its bundle).
+- **Ready for the multi-source read:** `runs/make/owner_tools/multi_split.py PROBE.json RUN_DIR` splits `blocked_probe.py` rows by
+  source. The 15:45 block's "When they are done" list is still the plan.
+
+
+<!-- archived 2026-11-12 23:06Z by card-trim.py -->
+
+## Current state (2026-11-12 15:45 — multi-clip + photo intake built and camera-checked)
+- **Owner, 14:50: "keep improving on the current spatial model and processing and build the multiclip and photo intake".**
+- **Built (uncommitted), 62 tests passed in 7 CPU test files at 15:36, `tsc` exit 0 (GPU tests NOT rerun: a benchmark job was on the card):**
+  - `tools/afterframe make SOURCE [SOURCE ...] --out DIR`: each source is a clip or a folder of photos of the SAME place. One video alone
+    is the old path with the old keys. Code: `afterframe/ingest/sources.py` (new: `extract_sources`, `extract_photos`, `prepare_sources`,
+    `CanvasMap`, `weak_frames`), `afterframe/poses/sfm.py` (`run_sfm(groups=, pairs=, pairing="list")`, `source_pairs`, `MAX_LISTED` 1600,
+    `MAX_PAIRS` 120,000; the default call is unchanged), `afterframe/cli.py`, tests `tests/test_ingest_sources.py`.
+  - Rules: a camera per source (photo folder: one per picture size / lens) · every picture written at the FIRST source's size, other
+    shapes scaled to cover it and cropped around the centre (share kept is recorded; warning under 60 %) · up to 400 pictures every
+    pair is matched, above that the pair net (inside a clip next 20 frames, inside a folder every pair, every 8th frame + every photo
+    tied across everything) · `--max-frames` is per clip, 1,600 pictures in all, 400 photos per folder · the model is trained on that
+    ONE camera result (no second baseline-style search).
+  - HEIC photos: read through a separate helper environment `third_party/envs/heif` (pillow-heif 1.8.1, `docs/PINS_HEIF.md`); without it
+    one refusal sentence. ffmpeg is NOT a fallback (it ignored the stored turn of a synthetic file). No real iPhone HEIC tested.
+  - New `make` switches, all opt-in: `--one-search` (train on the cameras stage's result), `--exposure`, `--thin WEIGHT` (both use the A2
+    trainer and imply one search). `--fast` now leaves out frames resting on under 15 % of the median point count
+    (`FAST_MIN_POINTS_SHARE`, set on this ONE clip).
+  - Viewer: draws at the screen's own pixel density (capped at 2) outside `?study=1`; checked on a simulated 2x screen (canvas 2576 x 1340).
+- **Camera checks on real footage (CPU only; everything under `runs/make/owner_multi/`, scripts `multi_try.py`, `multi_stills_cmp.py`,
+  `multi_reproj.py` in `runs/make/owner_tools/`, run with `PYTHONPATH=$PWD`):**
+  1. The sideways clip cut into two "sources" (`half_net`, pair net, 8,711 pairs): 399 of 400 placed in 220.7 s; against the trusted
+     one-camera result centre error median 0.7 % of the path, max 1.6 %; rotation median 0.32 deg, max 0.60 deg; the two lenses came out
+     as 815.88 and 815.27 px (one-camera result 816.54).
+  2. Clip + a folder of 57 stand-in photos (4:3 middles of full-size frames of the same clip; `clip_plus_stills`): 389 of 397 placed
+     (clip 334 / 340, photos 55 / 57). Each photo against the trusted camera of the same frame: centre median 0.54 %, max 1.32 %;
+     rotation median 0.10 deg, max 0.53 deg. Photo lens 1,627.99 px against 2 x 815.67 = 1,631.34 (0.2 % apart). Fit keeps 74.5 %.
+  3. The two clips on disk together (`two_clips`: `land1/IMG_1053.MOV` first, `passA/IMG_1052.MOV` second, 400 frames each, net 20,336
+     pairs, 647 s): **649 of 800 in ONE scene: sideways clip 391 / 400, the upright clip 258 / 400 (alone its best piece was 204).**
+     Lenses 814.6 and 815.0 px. Left-over pieces of 2, 11, 30, 52, 27 frames. The upright clip keeps only 31 % of each picture
+     (upright into a sideways frame), scaled 1.78x.
+  4. Written picture against written camera (`reproj.json` in each run): medians 0.48 px (clips), 0.43 px (photos), 0.87 px (the upright
+     clip at 1.78x); camera file and fit identical.
+- **Fast mode, cause of the ghosts measured:** against the trusted cameras the all-at-once result is up to 7.85 % of the path and 9.8 deg
+  off on the frames beside the quick pan (318-326, 335-337); the 18 shared frames under 150 points hold every frame over 1.16 %.
+  With the 15 % rule (`runs/make/owner_land1_fast2`): 374 of 400 kept, frames 312-337 left out, camera search 131 s. Model queued.
+- **NOT done, so no "works" claim for the intake yet:** no multi-source MODEL has been trained or looked at (the claim gate has the
+  camera numbers only). Limits known now: a source filmed the other way round is cropped to about a third (turning it instead needs
+  the per-picture turn carried into the bundle's "up" estimate and the frame display) · the viewer scales its padding with the first
+  camera's focal only · brightness differences between sources untested.
+- **In flight, all LOW lane behind the benchmark's jobs, all detached (setsid) and linking themselves into `viewer/public/` when done**
+  (`detached.log` + `make.json` in each folder; at 15:38 `ref_seed_noise_garden_s1` was running, `make_make_model` next):
+  `owner_land1_full_thin` (job `20261112-190428-1ee26e`; waiter of the old session, else `after_job.sh` + `shot_back.mjs` by hand) ·
+  `runs/make/owner_land1_n50`, `..._n100` · `owner_land1_thin3` (`20261112-201128-0d448b`, `--exposure --thin 1.0`, links itself) ·
+  `runs/make/owner_multi/clip_plus_stills` -> viewer name `owner_multi_stills` · `runs/make/owner_multi/two_clips` -> `owner_multi_two` ·
+  `runs/make/owner_land1_fast2` -> `owner_land1_fast2` · `runs/make/owner_land1_one` (`--one-search` on the first build's own frames and
+  cameras) -> `owner_land1_one`.
+- **When they are done (next session):** per-camera error by source: `blocked_probe.py OUT.json runs/make/owner_multi/<run>/model/model`
+  (GPU, small) and split the rows by `frames/frames.json` `source` (photos / second clip must not be worse than the first clip's
+  frames) · pictures: `shot_pairs.mjs` / `shot_back.mjs` with the new viewer names, LOOK · fast2 against sheet 18 (frames 326, 330
+  are no longer trained on: compare 310 and 340) · `owner_land1_one` against `owner_land1_c1` (same cameras stage, 392 s less work).
+- **Owner's open decisions (unchanged + new):** commit · keep the viewer fix · solid walls · full size as the quality setting ·
+  re-film · NEW: whether to turn sideways sources instead of cropping (needed before an upright clip or upright photos are useful).
+
+## Current state (2026-11-12 12:35 — every owner-clip run is read)
+- **Page:** `runs/make/owner_compare/index.html`, sections A-N, 22 pictures (checked). Viewer names live on port 5391: `owner_land1_c1`
+  (first build, the reference), `owner_land1_thin2`, `owner_land1_fast`, `owner_land1_full`. All pictures below use the FIXED viewer
+  drawing; the reference shots are `runs/make/owner_land1_c1/shots_pad` (five cameras: mean absolute difference 6.3 by
+  `bright_split.py`, 6.8 by the 1280 x 720 crop).
+- **Thin run 2 (`runs/make/owner_land1_thin2`, `--thin 1.0` with the saturating penalty, no exposure), LOOKED AT (sheets 19, 20):**
+  blocked cameras 0 of 392 (run 1: 13) · thickness median 1.6 % near anchors, 1.5 % on plain surfaces (first build 22.0 %) · depth
+  against SfM points median 1.4 %, 7.4 % over 10 % off (first build 7.6 % / 36.5 %) · direct render against the real frame median 3.7
+  (first 3.2). In the viewer on the path it is WORSE: 8.6 against 6.3 (pastel / yellow mottling on plain surfaces). Off the path the
+  pictures are NOT better: camera B equal at 0 / 10 / 20 spacings; camera A at 10 spacings worse (that position is behind a wall:
+  the foggy wall showed the room through it, the solid one does not). **Number and picture disagree, so no "works" claim.** The
+  sideways-shift test walks through walls; a fair off-path test (hold out part of the path, or positions the collision grid allows)
+  does not exist yet. The owner was given both links to walk.
+- **Fast mode (`runs/make/owner_land1_fast`), LOOKED AT (sheet 18): not ready as a default.** Own work 10 + 132 + 661 + 28 s = 13.9 min
+  against 9 + 364 + 392 + 382 + 16 s = 19.4 min (training 661 s against 382 s: at least the first 114 s lost to a GPU pytest of
+  mine on the same card, the rest unexplained). Five standard cameras 7.5 against 6.8. Beside the quick pan it is worse: frame 326
+  15.8 against 4.2 with ghost content from the next stretch, frame 330 14.3. Cause measured: the global mapper placed all 400
+  frames, frame 327 on 5 points, 326 on 44, 328 on 39 (median 995); the incremental mapper had left 327-334 out. Next step if
+  pursued: in fast mode drop frames that see too few points and re-solve, OR keep only the safe half (one camera search with the
+  exhaustive + incremental result: 756 -> 364 s, cameras as before); either needs one run and a look.
+- **Packing is NOT slow:** the bundle job's own time is 16 s (first build) and 28 s (fast), from its log's first and last write; the
+  755 / 820 s in `make.json` are queue wait. (The contribution-order bundle of thin run 2 took 3 min beside two other GPU users.)
+- **Full size (`runs/make/owner_land1_full`, bundle `owner_land1_full_c1`), LOOKED AT (sheet 21): visibly sharper on the path**
+  (reflections, edges, leaves), 6.4 against 6.8; cost 14 + 1,714 + 1,359 + 961 s = 67 min of own work, 383 of 400 frames placed.
+- **Attribution, exposure-only build (`runs/make/owner_land1_exp`, diag read 12:37):** thickness median 12.2 % near anchors, 11.7 % on
+  plain surfaces (first build 22.0 %, thin run 2 1.5 %). So the exposure model alone removes about half of the fog (part of the
+  fog was the scene absorbing frame-to-frame brightness changes), without helping the match to the frames (9.9 against 7.9, old drawing).
+- **Viewer sharpness on a high-density screen (owner asked 13:20 with a screenshot):** the viewer draws at pixel ratio 1 whatever
+  the screen is (`main.ts`: `Number(q.get("pr") || 1)`), so on a 2x screen the picture is drawn at half size and stretched.
+  `&pr=2` checked with a simulated 2x screen (canvas 1288 x 670 -> 2576 x 1340, crops LOOKED AT: clearly crisper). Not changed
+  in code: making it follow `devicePixelRatio` outside `?study=1` is a one-line change the owner has not asked for yet (it moves fps).
+  It does not add detail far from the filmed path; that view stays smeared in every build.
+- **Stand-back test (owner, 13:30: "that location was recorded already in a past frame"), sheet 22 LOOKED AT, page section O:**
+  new `runs/make/owner_tools/shot_back.mjs` flies backwards from named training cameras (frames 352 and 50; 17 and 34 spacings
+  back = 4.6 and 14.4 spacings from the nearest filmed camera; same poses in `owner_land1_c1` and `owner_land1_thin2`). This is
+  the fair off-path test the sideways shift was not. Reading: the middle of the room holds in both; thin run 2 has less milky fog
+  and walls that read as surfaces (clearest at 34 back from frame 50), plus new bright needles near the top and two white blobs.
+  A modest visible gain, no number yet (a holdout score for it does not exist).
+- **In flight, LOW lane behind the benchmark jobs:** `owner_land1_full_thin` `20261112-190428-1ee26e` (1920 x 1080 + `--thin 1.0`,
+  `runs/make/owner_land1_full_thin/job.sh`); a background waiter links it as `owner_land1_full_thin` and takes pairs, walk and
+  stand-back pictures. If the session is gone: `after_job.sh` then `shot_back.mjs` by hand, compare with sheets 21 and 22.
+- **Owner asked 13:50 whether several videos of the same place, combined, would help.** Answered yes (expected, NOT measured here).
+  Facts checked: `make` takes ONE clip (`cli.py` `add_argument("clip")`), the camera search caps at 400 frames (`MAX_EXHAUSTIVE`),
+  and `docs/CAPTURE.md` reserves the off-path clips (side-step, kneeling) as pass B = the sealed TEST footage that stays on the
+  phone until the freeze. So extra TRAINING clips must be filmed as their own clips (not pass B), and a multi-clip scene is a
+  separate, labelled showcase, not the one-clip benchmark entry. To build if the owner films them: multi-clip ingest in `make`
+  (frames named per clip, neighbour pairs inside each clip + a net of pairs across clips, one camera if same lens and size),
+  `--exposure` becomes relevant (brightness differs between clips). Not started.
+- **Owner asked 13:55 "what about pictures?"** Facts checked: the CLI has only `make` (video in) and the hidden `_train`; no
+  photo-folder command, though the pieces (`run_sfm` on a folder, trainers, bundle) run on photo sets (the benchmark scenes are
+  125-311 photos). `pillow_heif` is NOT installed, so HEIC photos cannot be read (phone setting "Most Compatible" = JPEG, or add a
+  converter). `run_sfm` uses ONE shared camera (`CameraMode.SINGLE`), so mixing photos with video frames needs a camera per
+  source. The owner's clip is 1920 x 1080 h264 from an iPhone 16 Pro Max (ffprobe), so filming in 4K is an untried lever.
+  Suggested build for a fresh session: ONE intake that takes several clips and/or photo folders, a camera per source. Not started.
+- **Owner asked 14:35 "do we really need 100s of pictures?" Measured on the same clip, default camera search:** 400 frames ->
+  392 placed (364 s) · 100 frames -> 60 placed (36 s) · 50 frames -> 26 placed (14.6 s). Thinning a pan breaks the overlap between
+  neighbours, so the count cannot be cut freely; planned photos are a kinder case and were not tested. Both thinned builds run
+  DETACHED (setsid, not tied to a session) with `--priority low`: `runs/make/owner_land1_n100`, `runs/make/owner_land1_n50`
+  (`detached.log`, `make.json` in each). When done: link the bundles, `shot_pairs.mjs` + `shot_back.mjs`, LOOK, compare with
+  `owner_land1_c1`. Ledger note used in the answer: the feed-forward camera candidate met its camera bar on 24 photos (0.79 deg
+  median) but its wiring-check picture was 20.13 dB against 26.04 dB for the baseline.
+- **Depth guide:** built, not run, input failed its check (see the 11:36 block). **Full-size "clean" job:** cancelled, not resubmitted.
+- **GPU queue at 12:34:** no owner-clip job left; the benchmark's low-lane jobs from last night started running (`a2_courtyard_on_path`).
+  Do NOT put owner-clip jobs in front of them again without the owner saying so (told the owner at 12:21 that the benchmark is
+  starved: 56 of 71 steps done, 13 blocked mostly on these jobs, PREREG still DRAFT, 0 of 22 arms scored).
+- **Uncommitted (owner not asked again):** as listed in the 11:22 block plus `--depth-prior`, `THIN_SATURATE`, `FAST_CAMERAS` (global
+  mapper), `raster_mode` + the viewer drawing fix (`viewer/src/main.ts`, ON by default). Tests at 12:04: `test_recon_a2` +
+  `test_methods_a2` 11 passed 1 skipped; fast / cli / sfm / video / a1 31 passed; bundle meta passed; `tsc` exit 0.
+- **Owner's open decisions:** commit · keep the viewer fix (recommended) · whether solid walls are worth their on-path cost after
+  walking both scenes · full size as the quality setting for a final scene · re-film (slower pan, sideways steps, second height).
+
+
+<!-- archived 2026-11-12 17:35Z by card-trim.py -->
+
+## Current state (2026-11-12 11:36 — thin / brightness / speed results READ)
+- **Thin run 1 (`runs/make/owner_land1_thin`, `--exposure --thin 1.0`), LOOKED AT (sheets 13, 14, now on the page as section H):**
+  thickness median 22.0 % -> 1.3 %, depth against SfM points 7.6 % -> 1.3 %. BUT `blocked_probe.py` (new, `runs/make/owner_tools/`,
+  result `runs/make/owner_compare/blocked_probe.json`): 13 of 392 TRAINING cameras have over 20 % of the picture nearer than a tenth
+  of the first build's depth (frames 43-50 fully: 2,212 opaque splats 1-2 % of the scene depth in front of the lens); first build 0,
+  exposure build 0. Direct render against the real frame, median over 392 cameras: first 3.2, exposure 7.0, thin 7.7 (the last two
+  include the per-photo colour offsets, which the checkpoint does not store). Plain doors also show new yellow smears.
+  Cause (reasoned, then acted on): var(z)/mean(z)^2 of an almost opaque near clump over a far wall is about 19, and the cheapest
+  way down is to make the clump fully opaque; at W = 1 that out-votes the photos.
+- **Fix built (uncommitted): the penalty saturates per ray**, `THIN_SATURATE = 0.1` in `train_a2.py` (r / (1 + r / 0.1)); test
+  extended (`tests/test_recon_a2.py`: trap case under the cap, opacity pull 0.0003; the "far > 20 x near" line became "> 8 x",
+  11.9 measured). `tests/test_recon_a2.py` + `test_methods_a2.py`: 9 passed, 1 skipped.
+  **Thin run 2 in flight:** `runs/make/owner_land1_thin2` (`--thin 1.0` ONLY, no exposure, so the first build is the clean
+  comparison), chain `runs/make/owner_tools/thin2_chain.sh` (background task of this session): train (high lane,
+  `20261112-163320-f14d0c`) -> bundle -> link `owner_land1_thin2` + pictures -> `blocked_probe.py` -> `offpath_diag.py` on thin2
+  and on the exposure run -> `bright_cmp.py`. If the session is gone: read `runs/make/owner_land1_thin2/{train_jobid,jobid}` and
+  run the remaining lines of the chain by hand. **Judge by:** blocked cameras (0 wanted), thickness median (22.0 % first build),
+  pairs on the path (mean absolute difference 7.9 first build), off-path pictures at 10 and 20 spacings. Then sheet + page section.
+- **BRIGHTNESS BUG FOUND 11:50: it is the viewer, not the training (page section K, sheets 16 + 17 LOOKED AT).** Same five cameras,
+  0-255, bright third of the real frame: direct render of the model -0.6 · the packed `scene.spz` decoded and drawn by the trainer's
+  rasteriser -0.9 · browser viewer -7.1. Cause: Spark's default `blurAmount 0.3` (blur WITH an opacity cut) is for anti-aliased-trained
+  scenes; ours are classic. Fix in `viewer/src/main.ts` (uncommitted, ON by default for every bundle): `preBlurAmount` instead, scaled
+  by (screen focal / training focal)^2 (`syncPad`), mode from scene.json `raster` (new key written by `bundle.py: raster_mode`, test
+  in `tests/test_export_bundle_meta.py`; a bundle without the key = classic, correct for all 13 linked bundles), `?blur=aa` = the old
+  drawing, `?blur=fixed` = classic with a fixed 0.3. After: bright third -3.5, mean absolute difference 7.6 -> 6.3; the dark streaks
+  in bright areas are gone in the pictures; new minor dark specks on one plain surface in the wide view. The control (`?blur=aa`)
+  reproduces the old numbers exactly. NOT explained: the remaining -2.9 against the direct render. Ruled out by measurement and
+  removed again: the library's 0..1 colour packing (`splatEncoding`), the splat cut-off (`maxStdDev` 3 and 3.33).
+  Tools: `direct_render.py`, `direct_render_spz.py`, `bright_split.py LABEL=SHOTS_DIR ...` (needs `runs/make/owner_compare/_direct`).
+  **Consequences:** every picture taken before 11:45 (page sections A-J, all `shots/` folders) used the old drawing; the fair
+  first-build reference for new pictures is `runs/make/owner_land1_c1/shots_pad`, NOT `.../shots` (the thin2 chain's last line
+  compares against the old one: recompute). The study viewer (`?study=1`) draws with the fix too.
+- **Exposure (page section I, sheet 15 LOOKED AT): the exposure model did NOT help.** `bright_cmp.py`, viewer pairs at five cameras:
+  mean absolute difference 7.9 (first build) -> 9.9, bright third -6.9 -> -9.8. The dark part of the bright third is the streaks
+  inside the windows (blinds), present in both builds. So `--exposure` was dropped from the pending full-size "clean" job
+  (now `--mcmc --cap 1500000` only, requeued `20261112-163435-c232f3` behind the fast run; waiter = background task of this session).
+  (The owner's "brightness bug" turned out to be the viewer, see the bullet above.)
+- **Speed (page section J): `make --fast` now = neighbour pairs + the GLOBAL mapper + one camera search** (`FAST_CAMERAS` in `cli.py`,
+  `prepare_frames(mapper=)`; tests 31 passed). `runs/make/owner_speed/speed_try.json` on the 392 rectified frames: neighbour pairs
+  with the incremental mapper 382 placed, 5 % of cameras over 9.9 % of the path off; with the global mapper 392 placed, 0.10 % median,
+  0.26 % p95, 152 s. Real run `runs/make/owner_land1_fast` (started 11:29:37): cameras stage 132 s (extract 13, match 10, map 107),
+  400 of 400 placed (slow: 364 s, 392 placed, then a second search of 392 s), reprojection 0.644 px, focal 816.4. Against the slow
+  cameras: median 0.37 % of the path, 0.34 deg; 11 cameras over 1 % (frames 322-326 and 335: beside frames 327-334, which only
+  the fast search placed). Model job `20261112-163200-f9b967` pending; the `make` is a background task of this session. **Owed:**
+  minutes clip-to-viewer from its `make.json`, pictures (include frames 322-335 through `NAMES=`), LOOK, then say which search was
+  right beside the gap.
+- **Full size:** `make_owner_land1_full_model` `20261112-155632-712684` was at step 14,000 at 11:35; its waiter packs and pictures it
+  (`owner_land1_full`). Not looked at yet.
+- Page `runs/make/owner_compare/index.html`: sections A-K, 18 pictures, checked with `page_check.mjs` (fixed to use playwright-core).
+- **12:05 thin run 2 RESTARTED:** the high-lane job died at the cap (exit -15, about step 27,500). `thin2_chain.sh` runs again as a
+  background task: training `20261112-170120-d36b2e` in the normal lane behind `make_owner_land1_fast_model` and
+  `make_owner_land1_full_bundle`. Nothing of thin run 2 has been read yet.
+- **Depth guide built 12:00, NOT run (uncommitted, opt-in):** `train_a2 --depth-prior FILE.npz [--depth-weight 0.2]` = 1 - weighted
+  Pearson correlation between rendered depth and a feed-forward depth map of the same training photo (`depth_prior_loss`,
+  `DepthPrior`, `depth_moments` shared with `--thin`); tests `test_depth_prior_loss_known_answers`, `test_depth_prior_file`;
+  `tests/test_recon_a2.py` + `test_methods_a2.py`: 11 passed, 1 skipped (GPU tests included, 12:04).
+  Maps made: `runs/make/owner_land1_depth/ff.npz` (MapAnything, 392 frames, chunks of 128, 28.5 s, peak 15.04 GiB; `job.sh` there).
+  **Known-answer check FAILED for this clip:** against 45,180 SfM points in 40 cameras, one scale per picture: median 5.2 % off,
+  27.4 % over 10 % off, per-picture correlation median 0.913, worst 0.206. Thin run 1 had 1.3 % (first build 7.6 %). The model's
+  confidence is flat (median 1.0000, 95th percentile 1.12) and does not separate good from bad (4.6 % against 5.3 %), so the
+  1 - 1/conf weight would use about 9 % of the pixels: switch to a uniform weight before any run. Verdict: do not spend GPU on it
+  unless thin run 2 fails on plain walls; a better depth source (e.g. the DA3 adapter `ff_da3.py`, no environment built) would
+  have to pass the same check first.
+- **GPU note (11:56):** thin run 2 trains at about 31 steps/s even alone on the card (the first thin run: 39 to 42; the saturated
+  rule leaves more overlap to draw), so the high lane's 900 s cap will probably kill it near step 28,000 (`gpuq cancel` only
+  works on pending jobs; the process was NOT killed by hand). `thin2_chain.sh` now submits the training in the NORMAL lane with
+  `--timeout 3600`: if `runs/make/owner_land1_thin2/model/ckpt.pt` is missing, just run `bash runs/make/owner_tools/thin2_chain.sh`
+  again. Do not take browser screenshots or run small-lane jobs while a timed training runs.
+- **Full-size "clean" job (`--mcmc --cap 1500000`, 1920 x 1080): CANCELLED while pending at 11:56** so it does not sit in front of
+  the fast scene's bundle and thin run 2. Resubmit `bash runs/make/owner_land1_clean/job.sh` (normal lane, `--timeout 7200`) once
+  the fast run's `make` has finished, then `after_job.sh` for the pictures. Lowest priority of everything queued.
+- The benchmark's low-lane jobs from last night (`a2_courtyard_*`, `a3_*`, `a5_*`, `ref_seed_noise_garden_s1`, `make_make_model`)
+  are still pending behind this work.
+
+## Current state (2026-11-12 11:22 — HANDOFF of the owner-clip work: read this block first; the 10:40 block went to the archive)
+- **The owner's sideways clip** `data/owner/land1/IMG_1053.MOV`. Everything shown to the owner is on ONE local page:
+  `runs/make/owner_compare/index.html` (sheets 1-12; never publish it, private footage). Helper scripts (copied out of the session
+  scratchpad): `runs/make/owner_tools/` (`shot_pairs.mjs` same-camera pairs, `shot_walk.mjs`, `sheetx.py`, `bright_cmp.py`,
+  `offpath_diag.py`, `contrib_probe.py`, `speed_try.py`, `after_job.sh`, `thin_chain.sh`; playwright at `/tmp/claude-1000/pw`).
+- **Findings so far (each LOOKED AT):** (1) sideways clip: 392 of 400 frames placed, on the path the scene matches the real frame
+  (`runs/make/owner_land1`, viewer `?bundle=owner_land1`). (2) black blobs = the viewer's 60 deg view against the footage's 36.6 deg:
+  `&fov=photo` shows none. (3) new packing rule (`--order contribution`): bundle 1,023,398 or 629,312 splats instead of 1.5M with no
+  visible loss on the path; it does NOT clean the wide view. (4) hiding "weak" splats in the viewer eats walls. (5) exposure drifts
+  by a factor up to 1.37 across the clip; bright third of the picture 7 levels darker than the real frame. (6) off the path the scene
+  breaks because plain walls are fog (thickness 22 % of the distance); see the 11:08 block. (7) time: 33 min per clip, two thirds
+  is camera search done twice; see the 11:15 block.
+- **Uncommitted code (owner has not been asked to commit; all defaults unchanged, all opt-in):** `afterframe/cli.py` (`--long-side`,
+  `--fast`), `afterframe/poses/sfm.py` (`pairing="video"`, `video_pairs`), `afterframe/ingest/video.py` (pass-through),
+  `afterframe/export/support.py` + `bundle.py` (`compute_contribution`, `--order contribution`, `--min-contribution`),
+  `afterframe/recon/train_a2.py` (`--thin`), `viewer/src/main.ts` (`?fov=`, view `clean`), tests in `tests/test_export_support.py`,
+  `tests/test_recon_a2.py`, new `tests/test_make_fast.py`. Last runs: 20 + 9 (1 skipped) + 30 passed, `tsc` exit 0.
+- **In flight at 11:20 (each has a background waiter in the old session; if that session is gone, do the "after" by hand:
+  `bash runs/make/owner_tools/after_job.sh JOBID_FILE BUNDLE_DIR VIEWER_NAME SHOTS_DIR` after fixing its `SP=` line):**
+  - `owner_land1_thin` (exposure + `--thin 1.0`): trained and bundled; its thickness measurement was running. RESULT NOT READ YET:
+    `runs/make/owner_land1_thin/{model,bundle,shots}`, diag log = queue log of `owner_land1_thin_diag`.
+  - `owner_land1_exposure` `20261112-155227-07a453` (exposure only): running at 11:18 -> `runs/make/owner_land1_exp`. Then run
+    `offpath_diag.py` on it too (the chain skipped it).
+  - `make_owner_land1_full_model` `20261112-155632-712684` (1920 x 1080 stock) and `owner_land1_clean` `20261112-155644-013513`
+    (1920 x 1080 + mcmc + exposure): pending -> `runs/make/owner_land1_full{,_c1}`, `runs/make/owner_land1_clean`.
+  - CPU: `speed_try.py` comparison of fast camera searches -> `runs/make/owner_speed/speed_try.json` (slow: over 8 min on its first
+    variant at 11:18). Then the real `make --fast` run (command in the 11:15 block).
+- **Owed to the owner, in order:** thin result (thickness number + off-path pictures + on-path check) · brightness result
+  (`bright_cmp.py`: bright third -6.9, mean absolute difference 7.9 to beat) · fast-mode proof (frames placed, poses, minutes) ·
+  full-size pictures. Tell them plainly when something did not help.
+- **Their open decisions:** commit the changes · make `&fov=photo`, the contribution packing (floor 10 px) and `--fast` the defaults for
+  phone clips · re-film with sideways steps, a second height, locked exposure (the only cure for unfilmed space).
+
+## Current state (2026-11-12 11:15 — owner: "optimize the speed of the processing, it's kind of slow"; time budget measured, a matching test running)
+- **Where the time went, `runs/make/owner_land1/make.json` (31 s clip, 400 frames at 960 x 540; clip to viewer 09:51:55 -> 10:25:15 = 33 min):**
+  frames 9 s · camera search 364 s (extract 17, match 197, map 148; 8 threads, `cli.py:192`) · the baseline's OWN camera search again
+  392 s (`stage_model_cameras`, 16 threads) · training 382 s · bundle stage 755 s wall (queue wait included, the job's own time is not
+  recorded: `started` is None in the queue record). At 1920 x 1080: 1,714 s (match 1,162) + 1,359 s = 51 min of camera search before
+  training, and it placed fewer frames (383 against 392).
+- **Levers, largest first (none built; every one must stay OPT-IN for `make`, the benchmark's A1 defaults are preregistered):**
+  1. match neighbours instead of every pair: 79,800 pairs for 400 frames now. TEST RUNNING (CPU, background, `speed_try.py` in the
+     scratchpad -> `runs/make/owner_speed/speed_try.json`): sequential overlap 20 · the same plus all pairs over every 8th frame ·
+     that with `mapper="global"` (an option `run_sfm` already has); each compared with the baseline's cameras (position residual in % of
+     the path extent, rotation in deg, frames placed, seconds). Last night sequential-only shattered the UPRIGHT clip (19 %): judge
+     on placed frames, not on speed alone.
+  2. one camera search instead of two: stage `cameras` solves RADIAL on the raw frames and rectifies; the model stage then solves
+     PINHOLE again on the rectified frames. Poses and 3D points of the first are valid for the second (only the intrinsics change):
+     write the baseline's `sfm/` from the first result. Saves 392 s here, 1,359 s at full size. Needs `a1.sfm_matches` to accept it.
+  3. camera search at half size, training at full size (scale f, cx, cy by the factor): removes the 4.7x camera cost of `--long-side 1920`.
+  4. fewer frames for the search (150 = 11,175 pairs) and register the rest against the result.
+  5. record the bundle job's own seconds, then look inside it (support + contribution + collision + frames + spz).
+  Not the bottleneck: training (382 s of about 1,150 s of work).
+- **Owner, 11:10: "Do that" (= read the matching test; if the fast cameras agree, build it in and remove the duplicate search).**
+  BUILT 11:13, uncommitted, default path untouched: `make --fast` = (a) `run_sfm(pairing="video")`: each frame with its next 20 + every
+  pair among each 8th frame (`video_pairs`, 8,918 pairs for 400 frames against 79,800), 16 threads for the cameras stage; (b) the model
+  stage skips the baseline's second camera search and `_train --fast` trains the stock trainer on `out/prepared` (already a pinhole
+  scene written by `prepare_frames`). Stage keys change only when `fast` is set. Tests: new `tests/test_make_fast.py` (3) +
+  `test_cli_make.py`, `test_poses_sfm.py`, `test_ingest_video.py`, `test_methods_a1.py`: 30 passed.
+  **NOT yet shown on real footage:** the comparison test (`speed_try.py`, rerun 11:10 after a hook fix) was still on its first variant
+  at 11:13. When `runs/make/owner_speed/speed_try.json` exists: read frames placed, seconds, position / rotation residual against
+  the baseline for `seq20`, `hybrid20_8` (= what `--fast` uses), `hybrid20_8_global`. Then the real run:
+  `tools/afterframe make data/owner/land1/IMG_1053.MOV --out runs/make/owner_land1_fast --max-frames 400 --seed 0 --fast`
+  (do not start it while the comparison test holds the CPU: the timing is the point), compare `make.json` seconds with
+  `owner_land1`, link, pictures, `bright_cmp.py`, LOOK. If hybrid loses frames or the poses disagree, say so and keep exhaustive.
+
+## Current state (2026-11-12 11:08 — owner: "the space falls apart further from the path, can we improve it, do research"; diagnosis + research done, first fix queued)
+- **Diagnosis, measured on `runs/make/owner_land1/model/model` (job `20261112-155939-bd2a0f`, script `offpath_diag.py` in the scratchpad;
+  sheet `runs/make/owner_compare/11_sideways_offpath_diagnosis.jpg`, LOOKED AT 11:00):**
+  - the scene is FOG, not surfaces: std of depth along a ray = median 22.0 % of the distance (85.7 % of pixels over 10 %, 39 % over
+    25 %), the same near SfM points and away from them; the thickness map is white on plain walls, dark on textured objects.
+    Caveat: a std is pulled up by faint far-away splats; read it with the map, not alone.
+  - rendered depth against the SfM points seen by the same camera (45,147 points, 40 cameras): median 7.6 % off, 36.5 % over 10 % off.
+  - only 33.7 % of the picture is within 12 px of an SfM point (the rest has no geometric anchor).
+  - view-dependent colour is NOT the cause: off-path renders with SH degree 0 and 3 look the same.
+  - a camera moved 10 spacings sideways still holds; at 20 it can end up inside a wall's haze and the picture is gone.
+- **Research (subagent, 21 tool uses, sources read; its ranking is its own inference):** no benchmark measures any fix on off-path views
+  of a casual indoor video. Best supported: (1) depth loss, Pearson (scale-free), weighted by the estimator's confidence, weight 0.2
+  (DN-Splatter, Apache-2.0, github.com/maturk/dn-splatter; Pi-GS arXiv 2602.03327), with depth from a MULTI-VIEW model (MapAnything is
+  installed; its npz already holds `depth conf` per frame); (2) dense initialisation from the feed-forward point map (Pi-GS: 1.01M points
+  against 1,028 from COLMAP on one scene; EDGS, CVPR 2026); (3) MCMC + opacity / scale L1 0.01. Caveats it found: the EUVS benchmark
+  (arXiv 2412.05256, abstract) says geometry fixes do not solve LARGE view changes; ViewExtrapolator (2411.14208, search summary) says depth
+  regularisation barely helps where nothing was observed; StableGS (2503.18458) says distortion losses do not remove 3DGS floaters;
+  Nerfbusters' protocol (train on one path, test on another) is the one to copy. Generative repair (Difix3D+, NVIDIA research-only
+  licence) hallucinates. Not verified by it: SH degree, pose refinement, which depth estimator is best indoors, most licences.
+- **First fix, built and queued:** `train_a2 --thin W` (uncommitted; NOT a preregistered switch, default 0 = unchanged loop): from step
+  3000 adds W x mean over the picture of var(z) / mean(z)^2 along each ray (second render per step). Known-answer test added
+  (`tests/test_recon_a2.py`: one Gaussian 0, two layers grow with their gap, gradient pulls them together); `tests/test_recon_a2.py` +
+  `test_methods_a2.py`: 9 passed, 1 skipped (not the new one). Job `owner_land1_thin_train` `20261112-160409-54e58a` (HIGH lane, 900 s
+  cap: if the log ends without "thin trained", resubmit `runs/make/owner_land1_thin/train.sh` as normal): 960 x 540, `--exposure --thin 1.0`.
+  Background `thin_chain.sh`: bundle (`runs/make/owner_land1_thin/bundle.sh`), link `owner_land1_thin`, pictures, then `offpath_diag.py`
+  on the `exp` and `thin` runs (if `exp` was not finished it is skipped: run it by hand).
+  **Judge by:** thickness median (22.0 % now), depth against SfM points (7.6 %), `bright_cmp.py` / the pairs on the path (must not get
+  worse), and the off-path pictures at 10 and 20 spacings. W = 1.0 is a first guess, not tuned.
+- **Next builds if thin helps or not (none started):** (a) depth prior: run MapAnything on the 392 frames (last night's tool wrote
+  `runs/make/owner_passA_ff/ff.npz` with `depth conf`; find its command in the queue log of `owner_ff_cameras150`), add a Pearson depth
+  loss weighted by `conf` to `train_a2`, mask windows / mirror by low confidence; (b) dense initial points from the same point maps;
+  (c) the 2DGS trainer `train_a5` exists but its checkpoints are refused by the bundle (no viewer path yet).
+  Honest ceiling: none of this fills space the phone never saw.
+
+
+<!-- archived 2026-11-12 16:10Z by card-trim.py -->
+
+## Current state (2026-11-12 10:40 — the SIDEWAYS clip works; two causes of blobs / blur found and measured; three jobs still to come)
+- Owner, 10:00: "still raw and blurry, black edged, hella noise, is it fixable … I added a horizontally shot video in Downloads".
+  Clip: `data/owner/land1/IMG_1053.MOV` (1920 x 1080, 31.3 s, 940 frames, daylight). Comparison page for the owner:
+  `runs/make/owner_compare/index.html` (9 sheets; scripts `sheet.py`, `sheet2.py`, `sheetx.py`, `shot_walk.mjs`, `shot_pairs.mjs`,
+  `contrib_probe.py` in the session scratchpad `/tmp/claude-1000/-home-star-Projects-Afterframe/e7253500-…/scratchpad/`).
+- **First build `runs/make/owner_land1`** (400 frames at 960 x 540, stock, 30,000 steps): 392 of 400 frames placed (upright clip 214 of
+  400), training wall 382 s, 2,164,783 splats, wiring pass. Viewer `?bundle=owner_land1`. **LOOKED AT 10:27-10:33:**
+  - at five filmed cameras, the scene drawn from the SAME camera matches the real frame across the whole picture (smears only on
+    window blinds, the mirror, the fridge door). NOTE: `shot_bundle.mjs` "photo / render" pairs are NOT like for like (its teleport
+    keeps the start direction); use `shot_pairs.mjs` (snap, then `setPhotoAlpha(0)`).
+  - wide view (60 deg): whole room recognisable, dark blobs along the top, smears at the sides. At the footage's own angle
+    (`&fov=photo`, 36.6 deg): no blobs, close to the video at the start, softer further off the path. 45 deg: a thin band of blobs.
+- **Cause 1 (viewer):** it explores at 60 deg up-down, the frames cover 36.6. New, uncommitted, `viewer/src/main.ts` (tsc exit 0):
+  `?fov=photo | 20..100` (STUDY keeps 60) and a view `clean` (key C, `?mode=clean`: weak splats not drawn, empty space grey).
+  `clean` is NOT a win: with the honest rule, or views < 3, or views < 1, it removes the blobs AND eats walls and floor (sheets 5, 8).
+- **Cause 2 (packing), measured by job `20261112-153434-99e41b`:** of 2,164,783 trained splats 519,227 (24.0 %) were never drawn by any
+  training camera and 1,141,385 (52.7 %) total under 1 pixel over all 392 photos. The bundle rule "largest 1.5M by opacity x volume" keeps
+  712,312 of those and drops 664,783 others, 104,988 of them drawn (>= 10 px): on-path picture against the full model PSNR median
+  33.2 dB, worst 26.6. Keeping "contribution >= 1 px" instead: 1,023,398 splats, median 64.8 dB, worst 56.8.
+  New, uncommitted: `export/support.py` `compute_contribution` (exact: gradient of a ones-colour render) + `--order contribution
+  --min-contribution` in `support` and `bundle` (defaults unchanged); 2 new known-answer tests; `tests/test_export_support.py`,
+  `test_export_bundle_meta.py`, `test_export_budget.py` 20 passed. The `--small` lane is too small for a bundle (held 11.5 GB).
+- **Repack LOOKED AT 10:50 (`runs/make/owner_land1_c1`, 1,023,398 splats, viewer `?bundle=owner_land1_c1`; sheets 9, 10): the number and
+  the eye only half agree.** On the path, actual-pixel crops of old and new packing look the same (new marginally smoother on a door
+  panel). Wide view: the mottled blobs along the top became plain black, the side smears stayed. So the new rule makes the bundle a
+  third smaller at no visible cost; it does NOT clean the wide view. The 10:40 message to the owner said it "should remove the stray
+  blobs": corrected to the owner at 10:52. Queued: floors 10 px and 50 px (`20261112-155021-bbce59`, `runs/make/owner_land1_c{10,50}`).
+- Seen in the crops: where a real frame has blown-out windows the scene shows streaky blinds (other frames exposed them differently):
+  the exposure switch of the cleaner training is aimed at exactly this.
+- **Owner, 10:51: "Fix the brightness bug too".** Read as the exposure problem just described to them (not asked back). Measured on
+  `runs/make/owner_land1/model/sfm` (the same 16,631 points in different frames, 387 frames): per-frame brightness offset 5-95 pct
+  spread 0.17 stops (factor 1.12), full range -0.16 to +0.30 stops (factor 1.37). Scene against real frame at five cameras
+  (`bright_cmp.py` on `shot_pairs` pictures): brightest third of the picture 3 to 10 levels (of 255) darker in the scene. Frames use
+  the full 0-255 range (the clip is `tv` range, converted correctly): no range bug in ingest.
+  **Queued `owner_land1_exposure` (`20261112-155227-07a453`, `runs/make/owner_land1_exp/job.sh`):** the first build with ONE change,
+  `train_a2 --exposure`; a background command links `owner_land1_exp` and takes `p*`, `wphoto_*`, `w60_*`. Then: `bright_cmp.py` on
+  its shots against `owner_land1_c1` (same packing), window crops, LOOK, tell the owner.
+- Also new, uncommitted: `make --long-side N` (default 1600 = PREREG section 8; `tests/test_cli_make.py` 6 passed).
+- **Queued at 10:57, in this order (normal lane; a low benchmark job `a3_chain_every8` was running; never kill it).** Each has a
+  background waiter in this session that links the bundle into the viewer and takes pictures (`after_job.sh` in the scratchpad:
+  `p1..p5_photo/render` at the frames named in `runs/make/owner_compare/pair_frames.txt`, `wphoto_*`, `w60_*`). If the session is
+  gone, do that by hand, then LOOK, add sheets to `runs/make/owner_compare/` and tell the owner:
+  1. `owner_land1_cx_bundles` `20261112-155021-bbce59`: repacks with floors 10 px and 50 px -> `runs/make/owner_land1_c{10,50}`.
+  2. `owner_land1_exposure` `20261112-155227-07a453`: the brightness fix alone at 960 x 540 -> `runs/make/owner_land1_exp` (viewer name
+     `owner_land1_exp`). Judge with `bright_cmp.py` (baseline: bright third -6.9, mean absolute difference 7.9 for `owner_land1_c1`).
+  3. `make_owner_land1_full_model` `20261112-155632-712684`: stock at 1920 x 1080 (cameras: 383 of 400 placed, baseline 383 of 383,
+     camera search 1,714 s + 1,359 s). The waiter finishes `make`, then packs with the new rule -> `runs/make/owner_land1_full_c1`
+     (viewer name `owner_land1_full`).
+  4. `owner_land1_clean` `20261112-155644-013513`: 1920 x 1080 + `train_a2 --mcmc --cap 1500000 --exposure`, packed with the new rule
+     -> `runs/make/owner_land1_clean` (viewer name `owner_land1_clean`).
+- **For the owner to decide:** make the new packing rule and the footage-angle view the DEFAULT for phone clips (both change what the
+  study viewer shows unless kept out of STUDY); commit the three uncommitted changes.
+
+## Current state (2026-11-12 09:58 — the owner had not SEEN the before / after; a local comparison page now exists)
+- The owner asked "what was the finished product, I didn't see the before and after". Built from the saved screenshots (no new
+  training): `runs/make/owner_compare/{index.html,1_before_after.png,2_after_vs_real_photo.png,3_middle_pieces.png}`; the sheet
+  script is in the session scratchpad (`sheet.py`, PIL, run with `.venv/bin/python -I`). All three sheets LOOKED AT 09:50.
+- What they show (same reading as 00:25 / 01:02): first scene against best scene at the same three spots, no visible gain,
+  the after scene has MORE smear on the flanks at the start; honest view flags 69.3 % then 74.5 %. The scene matches the real
+  frame only inside the upright filmed strip. Piece 1 weak, piece 2 recognisable near its path. Told to the owner as
+  "there is no improved version to show".
+- The four scenes still load from the viewer on port 5391 (`?bundle=owner_passA | owner_stitch | owner_piece1 | owner_piece2`,
+  each answered 200 at 09:55).
+- **Slip, told to the owner:** `firefox --new-window …` from the agent shell did NOT open on the agent screen: the owner's own
+  Firefox was running on the real desktop (pid 1890527, `DISPLAY=:0`) and took the request over. Never launch `firefox` to
+  show a page. The chrome-devtools MCP failed too ("Could not find Google Chrome executable … /opt/google/chrome/chrome");
+  `viewer/` has no playwright: a headless check worked with `createRequire('/home/star/Projects/Solmaze/')`.
+- Nothing else changed: no executor running, the "Not written" list of the 23:35 block stands.
+
+## Current state (2026-11-11 23:10 — why the owner's clip looks bad: four pipeline losses measured; a 400-frame camera run started)
+- The owner asked how to improve the result WITHOUT re-filming. Measured on `runs/make/owner_passA` (numbers only):
+  - frames written at **540 x 960** from a 1080 x 1920 clip (`frames.json` `reduction_factor` 2: the "long side <= 1600 by a
+    whole factor" rule halves every 1080p phone clip); the model trained at 537 x 957, a quarter of the pixels.
+  - 150 of 1,202 decoded frames picked; **80 of 150 got no camera** (files 30-107 = 7.9 s to 28.4 s, and 141-142). 30 of those
+    80 are at least as sharp as the median placed frame (medians 170.5 placed, 92.3 lost): blur is not the whole reason.
+    COLMAP built a SECOND piece (`prepared/sfm/models/1`: 16 frames, files 74-92, 447 points) that `poses/sfm.py` drops.
+  - 4,571 starting points (the aloe test clip: 54,317, `docs/VIDEO_INGEST.md`).
+  - one frame covers 36.4 deg horizontally (60.7 vertically); the viewer explores at 60 deg vertical (`main.ts:10`), about
+    91 deg horizontally on a 16:9 window: about two thirds of the screen width at a filmed position was outside that frame.
+  - camera search = SIFT + exhaustive on CPU (`poses/sfm.py:62-78`); the installed pycolmap also has ALIKED, LightGlue and a
+    sequential matcher (unused). The stock trainer has no camera refinement and no exposure model.
+- **Started 23:08 (CPU only):** `tools/afterframe make data/owner/passA/IMG_1052.MOV --out runs/make/owner_passA_f400
+  --max-frames 400 --seed 0 --stage cameras`. Read `frames_placed` in `runs/make/owner_passA_f400/make.json`.
+- **Order proposed to the owner (nothing built, nothing decided):** (1) cameras for the lost half: 400 frames, then
+  ALIKED + LightGlue, then MapAnything cameras for frames still unplaced; (2) full-resolution frames in `make` (the PREREG
+  section 8 rule is the owner's to change before the freeze); (3) viewer / bundle: cull long thin splats and low-support
+  splats, never draw black for "nothing here"; (4) the A2 switches + camera refinement + a depth prior on this clip;
+  (5) blur-aware training; (6) generative repair last (it invents).
+- The session scratchpad of the 22:35 / 22:50 screenshots is gone: `shot_owner.mjs` and `shot_owner_honest.mjs` must be rewritten.
+- Executors 55c / 52f / 61: as in the 22:55 block (at 23:01 52f's report had verification lines while its STATE said running).
+
+## Current state (2026-11-12 00:30 — the clip iteration reached its stop rule; one last job is queued: the two middle pieces as SEPARATE scenes)
+- **Resume with `/prompt-queue --resume pq-20261111-stages`**; first command `bash ~/.claude/skills/afterframe-status/status.sh`.
+- **Result of the stitched job** (`20261112-042838-3ef5f4`, exit 0; `runs/make/owner_passA_stitch/{sfm/stitch.json,model,bundle,shots}`):
+  the gate REJECTED both middle pieces (68 frames: rotation residual median 15.8 deg, leave-half-out scale 3.14 / 0.63 ·
+  61 frames: 26.5 deg, scale 9.35 / 2.67), so the two methods disagree about the middle of the clip and nothing says which
+  is right. Only the main piece went in: **214 of 400 frames (53.5 %)**, the same two stretches as the first scene (clip
+  frames 0-85 and 272-399 of 400: the first 8.6 s and the last 12.8 s), three times denser. 30,000 steps, 1,431,676 splats,
+  training wall 1,518.9 s. Main piece's own fit: rotation residual median 2.17 deg, leave-half-out position 2.5-4.0 % of the
+  path extent, scale 1.019 / 0.995.
+- **LOOKED AT (00:25), first scene against new at the same three spots** (same physical distance: 22.9 spacings in the new
+  scene = 10 in the old): no visible gain. Start view: the filmed strip is as recognisable, the flanks carry MORE smears.
+  About 1 m forward: about the same, the upper part slightly cleaner. About 1 m aside: streaks on black in both. At three
+  filmed cameras the render matches the real photo inside the filmed portrait strip; the flanks are smears. Honest view flags
+  74.5 % (first scene 69.3 %). Viewer: `http://localhost:5391/?bundle=owner_stitch`.
+- **Correction owed and given to the owner:** the "2.7 m forward" of the 22:55 report was in the first scene's own units,
+  which are not metres; by MapAnything's metric estimate the move was about 1.0 m (first-to-last camera 4.09 m).
+- **Stop rule reached** (two rounds in a row under +5 points of connected coverage: 51 -> 52-53.5 -> 53.5). Told to the owner.
+- **DONE 00:58, LOOKED AT 01:02 — the two middle pieces as separate scenes** (job exit 0; `runs/make/owner_passA_pieces/piece{1,2}/{model,bundle,shots}`;
+  viewer `?bundle=owner_piece1`, `?bundle=owner_piece2`): piece1 (68 frames, 868,632 splats, honest view flags 64.1 %): on its
+  filmed path partly recognisable but much blurrier than the photo, a few steps on only a pale haze: WEAK. piece2 (61 frames,
+  1,351,504 splats, 73.7 %): at its first camera and 5 steps forward recognisable and fairly sharp; at its middle camera
+  mostly smeared: MIXED. Neither connects to the main scene. **The clip iteration is finished; the owner was told.** What
+  would still be untried: pose refinement during training from the feed-forward cameras (a build, uncertain on blurred frames).
+- (history) the job as it was queued: `20261112-052637-8d2912`
+  `owner_pieces_chain` (normal priority; script `runs/make/owner_passA_pieces/job.sh`) trains and bundles the two middle
+  pieces as their own scenes: `piece1` (68 frames, clip frames 93-160 of 400), `piece2` (61 frames, 189-249). When done:
+  `ln -sfn $PWD/runs/make/owner_passA_pieces/pieceK/bundle viewer/public/owner_pieceK`, screenshots with the scratchpad
+  `shot_bundle.mjs` (run it from `viewer/`, args: out dir, bundle name, spacings), LOOK, tell the owner. piece2's scale
+  against MapAnything was 0.0067 (the camera may be turning on the spot there): expect a flat, fragile scene; say what is seen.
+- Everything else as the 23:35 block below (55c / 52f / 61 recorded, 52f merged; not written: 52i, A3m chain, 55d, 52h).
+
+## Current state (2026-11-11 23:35 — the owner wants the SAME clip iterated "until diminishing returns"; 55c / 52f / 61 are done and recorded; no executor running)
+- **Resume with `/prompt-queue --resume pq-20261111-stages`**; first command `bash ~/.claude/skills/afterframe-status/status.sh`.
+- **THE TASK IN HAND (owner, 23:00: "can't we just reiterate on this clip", "iterate on the processing until there is diminishing
+  returns").** Stop rule told to the owner: score = share of the clip's frames in ONE connected scene; stop after two rounds
+  in a row that add under 5 points; then train once on the best and LOOK. The orchestrator does this itself (private footage).
+  - Rounds so far (camera finding only; outputs under `runs/make/owner_tries/`, scripts in the session scratchpad
+    `sfm_try.py`, `sfm_try_pinhole.py`, `show_try.py`, `cmp_cams.py`, `stitch.py`):
+    150 frames stock: 70 placed (47 %), a second piece of 16 dropped · **400 frames stock** (`runs/make/owner_passA_f400`):
+    pieces 204 / 59 / 57 / 2, best 51 % · 400 + sturdier features (affine shape, DSP, guided matching; `r2a`): pieces
+    208 / 63 / 61 / 26, best 52 % · 400 + looser acceptance (`r2b`): 31 % (shatters into 18 pieces) · all 1,202 frames,
+    neighbours only (`r3`): best 19 % (225), 977 placed in 15 pieces. Reading: feature matching cannot bridge the blurred
+    stretches however many frames it gets; the pieces themselves hold 80-90 % of the clip.
+  - MapAnything on the 150 picked frames, one pass, offline (`runs/make/owner_passA_ff/ff.npz`): placed 150 of 150. Against
+    COLMAP on the 70 shared frames: position residual median 2.9 % of the path extent, **rotation median 7.2 deg (over the
+    5 deg bar): NOT trained on directly.** Used only to place pieces against each other.
+  - `stitch.py` (dry run on the 150-frame data): per piece, rotation from the chordal mean of orientations, scale + shift
+    from centres. The 70-frame piece: rotation residual median 2.25 deg; fit on one half in time, predict the other: position
+    median 2.4 % of the extent, rotation 1.0 deg, scale ratio 1.006. The 16-frame piece is degenerate (scale ratio -25 / +42).
+    **Gate fixed at 23:30 before the real run:** rotation residual median <= 5 deg, leave-half-out scale in [0.8, 1.25] and
+    position median <= 5 %, both ways; else the piece is left out.
+  - **QUEUED: job `20261112-042838-3ef5f4` `owner_stitch_chain`** (normal priority, behind `a1dev_bicycle_on_path_s0`;
+    script `runs/make/owner_passA_stitch/job.sh`): MapAnything on 150 of the 400 frames -> stitch the pieces of `r4`
+    (sturdier features + the stock PINHOLE camera; falls back to the stock 400-frame pieces if `r4.out` is not valid) ->
+    30,000 steps -> bundle `runs/make/owner_passA_stitch/bundle`. Read `…/stitch.out`, `…/sfm/stitch.json` and the queue log.
+  - **Then:** link the bundle as `viewer/public/owner_stitch`, screenshots with the scratchpad scripts (raw + honest, same
+    three positions), LOOK, tell the owner what changed against the first scene. Next lever if it helps: frames not in any
+    piece could be added with a pose refinement during training; if it does not help, say so and stop (that IS the answer).
+  - Privacy as before: no picture or description of the place outside this project folder.
+- **Recorded this stretch:** **55c** `d1022ba` done (arm A loads from the study server: `/players/a/app/`, `/bundles/<id>/`;
+  precheck 36 loads 0 failed; OPEN: X is turned 66.2 deg against V and A because the shipped viewer drops the camera's roll,
+  fix = re-export X's ply rotated; A shows one leftover line "range: not measured yet"; before a sitting run
+  `npm --prefix viewer run build:study`) · **52f** `b30b95a` done, MERGED to main (fast-forward after merging main into the
+  branch; tests rerun in the worktree and on main, exit 0; `{seed}` is now the method seed, the run draw is `{run_seed}`) ·
+  **61** `f9e4d82` done with findings (AnySplat: B1 PASS on 41 photos only, median 3.726 deg; B2 3 of 6 MISSED; fx / fy ratio
+  1.38 unexplained; VGGT-1B was NOT fetched; the mapanything env freeze hash before != after, unexplained).
+- **Not written:** 52i (real stage commands + `sealed_recipe.json` + `mipnerf360_extra` source rule) · A3m chain · 55d (X's roll;
+  the leftover line in A) · 52h. Three executor slots free.
+- **For the owner:** as the 22:55 list below, plus: whether AnySplat becomes a candidate of its own.
+
+
+<!-- archived 2026-11-12 06:00Z by card-trim.py -->
+
+## Current state (2026-11-11 22:55 — 55b recorded: arm A of the user test cannot load; three executors running: 55c, 52f, 61)
+- **Resume with `/prompt-queue --resume pq-20261111-stages`**; first command `bash ~/.claude/skills/afterframe-status/status.sh`.
+- **Running (all sonnet, dispatched 22:44, cap 23:44; no hand-back by 23:59 = TaskStop + BLOCKED "cap: no verdict"):**
+  - **55c** (main; port 5398): arm A served by the study server itself (`/players/a/app/` from `viewer/dist-study`,
+    `/bundles/<id>/`), the viewer posts ready / error / stop_key in study mode (`study=1`) and hides its readout; X forwards
+    the stop key; why X does not start at the clip's first camera. On hand-back LOOK at `runs/study/prep/aloe/shots/{A,X}.png`.
+  - **52f** (worktree `.pq/wt/pq44`, branch `pq52-sealed-recipe`, fast-forwarded to `5547d5f`): NARROWED to the driver side:
+    one chain stage per (scene, method, seed), seeds from the frozen recipe's `seeds` field, per-seed failure markers,
+    exit code 41 = "own cameras failed" -> `<run>/camera_failures.json`, tokens `{seed}` `{render_dir}` `{runs}`,
+    `meta_core` seed, `docs/SEALED_RUN.md:139`. Made-up stages only. Merge with `afterframe-merge` (run its tests on MAIN too).
+  - **61** (main; GPU through the queue): AnySplat (MIT tag; comparator only) in `third_party/envs/anysplat`; every run-time
+    fetch listed BEFORE the first run, source code never fetched by the package, jobs offline; B1 on garden.
+- **55b recorded done-with-findings** (`0c4997d`; its five pictures were looked at): V 12/12 and X 12/12 load, **A 0/12**
+  (`prep.VIEWER_URL` = `http://127.0.0.1:5391/`, a dev server that answers on `localhost` only; and the explore page hears
+  its own origin only while the viewer posts nothing). X does not start at the clip's first camera. The readout strip of
+  the viewer would be on the participant's screen. Cost of preparing one place: 1,369.97 s (x 12 = 4.57 h, a lower bound:
+  7,000-step rehearsal model). The "stop screen is dark, not red" line is NOT a defect: the brief's word was wrong (the
+  page shown after a stop is the app's own, dark by design; `explore.html`'s `#300` layer is under it).
+- **The owner's clip, second look (22:50):** three more pictures in `runs/make/owner_passA/shots/` (`6_`, `7_`, `8_…_honest.png`,
+  state in `shots_honest.json`): the honest view flags **69.3 %** of the splats as "not filmed" (`fadedShare` 0.6925). At the
+  first filmed camera it turns most of the picture grey, INCLUDING parts the raw view shows correctly, and it leaves black
+  streaks at one side untouched; 10 spacings forward it keeps a smeared region as "filmed". So on this clip the layer is
+  neither a clean mask of the bad parts nor harmless: a finding, no number (no held-out photo of this place exists).
+  The one-off scripts are in the session scratchpad (`shot_owner.mjs`, `shot_owner_honest.mjs`); `tools/shot_viewer.mjs`
+  still cannot reach the 15:09 server (it answers on `localhost`, not `127.0.0.1`).
+- **PREREG §11 (draft, `656e8de`, 22:45):** in the sealed TEST run a method's seeds are fixed in the frozen recipe (A1
+  [0,1,2]; the VAL-selected candidate [0,1,2]; a method that rides along [0] with the `one seed:` label); no stage chooses
+  seeds from a score, because the renders are hashed once before scoring. FOR THE OWNER to accept or change.
+- **Not written:** **52i** (after 52f): `sealed_recipe.json` + the four REAL stage commands + a source rule for set
+  `mipnerf360_extra` (`registry.py:225`, `normalise.py:265`) · the **A3m chain** (hash check of the DINOv2 hub folder +
+  offline first) · **52h** rehearsal on ONE DEV scene, then ONE opus re-review before the freeze.
+- **For the owner (added now):** the seeds rule above · whether X must start at the clip's first camera (55c reports why
+  it does not) · re-film (landscape, light, half speed, no bare wall filling the frame) and whether the 40 s clip was pass A.
+- **Seals at 22:38:** 0 tags · PREREG DRAFT · 0 freeze / sealed lines · 0 sealed run folders · 23 pool names, 0 on disk ·
+  extra zip absent · production journal 0 bad lines in 30 min.
+
+### Next (in order) — supersedes every list below
+1. Hand-backs of 55c, 52f, 61: `pq_record.py --check NN`, look at every picture, record; merge 52f (`afterframe-merge`).
+2. Write and dispatch 52i; then the A3m chain brief; then 52h.
+3. `cat runs/ref_noise/garden/result.txt` when it exists -> ONE of the two sentences in `docs/REF_NOISE.md`.
+4. Standing follow-ups: as item 5 of the 22:30 list below. Then **12**: DEV table, PREREG slots, outside audit, freeze = G1.
+
+## Current state (2026-11-11 22:30 — the owner's first clip is in the pipeline; the first cloned-repository candidate passes its camera check; 52d / 59b / 52g on main; 55b running)
+- **Resume with `/prompt-queue --resume pq-20261111-stages`**; first command `bash ~/.claude/skills/afterframe-status/status.sh`.
+- **THE OWNER'S CLIP (first own footage, arrived 22:20):** `data/owner/passA/IMG_1052.MOV` (copied unchanged from `~/Downloads`,
+  sha256 `aa7db3da…7942`; 40.07 s, 1080 x 1920 PORTRAIT, 30 fps, SDR). The owner said only "check downloads for .mov": it was
+  TREATED AS PASS A and the owner was told so (if it was meant as pass B it is no longer unseen).
+  - `tools/afterframe make data/owner/passA/IMG_1052.MOV --out runs/make/owner_passA --steps 30000 --seed 0 --max-frames 150`
+    (rerun the SAME line to go on): frames 150 kept, two warnings (sharpness 0.30 of the sharpest tenth, line 0.5; portrait) ·
+    cameras **70 of 150 placed** (picked-frame indices 0-28, 107-139, 142-149: the middle 21 s lost; the frames there pass close
+    to bare white walls and are motion-blurred) · the baseline's own search 69 of 70 · model job `20261112-032305-be68bc`
+    (high priority) RUNNING at 22:28.
+  - **Result (22:35, LOOKED at):** model done (30,000 steps, 1,447,606 splats, peak 2.34 GiB, wiring check passed: 34-39 dB on
+    trained frames, NOT a quality number), bundle done (`scene.spz` 30 MB); 6.8 min of recorded work for 0.67 min of footage.
+    Linked as `viewer/public/owner_passA` (untracked); the owner opens `http://localhost:5391/?bundle=owner_passA` (the vite
+    server from 15:09, pid 2326387, answers on `localhost` only, NOT on 127.0.0.1: `tools/shot_viewer.mjs` cannot reach it;
+    the one-off script used is in the session scratchpad). Five screenshots in `runs/make/owner_passA/shots/` (raw view):
+    at the first filmed camera the filmed portrait strip is recognisable and sharp, with smears and black to both sides of
+    it; 10 camera spacings forward (2.7 m, 5.8 spacings from the nearest filmed camera) it is smeared and dark; 10 spacings
+    aside (14.6 from any filmed camera) only streaks on black. The viewer says `canWalk: false` ("No floor was filmed here:
+    flying"). No number exists for this scene: that needs held-out photos (pass B, after the freeze). The honest view (H) was
+    not looked at.
+  - **Privacy:** the clip shows the owner's home. No picture or description of it in the wiki, a report, a commit or any outside
+    service; executors are told to stay out of `data/owner/` and `runs/make/owner_passA` unless a brief needs it.
+  - The owner was advised to re-film: landscape, every light on or daylight, half the walking speed, never a bare wall filling
+    the frame. Pass B and the tape sheet still stay on the phone until the freeze hash is reported.
+- **On main** (HEAD `01240dd`):
+  - 52d (`d339cc7`, merged by fast-forward `c0db452`): `registry.dev_only(name, tool)`; no folder glued from a scene name
+    (guard test `tests/test_sealed_place_guard.py`, 8 allow-list groups). Two orchestrator fixes were needed on the combined code:
+    the guard lists one line of 59b's table (`<scene>/<method>` is a LABEL in a refusal, not a path; `e06d383`), and
+    `dev_table.refuse_non_dev` now refuses a TEST id for every row BEFORE `reg.dev()` reads a DEV scene's state file (`01240dd`;
+    two 52d tests failed ONLY on the main checkout, where `runs/sfm_all/Barn/gate.json` exists: the worktree has no `runs/`, so
+    a "refuses before any file is opened" test proves less there). Open: `afterframe/ingest/checks.py` (9 lines) and
+    `tools/bundle_budget.sh`, `tools/ref_capped_chain.sh` are unguarded (listed in the guard, with the reason).
+  - 59b (`b8c4157`): sealed table + converter follow PREREG on seeds (`a1` {0,1,2}; scene value = mean over seeds; failed seed =
+    floor; one-seed candidate labelled `one seed: …`) and on a scene with no counting image (absent and listed; a hole still
+    refuses). 81 tests pass (rerun by the orchestrator). It changed one assertion in `tests/test_sealed_gates.py` (not on its list).
+  - 52g (`9d3fd3d`): `tools/fetch_partial_zip.py` has no command line; layout-blind reader for `mipnerf360_extra` (made-up zips only).
+  - 60 (`6543cff`): **MapAnything, Apache checkpoint ("A3m")**, the first candidate built from a cloned repository:
+    `third_party/map-anything` (commit in `docs/PINS_MAPANYTHING.md`), env `third_party/envs/mapanything`,
+    `afterframe/poses/ff_mapanything.py` writes the same .npz as `ff_da3.py`. Garden, 161 training photos, one pass (19.1 s,
+    16.65 GiB): B1 rotation median 1.516 deg, max 3.65 (bar 5, PASS) · B2 6 of 6 (DA3: 4 of 6) · B3 intrinsics ratio 0.9285.
+    One scene, camera checks only, no model trained, no verdict. The B2 picture was looked at and agrees.
+    **OPEN before any chain:** its package fetched DINOv2 source (branch main, unpinned, 4.6 MB) through `torch.hub` at run time
+    into `third_party/cache/torch/hub/` (content hash in `docs/PINS_MAPANYTHING.md`): a chain must check that hash and run
+    offline. K8 (the two existing environments untouched) is shown by file times, not by before / after freezes. Its B1
+    reference is A1's `sector` folder (161 photos); `docs/A3.md`'s B1 row is 24 photos.
+  - PREREG §13 (draft; `dbbdc0f`, `e44a1dc`): A3m named as a candidate of its own, at 22:24, before it trained a model or had a
+    score; it enters no table before the hub source is hash-checked and its runs are offline.
+- **Running:** **55b** (sonnet, main, started 22:24, cap 23:24; ports 5398 / 5391): the rest of step 55's rehearsal on the
+  prepared place aloe (`place aloe: ready` since 22:20): rehearsal manifest, precheck 3 loads per arm, one screenshot per arm,
+  cost table, the stop screen on a real place. On its hand-back LOOK at its PNGs under `runs/study/prep/aloe/shots/`; put no
+  picture or description of aloe anywhere. art's model job `…f64eb2` is still pending (low priority).
+- **Not written (all three executor slots but one are free):**
+  - **52f** (now unblocked): `sealed_recipe.json` + the four REAL stage commands. Must include: per-seed failure markers
+    `<set/scene>:<method>:<seed>` in the driver's chain stage (today seedless: the table refuses them) · `"seed"` in
+    `run_dev.meta_core` (`run_dev.py:215`) · which stage decides a candidate's seeds 1 and 2 · a source rule for set
+    `mipnerf360_extra` (`registry.py:225` and `normalise.py:265` raise "layout never read") · a separate
+    one-entry-per-failed-camera-run record (NOT step 47's patch) · fix the stale `docs/SEALED_RUN.md:139`.
+  - **A3m chain** (a copy of A3's, only the camera model swapped; hash check + offline first) · **61** AnySplat (MIT) in its own
+    environment, with the lessons of step 60 (run-time fetches: set `TORCH_HOME` / `HF_HUB_OFFLINE`, list every `torch.hub` /
+    `from_pretrained` call BEFORE the first run) · **52h** rehearsal on ONE DEV scene, then ONE opus re-review before the freeze.
+- **For the owner to decide (nothing here was decided for them):** every item of the 22:08 and 21:15 blocks, plus: A3m as a
+  candidate of its own (one more comparison against A1) · the unrequested DINOv2 fetch (inside the project, hashed) · whether
+  the 40 s clip was pass A · `check_report.py` cannot trace a `one seed:` label (printed untagged).
+- **Seals at 22:28:** 0 git tags · PREREG "DRAFT — not frozen" · 0 `freeze` / `sealed_*` ledger lines · 0 sealed run folders ·
+  23 TEST-pool names, 0 on disk · `360_extra_scenes.zip` absent.
+- **Machine at 22:28:** load 11.1 of 32 threads · `afterframe-gpuq` and `kervyxa-verifier-worker` active; production journal 0
+  bad lines in 30 min · queue 1 running (`make_owner_passA_model`), 48 pending · the 59b executor was stopped by the
+  orchestrator after its hand-back (leftover timers kept re-sending its report).
+
+### Next (in order) — supersedes every list below
+1. The owner's clip: finish `make`, open it in the viewer, LOOK, report to the owner (see above).
+2. 55b's hand-back: `pq_record.py --check 55b`, look at its PNGs, record.
+3. Write and dispatch 52f; then the A3m chain brief and 61 (AnySplat); then 52h.
+4. `cat runs/ref_noise/garden/result.txt` when it exists → ONE of the two sentences in `docs/REF_NOISE.md`.
+5. Standing follow-ups: candidate resubmits (`bash tools/cand_scene.sh CAND courtyard ARM`) · frame-rate bench · bundle budget →
+   slot S9 · uncited numbers (482 / 82) · an own-camera A1 courtyard model · `codex` audit on a scrubbed export · full pytest
+   sweep once at queue end (run it on the MAIN checkout: data-dependent tests prove less in the worktree).
+6. **12**: DEV table over every usable DEV scene, fill PREREG S1–S5, S7, S9, outside audit, freeze = gate G1. Only then VAL.
+
+
+<!-- archived 2026-11-12 03:29Z by card-trim.py -->
+
+## Earlier state (2026-11-11 22:08 — renders-to-files scoring, the score-file glue and the pre-draw check are on main; three executors running: 59b, 52d, 52g)
+- **Resume with `/prompt-queue --resume pq-20261111-stages`**; first command `bash ~/.claude/skills/afterframe-status/status.sh`.
+- **On main** (HEAD `b176b2f`, fast-forward 21:57):
+  - 52b (`723bef9`): renders are written as 16-bit PNG files and hashed; scoring reads files only and loads no model
+    (`afterframe/eval/render_files.py`; `run_dev --render-only --renders-out DIR` / `--from-renders DIR`). Largest PSNR
+    difference against the old in-memory path 0.000212 dB (bar 0.001, not moved).
+  - 52c (`d634e97`): `afterframe/sealed/score_file.py` (scorer's `scores.json` → the table's `score.json`) and
+    `driver.finish` → table → report → `tools/check_report.py`; a failed finish is exit 32.
+  - 52e (`d55c28a`): a preflight before the draw (exit 31, nothing drawn, nothing written); each stage gets an environment
+    built from the short list `ENV_KEEP` (names kept / set / dropped in `<run>/env.json`, a dropped value written nowhere);
+    gate G3 refuses an untracked `.py` / `.pth` in the launching checkout (exit 13).
+  - 55 (`1f686bf`): `afterframe/study/prep.py` (`place`, `manifest`), 14 tests; BLOCKED "job queued" (see below).
+- **Running (sonnet; cap 60 min; no hand-back 15 min after the cap = TaskStop + `pq_record.py NN blocked "cap: no verdict"`):**
+  - **59b** main, started 21:55: the sealed table and the converter follow PREREG (draft) on seeds (`a1` needs {0,1,2}; a
+    scene's value = mean over seeds; a failed seed counts as the floor) and on a scene with no counting image (absent from
+    that number and listed; a hole still refuses). Its uncommitted files in main:
+    `afterframe/sealed/{driver,report,score_file,table}.py`, `tests/test_sealed_{score_file,table,seeds}.py` — do not touch.
+  - **52d** worktree `.pq/wt/pq44` (branch `pq52-sealed-recipe`, `5324a2a` at 22:01, dirty), started 21:57:
+    `registry.dev_only(name, tool)` and no folder glued from a scene name. Edit nothing in that worktree while it runs.
+  - **60** main, started 22:12 (cap 23:12): the FIRST candidate built from a cloned repository (MapAnything, Apache checkpoint, "A3m"):
+    clone `third_party/map-anything`, environment `third_party/envs/mapanything`, `afterframe/poses/ff_mapanything.py` writing
+    the same .npz as `ff_da3.py`, then A3's known answer B1 on garden through the GPU queue. Nothing trained, nothing scored.
+    Plain downloads only (clone, packages, one checkpoint). It may hand back BLOCKED "job queued".
+- **Done since the 22:08 block was written:** 52g (`9d3fd3d`): `tools/fetch_partial_zip.py` has no command line any more (any
+  arguments: one REFUSED line, exit 2; checked by hand); `fetch_mipnerf360_extra` finds a scene's folder by exact name at depth
+  <= 1 and refuses when it is not unique; the role check comes before any reader is made; 46 tests pass (rerun by the
+  orchestrator). Open: `afterframe/ingest/registry.py:225` and `normalise.py:265` still raise "layout never read" for that set
+  (a drawn extra scene would be fetched but not scored: a line for 52f); `docs/SEALED_RUN.md:139` is stale (fix after 52d
+  merges); `fetch_nerfbusters` leaves `_extract` behind when a scene folder already exists.
+- **After 52d hands back:** `git -C .pq/wt/pq44 merge --no-edit main`, touched tests there,
+  `python3 ~/.claude/skills/afterframe-merge/premerge.py pq52-sealed-recipe`, fast-forward main, import + refusal smokes,
+  status SEALS. The worktree has no `viewer/node_modules` (git-ignored): `tests/test_study_prep.py` fails there with
+  FileNotFoundError unless a temporary link to main's `viewer/node_modules` is made, and removed after the run.
+- **Step 55 resume:** when gpuq jobs `20261112-023841-04e590` (aloe bundle) and `…f64eb2` (art model) are done, run the
+  commands in `steps/55.report.md` (X cut, entry, precheck, 3 screenshots, the 12-place manifest). Look at the pictures;
+  put no picture or description of aloe / art into a reply, a report or the wiki.
+- **Not written:** 52f (`sealed_recipe.json` + the four REAL stage commands; take 59b's Gaps: per-seed failure markers, the
+  seed in `meta`, which stage decides a candidate's seeds 1 and 2; a separate one-entry-per-failed-camera-run record, NOT
+  step 47's patch) · 52h (a real-recipe rehearsal on ONE DEV scene, then ONE opus re-review before the freeze).
+- **For the owner to decide (nothing here was decided for them):** every item of the 21:15 block, plus: 52b's seal is
+  "hash the files, then score the hashed files" (GPU renders are not bit-identical; 16-bit rounding could flip a pixel whose
+  alpha is near 0.5) · the finish runs the launching checkout's code · 52e's preflight checks only `{code}/` tokens · an
+  untracked `.py` in the checkout stops a real launch (exit 13) · 55: the aloe clip is 26.5 s against the 180 s explore
+  clock, and there is no recognition item for aloe / art.
+- **Still missing from the owner:** pass A footage of a place per `docs/CAPTURE.md` · optional: `hf auth login`; a Google
+  sign-in for the Tanks and Temples laser pack. (The permission rule is no longer missing: see "Gotchas".)
+- **Seals at 22:01:** 0 git tags · PREREG "DRAFT — not frozen" · 0 `freeze` / `sealed_*` ledger lines · 0 sealed run folders ·
+  23 TEST-pool names, 0 on disk · `360_extra_scenes.zip` absent.
+- **Machine at 22:01:** load 11.7 of 32 threads · GPU 6,759 MiB, 95% · `afterframe-gpuq` and `kervyxa-verifier-worker` active,
+  `afterframe-sfm-fleet2` inactive; production journal 0 bad lines in 30 min · queue 1 running (`refgeom_bonsai`), 53 pending ·
+  garden reference seed-noise result (step 58): no file yet.
+
+### Next (in order) — supersedes every list below
+1. Hand-backs of 59b, 52d, 60: `pq_record.py --check NN`, read `steps/NN.report.md`, record. 52d: the merge protocol above.
+2. Write 52f (after 59b + 52d are on main) and dispatch it; then 52h.
+2b. Candidates from cloned repositories, one own environment each, in this order: 60 MapAnything-Apache (running) → name the
+   entrant "A3m" in PREREG §13 (draft) BEFORE it has a score, then its chain (copy of A3's, only the camera model swapped) ·
+   61 AnySplat (MIT; not written) · then Shape of Motion (moving lane), an A7 wildcard, Fixer (its README wants docker: not
+   installed). The plan gives each candidate 3 hours of integration; past that it is logged "unsupported here" with the error.
+3. Step 55 resume · `cat runs/ref_noise/garden/result.txt` when it exists → ONE of the two sentences in `docs/REF_NOISE.md`.
+4. Standing follow-ups: candidate resubmits (`bash tools/cand_scene.sh CAND courtyard ARM`) · frame-rate bench when the card is
+   idle · bundle budget → slot S9 · uncited numbers (482 / 82) · an own-camera A1 courtyard model for the geometry instrument ·
+   `codex` audit on a scrubbed export · full pytest sweep once at queue end.
+5. **12**: DEV table over every usable DEV scene, fill PREREG S1–S5, S7, S9, outside audit, freeze = gate G1. Only then VAL.
+
+## Earlier state (2026-11-11 21:15 — the sealed-scene folder rule and the user-test stop screen are on main; three executors running: 55, 52b, 52c)
+- **Resume with `/prompt-queue --resume pq-20261111-stages`**; first command `bash ~/.claude/skills/afterframe-status/status.sh`.
+- **On main since 20:46** (HEAD `b7eafc4`): step 52 ONE folder rule `registry.place(name, kind)` (fast-forward, merge `edfe468`; after it
+  `run_dev --name eth3d/kicker` and `--name nosuchscene` print `REFUSED: … is not a registered DEV/VAL scene`, exit 2, nothing written) ·
+  step 57 user-test stop screen (`50e6356`; its six pictures were looked at and agree with the report) · `756cc7b` test K8 of the geometry
+  instrument no longer reads the live `runs/` folder (it failed in a checkout without `runs/`; both answers are now pinned) ·
+  `docs/RUN_DEV.md` identity repeats (`b7eafc4`).
+- **Running (sonnet; no hand-back by the stop line = TaskStop + `pq_record.py NN blocked "cap: no verdict"`):**
+  - **55** "prepare one place" by one command, main, port 5398, started 21:01, stop line 22:16. Its uncommitted files in main:
+    `afterframe/study/prep.py`, `tests/test_study_prep.py`, `docs/STUDY_PREP.md` — do not touch. On its hand-back: look at its pictures,
+    and put NO picture or description of aloe / art into a reply, a report or the wiki (the owner is the test's only participant).
+  - **52b** renders written to files and hashed before a scoring stage that loads no model; worktree `.pq/wt/pq44`, branch
+    `pq52-sealed-recipe` (`ecf27b3` at 21:11, dirty), started 21:01, stop line 22:16. Edit nothing in that worktree while it runs.
+  - **52c** the scorer's `scores.json` → the sealed table's `score.json` (`afterframe/sealed/score_file.py`), and `driver.finish` →
+    table → report → `tools/check_report.py`; main, made-up scores only, started 21:12, stop line 22:27. New exit code 32 = failed finish.
+- **After 52b hands back:** merge main into the branch inside the worktree, touched tests there,
+  `python3 ~/.claude/skills/afterframe-merge/premerge.py pq52-sealed-recipe` (smoke line needs `--out <scratch>`), fast-forward main,
+  import + refusal smokes, status SEALS. 52b and 52c touch different files (52c: `afterframe/sealed/driver.py`, `score_file.py`, sealed tests).
+- **Sealed recipe, what is still not written:** 52d (R3 in the pure path helpers + the name-built folders listed in `steps/52.report.md`) ·
+  52e (the four stage commands with the render stage before the manifest, preflight, scrubbed environment) · 52f (fetch loose ends + a
+  real-recipe rehearsal on one DEV scene) · then ONE opus re-review of the 44b door fixes before the freeze.
+- **For the owner to decide (nothing here was decided for them):** PREREG §4 (draft) says a scene with no counting image is "absent from
+  that number and listed", while the sealed table refuses such a scene's score file ("no number is computed around a hole") — 52c pins the
+  converter and reports the mismatch · step 59's report drops the freeze sha / rerun / drawn-list lines the old skeleton had (52c moves
+  them to `RUN_RECORD.md`) · step 57: Ctrl+Shift+P is Firefox's private-window key; no stop path from `x.html` / the A viewer; no
+  "try again" button; it edited `log.py` and `players/common.js` outside its list · everything listed for the owner in the 20:46 block.
+- **Seals at 21:11:** 0 git tags · PREREG "DRAFT — not frozen" · 0 `freeze` / `sealed_*` ledger lines · 0 sealed run folders · 23 TEST-pool
+  names, 0 on disk · `360_extra_scenes.zip` absent.
+- **Machine at 21:11:** load 28.6 of 32 threads · GPU 8,668 MiB, 98% · `afterframe-sfm-fleet2` finished at 21:00 (Result=success, now
+  inactive) · `afterframe-gpuq` and `kervyxa-verifier-worker` active; production journal 0 bad lines in 30 min · queue 1 running
+  (`dev_kitchen_oracle`), 56 pending · garden reference seed-noise result (step 58): no file yet.
+
+### Next (in order) — supersedes every list below
+1. Hand-backs of 55, 52b, 52c: `pq_record.py --check NN`, read `steps/NN.report.md`, look at every named picture, record. 52b: the merge
+   protocol above. Then write 52d (worktree) and 52e; one slot may take the camera-record patch below.
+2. **Do NOT apply step 47's proposed `afterframe/poses/sfm.py:97` patch as written** (checked 21:14). It would write an `sfm.json` with 0
+   registered images after ONE run that found no reconstruction, and the floor rule's E1 (`afterframe/eval/floor_dev.py`; PREREG §4 draft,
+   case (a): fewer than 3 photos placed) would then accept that single run, where case (b) demands "no reconstruction … in two separate
+   runs". If a permanent record is wanted it is a SEPARATE file (one entry per failed run) that only E3 reads; design it inside 52e, where
+   the sealed run's camera stage and its retry are written. Fleet2 is idle, so nothing else blocks it.
+3. `cat runs/ref_noise/garden/result.txt` when it exists → ONE of the two sentences in `docs/REF_NOISE.md`.
+4. Standing follow-ups: candidate resubmits (`bash tools/cand_scene.sh CAND courtyard ARM`) · frame-rate bench when the card is idle ·
+   bundle budget → slot S9 · uncited numbers (482 / 82) · an own-camera A1 courtyard model for the geometry instrument · `codex` audit on a
+   scrubbed export · full pytest sweep once at queue end (the slow batch-B files were not rerun after the step 57 re-merge).
+5. **12**: DEV table over every usable DEV scene, fill PREREG S1–S5, S7, S9, outside audit, freeze = gate G1. Only then VAL.
+
+## Earlier state (2026-11-11 20:46 — four run-helper skills exist; steps 52 / 53 / 54 / 56 / 59 done, 58 waits on a queued job, 57 running; the step 52 branch is tested but NOT yet on main)
+- **Resume with `/prompt-queue --resume pq-20261111-stages`**; first command `bash ~/.claude/skills/afterframe-status/status.sh`.
+- **Skills written this session** (`~/.claude/skills/afterframe-{status,record,brief,merge}/`, see "Resume protocol"): use them instead of
+  hand-typed checks. `<run>/WATCH.txt` lists queued result files; the status prints their last lines.
+- **Step 52 (ONE folder rule, `registry.place(name, kind)`) is on branch `pq52-sealed-recipe`** (worktree `.pq/wt/pq44`, `d6dc05c` = main
+  merged in, clean). Merged-tree tests: batch A exit 0; batch B (`test_eval_run_dev`, `test_eval_floor_dev`, `test_geometry`,
+  `test_moving_methods`, `test_ref_state`, `test_eval_dev_table`) still running at 20:45. **Not fast-forwarded.** If this session ended first:
+  `python3 ~/.claude/skills/afterframe-merge/premerge.py pq52-sealed-recipe` and follow its protocol from step 2.
+- **New numbers since 20:15** (all DEV, descriptive, one scene each, no verdict):
+  - 54 geometry instrument, courtyard: the laser scored as its own method F 0.9724 / 0.9997 / 1.0000 at 1 / 2 / 5 cm (bar 0.99 at 5 cm);
+    the all-images model F 0.0226 / 0.0508 / 0.1328: a finding, nothing tuned; no second check yet separates model from instrument.
+  - 56 "not filmed" signal v2, garden half B: V3+V4 Spearman -0.725 (texture-free -0.645) against the fixed -0.5 line; it tracks
+    "how wrong", not "never filmed"; S5 is decorative on garden (`docs/HONESTY_V2_DEV.md`).
+  - 53 viewer: "up" and ground from evidence; aloe `walk: false` → fly mode with a notice; the snap check still FAILS (0.35 dB).
+  - Identity repeats (same program, on-path): 0.00399 / 0.004167 / 0.014005 / 0.011918 dB — the on-path identity FAIL (0.01179, bar 0.01)
+    is no larger than what one program shows against itself. Verdict not rewritten, bar not moved (`docs/RUN_DEV.md`, edit uncommitted).
+  - 58: aloe prints "not scoreable: no reference geometry"; its chain ended `REFUSED: capped reference not trusted` (queue log `…7f0fc1`);
+    garden seed-noise job `20261112-013213-38045e` pending → `cat runs/ref_noise/garden/result.txt`, then ONE of the two sentences in `docs/REF_NOISE.md`.
+  - 59 sealed TEST table + report skeleton on main (`72db4c6`), tested on made-up scores only.
+- **Running:** 57 user-test stop screen (sonnet, started 20:38, cap 21:38, stop line 21:53, port 5397). Its uncommitted files in main
+  (`afterframe/study/`, `study/web/`, `tests/test_study_stop.py`, `tools/shot_stop.mjs`) are its own — do not touch.
+- **Briefs waiting:** 55 (main, port 5398, after the 52 merge) · 52b (worktree, after the merge; it LISTS what step 59's `score.json` lacks,
+  changes no schema). **Not written:** 52c (stage commands, preflight, scrubbed environment, the `score.json` writer, `driver.finish` →
+  `table.main` / `report.main`, R3 in the pure path helpers, the name-built folders listed in `steps/52.report.md`) · 52d.
+- **Decided by the orchestrator since 20:15 (the owner may overturn each):** step 44's tests on the pure helpers stay, R3 enforced at
+  `registry.place` and the CLI mains · S4 `_open_` in PREREG = no verdict label in the TEST table · the table reads `state.txt`, then `state.json`.
+- **Seals at 20:42:** 0 git tags · PREREG "DRAFT — not frozen" · 0 `freeze` / `sealed_*` ledger lines · 0 sealed run folders · 23 TEST-pool
+  names, 0 on disk · `360_extra_scenes.zip` absent.
+- **Machine at 20:42:** load 115 of 32 threads (the heaviest processes belong to another project's session at nice 0; this project's run
+  at nice 10–19) · GPU 15,979 MiB, 96% · three units active · production journal 0 bad lines in 30 min · queue 1 running, 59 pending.
+
+### Next (in order) — supersedes every list below
+1. Land 52 (skill `afterframe-merge`), then commit this card and `docs/RUN_DEV.md` by explicit path.
+2. Dispatch 55 (main) and 52b (worktree) with `afterframe-brief`; on 57's hand-back `afterframe-record` (look at its pictures first).
+3. After 52b: write 52c and 52d. An independent re-review of the 44b door fixes is still owed before the freeze.
+4. Standing follow-ups: candidate resubmits (`bash tools/cand_scene.sh CAND courtyard ARM`) · `afterframe/poses/sfm.py:97` when fleet2 is
+   idle · frame-rate bench when the card is idle · bundle budget → slot S9 · uncited numbers (482 / 82) · an own-camera A1 courtyard model for
+   the geometry instrument · `codex` audit on a scrubbed export · full pytest sweep once at queue end.
+5. **12**: DEV table over every usable DEV scene, fill PREREG S1–S5, S7, S9, outside audit, freeze = gate G1. Only then VAL.
+
+## Earlier state (2026-11-11 20:15 — sealed-TEST door is on main; first OFF-path baseline number exists (one scene); three executors running; sealed recipe being wired on a branch)
+- **Resume with `/prompt-queue --resume pq-20261111-stages`.** In `.pq/pq-20261111-stages/`: `HANDOFF.md` = freshest record,
+  `API.md` = signatures and numbers of finished steps, `STATE.json`, `QUEUE.md` (steps 01–59), `prompts/NN.txt` = briefs.
+- **What exists as a number:** baseline A1 on its own cameras, garden (DEV), one seed: OFF-path 21.92 dB against 15.75 for the
+  best do-nothing baseline; ON-path 28.27 (n=24) (`a458e71`, `docs/RESULTS_DEV.md`, `docs/DEV_TABLE.md`: 2 of 22 arms scored).
+  Descriptive only: one scene, one seed, no verdict. **What does not exist:** a second scene, any candidate compared, any
+  VAL / TEST number. PREREG is still a DRAFT (0 git tags).
+- **The TEST door is on `main`** (`7dac254`, fast-forward at 20:01, after an opus review said FIX FIRST with 6 findings and
+  step 44b fixed them: 32 tests, 14 of 14 mutations killed). It opens only for code running from the run folder's clean clone
+  of THIS repository at the freeze commit, for a scene this run's seed drew (recomputed from the ledger). Rule b4 decided
+  STRICT (after a `sealed_refused` line the run is shut; a rerun is a new logged folder) — the owner may overturn.
+  Its stated limit: a process with the owner's file permissions can forge a whole frozen repository, and the door does not
+  stop a download tool that is not `tools/fetch_data.py`. An independent re-review of the 44b fixes is still owed before the freeze.
+- **Capped reference check on garden: FAIL** (0.2317 dB against the 0.10 line fixed before the run; `0dab55c`,
+  `docs/REF_CAPPED.md`). By PREREG §3 (draft) aloe is "not scoreable: no reference geometry". The line is not moved; only the
+  owner may overturn the rule, before the freeze.
+- **Running at 20:15** (sonnet; no report by the cap = stop it, record BLOCKED "cap: no verdict"): **53** viewer walk mode
+  (cap 20:59, port 5396) · **54** geometry against the courtyard laser (cap 20:59) · **56** "not filmed" signal v2 on garden
+  (cap 21:13). Their uncommitted files in the main checkout (`viewer/`, `afterframe/export/`, `afterframe/eval/honesty2.py`,
+  `tools/shot_viewer.mjs`, tests) are theirs — do not touch.
+- **Briefs written, not dispatched (three executors at most):** **58** reference repeatability on garden · **57** user-test
+  stop screen + sitting lock (port 5397) · **55** "prepare one place" by one command (port 5398; only after 53 reports) ·
+  **52** sealed recipe part 1, ONE folder rule (worktree, below) · **59** sealed TEST table + report skeleton (main, new
+  files only). **Not written:** 52b renders to files + scoring from files · 52c stage commands, preflight, scrubbed
+  environment · 52d fetch loose ends + a real-recipe rehearsal on one DEV scene.
+- **Worktree `.pq/wt/pq44`** now holds branch `pq52-sealed-recipe` (cut from main `4a14fff`, `.venv` is a symlink to main's).
+  One executor at a time there. Merge to main only after its touched tests pass on main's tree and the nine modules import
+  (the protocol used for the door). `isolation: worktree` cuts from `~/Projects` here — never use it.
+- **PREREG draft additions since 19:00 (the owner may overturn each):** §15 geometry measures and the 5 mm thinning
+  (`6edcad4`, `afcc333`) · §16 a stop after exploring has started, and what V / X / A are built from on a two-pass capture
+  (`ab6a184`, `763fd12`) · §17 the four camera path ids a report picture may carry (`4a14fff`).
+- **Machine at 20:12:** load 60.6 of 32 threads · GPU 12,160 MiB, 91% · `afterframe-gpuq`, `afterframe-sfm-fleet2`,
+  `kervyxa-verifier-worker` active; 0 timeout / error / failed / unreachable production-journal lines since 20:00 ·
+  queue: 1 running (`rundev_noise_on_path_r2`), 62 pending.
+- Everything under "Waiting on the owner" in the 19:00 block still stands (that block is now in `CLAUDE.archive.md`: `grep -n -A14 "Waiting on the owner" CLAUDE.archive.md`). VAL rule unchanged: Church = only
+  `cat runs/sfm_all/Church/result.txt`; `runs/study/places/` never opened.
+
+### Next (in order) — supersedes the lists in the blocks below
+1. On each report (53, 54, 56): `steps/NN.report.md` has a non-empty "Verification"; LOOK at the pictures it names; record
+   in QUEUE / STATE / HANDOFF (at its 120-line cap: replace, do not append) / API. Then dispatch, as slots free: 52 (in the
+   worktree), 58, 57, 59, and 55 after 53.
+2. After 52: merge main into the branch inside the worktree, touched tests there, fast-forward main, import smoke; then
+   write 52b, 52c, 52d from the "Draft plan" in HANDOFF / QUEUE rows.
+3. `tail -1 runs/rundev_check/garden_identity_repeat{2,3,4}/on_path/noise.txt` (no file yet at 20:12) → three numbers into
+   `docs/RUN_DEV.md`; the identity FAIL line is not rewritten. Confirm the aloe chain ended `REFUSED: capped reference not trusted`.
+4. Standing follow-ups: candidate resubmits (`bash tools/cand_scene.sh CAND courtyard ARM` through gpuq; logs end
+   `CAND DONE`) · `afterframe/poses/sfm.py:97` only when fleet2 is idle · frame-rate bench when the card is idle · bundle
+   budget → slot S9 · uncited numbers (482 / 82) · `codex` audit on a scrubbed export · full pytest sweep once at queue end.
+5. **12**: DEV table over every usable DEV scene, fill PREREG S1–S5, S7, S9, outside audit, freeze = gate G1. Only then VAL.
+
+
 <!-- archived 2026-11-12 01:13Z by card-trim.py -->
 
 ## Current state (2026-11-11 19:00 — first baseline number exists (on-path only); off-path training re-running; sealed-TEST door built on a branch, under review; one executor running)

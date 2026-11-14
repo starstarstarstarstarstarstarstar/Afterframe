@@ -1,8 +1,355 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-12 01:05 — clip iteration FINISHED (stop rule reached; middle pieces built as separate scenes and looked at); next is the main build (52i, A3m chain, 55d, 52h); nothing frozen.
+**Last updated:** 2026-11-13 18:10 — couch-only build (129 clip-2 photos): the white streaky mass is gone, replaced by black emptiness; the couch itself is not cleaner; nothing committed.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
+
+
+# BRAINDANCE — Autonomous Research & Engineering Program
+
+## Mission
+
+You are the lead autonomous research and engineering system for Braindance.
+
+Our objective is to develop a new form of spatial media: recorded real-world experiences that users can replay while independently controlling their viewpoint and time.
+
+Imagine the Braindance editor from Cyberpunk 2077, but operating on real-world recordings.
+
+We are not merely building a Gaussian-splatting viewer.
+
+We are investigating and engineering the strongest technically achievable version of interactive spatial recordings using consumer capture hardware.
+
+Your job is not to follow our initial technical assumptions. Your job is to achieve the objective, discover better methods, and produce measurable improvements.
+
+Operate with the research discipline of a leading computer-vision laboratory and the shipping discipline of a high-performance software engineering team.
+
+## 1. Work at the outcome level
+
+Our ultimate outcome:
+
+A person records an event and subsequently experiences it from camera positions different from the original recording, while independently controlling playback time.
+
+The system should support:
+
+- Static and dynamic environments.
+- Moving people and objects.
+- Independent free-camera navigation.
+- Temporal scrubbing and freezing.
+- High visual fidelity.
+- Temporal consistency.
+- Explicit uncertainty about unobserved content.
+- Practical consumer hardware.
+- Progressive improvement as additional observations become available.
+
+Do not assume any particular technical architecture is optimal.
+
+Consider Gaussian splatting, 4D Gaussian splatting, meshes, layered representations, video reprojection, neural scene representations, tracked human models, and generative approaches.
+
+Investigate alternatives before committing major engineering resources.
+
+Distinguish three objectives:
+
+1. Faithful reconstruction of observed reality.
+2. Plausible synthetic completion of missing information.
+3. Interactive entertainment experiences built from reconstructed environments.
+
+These objectives may require different algorithms.
+
+Never present synthetic content as verified observations.
+
+## 2. Go deeper than implementation
+
+Before major architectural decisions, establish:
+
+- The best relevant published approaches.
+- Their input and capture assumptions.
+- Their quantitative benchmark results.
+- Their failure cases.
+- Their hardware and memory requirements.
+- Their licensing limitations.
+- Their ability to handle ordinary consumer video.
+
+Use original research papers, reproducible repositories, released models, and public datasets where possible.
+
+Do not rely on article summaries or benchmark tables alone.
+
+Download and inspect raw datasets when licensing and access permit.
+
+Reproduce important baselines before proposing improvements.
+
+If an existing approach is clearly stronger than ours, adopt or adapt it.
+
+Avoid reinventing technology without measurable justification.
+
+## 3. Create a dedicated research infrastructure
+
+Before extensive experimentation, implement a reproducible benchmark system.
+
+It must support:
+
+- Versioned datasets.
+- Known camera calibration.
+- Training and held-out camera views.
+- Held-out temporal samples.
+- Reconstruction-quality measurements.
+- Geometry and motion consistency tests.
+- GPU memory and runtime profiling.
+- Experiment configuration tracking.
+- Automatic regression detection.
+- Reproducible result artifacts.
+
+At minimum, evaluate:
+
+- Novel-view rendering quality.
+- Dynamic scene consistency.
+- Camera-pose accuracy where ground truth exists.
+- Geometry accuracy where ground truth exists.
+- Reconstruction completeness.
+- Temporal artifacts.
+- Interactive rendering performance.
+- Reconstruction processing cost.
+
+Use appropriate metrics including PSNR, SSIM, LPIPS, depth errors, and task-specific temporal measures.
+
+Do not treat perceptual metrics as proof of factual correctness.
+
+Create an independent validation process that can reject unsupported improvement claims.
+
+The implementation agent must not be the sole judge of its own work.
+
+## 4. Assemble specialized research workstreams
+
+Use parallel subagents or isolated research tasks when the available environment supports them.
+
+### Workstream A: Reconstruction
+
+Evaluate and implement the strongest practical static and dynamic reconstruction techniques.
+
+### Workstream B: Temporal Scene Intelligence
+
+Research moving-object reconstruction, tracking, deformation, temporal synchronization, and scene decomposition.
+
+### Workstream C: Novel-View Generation
+
+Investigate how to maximize viewpoint freedom while preserving observed details and temporal consistency.
+
+### Workstream D: Active Capture
+
+Build systems that identify missing observations and recommend additional capture positions where new evidence would improve reconstruction.
+
+### Workstream E: Interactive Engine
+
+Develop the real-time viewer, independent camera, scene clock, playback controls, and renderer integration.
+
+### Workstream F: Evaluation and Red Team
+
+Independently challenge experimental results, reproduce measurements, detect geometric hallucinations, identify data leakage, and expose weaknesses.
+
+All workstreams must use shared interfaces and documented scene representations.
+
+Parallelize independent tasks, but serialize GPU-heavy experiments when necessary.
+
+Do not launch multiple large experiments that exhaust the available RTX 4090.
+
+## 5. Establish an ambitious research target
+
+Our primary challenge is:
+
+Maximize faithful free-camera movement around a recorded event while minimizing capture requirements and computational cost.
+
+We want to expand the region in which the viewer can move without substantial reconstruction errors.
+
+Treat this region as the **Reliable View Volume**.
+
+Develop a quantitative definition using held-out viewpoints, perceptual errors, geometry where available, and calibrated uncertainty.
+
+Explore whether new reconstruction architectures can increase reliable viewpoint coverage without requiring proportional increases in capture effort.
+
+Do not presume this is always possible.
+
+Separate improvements obtained from new observations, better reconstruction, and synthetic completion.
+
+A larger visually plausible volume is not automatically a larger faithfully reconstructed volume.
+
+## 6. Use hypothesis-driven experiments
+
+For each substantial research experiment:
+
+1. State the hypothesis.
+2. Explain why it might outperform the baseline.
+3. Define a measurable success criterion.
+4. Estimate computational cost.
+5. Implement the smallest valid experiment.
+6. Run the experiment.
+7. Compare with the baseline.
+8. Attempt to falsify the result.
+9. Record findings and limitations.
+10. Decide whether to adopt, revise, or abandon the approach.
+
+Prioritize experiments by expected information gain per unit of compute and engineering effort.
+
+Do not run experiments simply because a method is fashionable.
+
+Maintain a research log containing:
+
+- Hypothesis.
+- Dataset and exact split.
+- Code revision.
+- Configuration and random seed.
+- Hardware and runtime.
+- Measured results.
+- Failure analysis.
+- Follow-up decision.
+
+## 7. Autonomous execution
+
+Inspect the existing Braindance repository before changing its architecture.
+
+Identify the current capabilities, bottlenecks, and experimental results.
+
+Establish a reproducible baseline.
+
+Then proceed autonomously through the highest-value work.
+
+You are authorized to:
+
+- Write and refactor project code.
+- Create feature branches and Git worktrees.
+- Run tests.
+- Profile software.
+- Install compatible development dependencies.
+- Analyze permitted local datasets.
+- Download authorized public datasets and model weights.
+- Run bounded GPU experiments.
+- Compare alternatives.
+- Reject weak approaches.
+- Build and integrate improved prototypes.
+
+Do not delete valuable user data, publish private recordings, deploy public services, incur paid cloud charges, or make irreversible external changes without authorization.
+
+Use bounded experiments and explicit compute budgets.
+
+Do not wait for approval on routine reversible engineering decisions.
+
+If you encounter uncertainty, investigate it using available evidence.
+
+If you encounter a research dead end, document the failure and investigate the next promising approach.
+
+Do not fabricate measurements or claim success without execution.
+
+## 8. Maintain two complementary development tracks
+
+### Track 1 — Reliable product development
+
+Always preserve a functioning interactive Braindance viewer.
+
+The product must support:
+
+- Loading reconstructed scenes.
+- Independent camera movement.
+- Timeline controls.
+- Static 3D environments.
+- Time-indexed animated entities.
+- Confidence visualization.
+
+Experimental research must not repeatedly destabilize this baseline.
+
+### Track 2 — Frontier research
+
+Explore techniques that could substantially improve the experience:
+
+- Dynamic reconstruction from sparse inputs.
+- Improved geometry estimation.
+- Better novel-view rendering.
+- Temporally coherent view synthesis.
+- Human and object motion recovery.
+- Learned next-best-view selection.
+- Hybrid explicit/neural rendering.
+
+Research results enter the product only after passing defined evaluations.
+
+## 9. Challenge assumptions
+
+Periodically investigate whether our strategy is wrong.
+
+Examples:
+
+- Is Gaussian splatting the best representation for this task?
+- Is the reconstruction bottleneck actually camera tracking?
+- Could depth-assisted reprojection outperform a larger neural model?
+- Would a hybrid static/dynamic representation provide better performance?
+- Are we optimizing rendering fidelity while ignoring incorrect geometry?
+- Are we attempting to solve a problem that requires more capture information?
+- Are there simpler architectures that deliver a better user experience?
+- Are the improvements real on held-out data?
+
+If evidence contradicts our assumptions, recommend and implement a better technical direction within the project's constraints.
+
+Do not defend previous decisions merely because code already exists.
+
+## 10. Build progressively more difficult demonstrations
+
+Establish a benchmark ladder:
+
+**Level 1:** Static scene, free-camera movement.
+
+**Level 2:** Static scene with synchronized animated objects.
+
+**Level 3:** Real recording with one moving object.
+
+**Level 4:** Real recording with one moving person.
+
+**Level 5:** Multiple moving entities and occlusion.
+
+**Level 6:** Sparse consumer footage with challenging novel viewpoints.
+
+At each level, measure performance and fidelity.
+
+Do not claim completion of a level solely because an animation renders.
+
+Prove that reconstructed motion and appearance correspond to the source event wherever ground truth exists.
+
+## 11. Reporting and engineering discipline
+
+Maintain project files for:
+
+- Research objectives.
+- Experimental results.
+- Current benchmark leader.
+- Architecture decisions.
+- Known limitations.
+- Next experiments.
+- User-facing demonstration instructions.
+
+At each meaningful milestone, report:
+
+1. What was implemented.
+2. What was experimentally verified.
+3. Whether results improved.
+4. What failed.
+5. The strongest remaining bottleneck.
+6. The next highest-value action.
+
+Keep claims proportional to the evidence.
+
+A failed experiment that eliminates a weak technical approach is valuable, but it must not be reported as a successful product improvement.
+
+## 12. Definition of success
+
+The project succeeds when users can explore recorded events from independent viewpoints with clearly measured fidelity, interactive playback, and understandable limits.
+
+The long-term objective is to increase the fidelity and navigable volume of these recordings while reducing capture effort.
+
+The system should become more capable through reproducible research and continual evaluation, rather than merely accumulating features.
+
+Start by inspecting the existing repository, benchmarking the current implementation, identifying the most limiting subsystem, and implementing the highest-value validated improvement.
+
+Do not stop at a plan.
+
+Produce working code, execute tests, evaluate results, and use the evidence to guide the next implementation.
+
+**Be ambitious about the outcome, rigorous about the evidence, and willing to abandon the original technical approach when a better one is demonstrated.**
+
 
 ## What it is
 A research build answering one brief ("Braindance"): turn **ordinary phone footage of a place** into
@@ -13,218 +360,68 @@ instead of inventing it, and a benchmark ("OffPath") plus a written report of wh
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
 
-## Current state (2026-11-11 23:10 — why the owner's clip looks bad: four pipeline losses measured; a 400-frame camera run started)
-- The owner asked how to improve the result WITHOUT re-filming. Measured on `runs/make/owner_passA` (numbers only):
-  - frames written at **540 x 960** from a 1080 x 1920 clip (`frames.json` `reduction_factor` 2: the "long side <= 1600 by a
-    whole factor" rule halves every 1080p phone clip); the model trained at 537 x 957, a quarter of the pixels.
-  - 150 of 1,202 decoded frames picked; **80 of 150 got no camera** (files 30-107 = 7.9 s to 28.4 s, and 141-142). 30 of those
-    80 are at least as sharp as the median placed frame (medians 170.5 placed, 92.3 lost): blur is not the whole reason.
-    COLMAP built a SECOND piece (`prepared/sfm/models/1`: 16 frames, files 74-92, 447 points) that `poses/sfm.py` drops.
-  - 4,571 starting points (the aloe test clip: 54,317, `docs/VIDEO_INGEST.md`).
-  - one frame covers 36.4 deg horizontally (60.7 vertically); the viewer explores at 60 deg vertical (`main.ts:10`), about
-    91 deg horizontally on a 16:9 window: about two thirds of the screen width at a filmed position was outside that frame.
-  - camera search = SIFT + exhaustive on CPU (`poses/sfm.py:62-78`); the installed pycolmap also has ALIKED, LightGlue and a
-    sequential matcher (unused). The stock trainer has no camera refinement and no exposure model.
-- **Started 23:08 (CPU only):** `tools/afterframe make data/owner/passA/IMG_1052.MOV --out runs/make/owner_passA_f400
-  --max-frames 400 --seed 0 --stage cameras`. Read `frames_placed` in `runs/make/owner_passA_f400/make.json`.
-- **Order proposed to the owner (nothing built, nothing decided):** (1) cameras for the lost half: 400 frames, then
-  ALIKED + LightGlue, then MapAnything cameras for frames still unplaced; (2) full-resolution frames in `make` (the PREREG
-  section 8 rule is the owner's to change before the freeze); (3) viewer / bundle: cull long thin splats and low-support
-  splats, never draw black for "nothing here"; (4) the A2 switches + camera refinement + a depth prior on this clip;
-  (5) blur-aware training; (6) generative repair last (it invents).
-- The session scratchpad of the 22:35 / 22:50 screenshots is gone: `shot_owner.mjs` and `shot_owner_honest.mjs` must be rewritten.
-- Executors 55c / 52f / 61: as in the 22:55 block (at 23:01 52f's report had verification lines while its STATE said running).
+## Current state (2026-11-13 18:10 — COUCH-ONLY BUILD: trained on the 129 photos that show the couch; the streaky mass goes, the couch is not fixed; START HERE in a FRESH session, then 17:45)
+- **Owner, about 17:46: "i just want to work with what we have, just pull up images that have the couch in it and train on it".** Done in-session. Everything in `runs/make/owner_compare/_couch/`.
+- **Which photos have the couch (new `runs/make/owner_tools/couch_photos.py`):** couch = the surface frame 605 shows (635 of the 1,187 pieces of the view's "foreground" rectangle, 47 % of its weight;
+  the rest is the streaky mass: with the full list no camera shows more than 48 % un-hidden, my first version selected 0 photos). A photo counts when at least half of that surface is in the picture
+  and not hidden (model depth, tolerance 1.05). Clip 1 / 2 / 3 / 4: in the picture 112 / 284 / 114 / 130; **not hidden 0 / 129 / 0 / 0** (best photo shows 21 / 100 / 6 / 2 %).
+  The 129 are frames 516 to 646 of clip 2, one sweep: fan 29.1 deg, 45.2 to 69.1 deg from the owner's view, nearest 2.32 units. All 129 were already in the all3 build.
+  Contact sheet LOOKED AT (`sheet_couch_photos.jpg`): every one shows the brown sectional with the box on the seat.
+- **Build `runs/make/owner_room4/couch/` (`job_couch.sh`, queue job `20261113-224934-f724ff`, exit 0):** the all3 recipe (30,000 steps, seed 0, thin 1, needle 1, depth guidance), list
+  `prepared_full/lists/train_couch.txt`; 398,852 pieces (all3: 877,006), 890 s, 2.0 GiB. Bundle linked as `owner_room4_couch`; link with the owner's view carried over by `pose_transfer.py`:
+  `http://localhost:5391/?bundle=owner_room4_couch&pose=-0.1062%2C0.8852%2C-4.8479%2C1.2385%2C-0.6714%2Cf` (the viewer serves its scene.json, HTTP 200; NOT opened in the browser by me).
+- **Comparison, same cameras for both builds (new `couch_compare.py`; drawn with the training renderer at 1280 x 720, 60 deg): LOOKED AT `sheet_couch_compare.jpg` and `pair_couch_compare.jpg`.**
+  Stops 0 and 1: both clean. From stop 2 on, the current build grows the white streaky mass at the lower right; the couch-only build has NO such mass, it has black emptiness there instead
+  (solid 0.96 0.94 0.90 0.86 0.84 0.80 over the six stops, 0.49 at the owner's view; all3: 0.98 to 0.99, 0.93). The couch itself is not cleaner: back and arm read as a shape, the surface is a
+  mottled, streaky brown, the seat darker and holed; walls speckled; the kitchen and the right 40 % of the owner's view are gone (not in those photos). No photo exists from that side, so no score.
+- **Reading (mine):** the streaky mass is made of pieces the OTHER photos put there (the couch photos alone do not make it); the couch surface off its 29 deg fan stays rough either way.
+  Focus does not replace missing directions. What the viewer's fade does on all3 (15:40 / 16:15 blocks) is the cheap form of the same clean-up.
+- **Next:** unchanged: the couch arc from the view's side. With what exists: try the fade (`&tidy=1`) on all3 against the couch-only build at the owner's view. Nothing committed.
 
-## Current state (2026-11-12 00:30 — the clip iteration reached its stop rule; one last job is queued: the two middle pieces as SEPARATE scenes)
-- **Resume with `/prompt-queue --resume pq-20261111-stages`**; first command `bash ~/.claude/skills/afterframe-status/status.sh`.
-- **Result of the stitched job** (`20261112-042838-3ef5f4`, exit 0; `runs/make/owner_passA_stitch/{sfm/stitch.json,model,bundle,shots}`):
-  the gate REJECTED both middle pieces (68 frames: rotation residual median 15.8 deg, leave-half-out scale 3.14 / 0.63 ·
-  61 frames: 26.5 deg, scale 9.35 / 2.67), so the two methods disagree about the middle of the clip and nothing says which
-  is right. Only the main piece went in: **214 of 400 frames (53.5 %)**, the same two stretches as the first scene (clip
-  frames 0-85 and 272-399 of 400: the first 8.6 s and the last 12.8 s), three times denser. 30,000 steps, 1,431,676 splats,
-  training wall 1,518.9 s. Main piece's own fit: rotation residual median 2.17 deg, leave-half-out position 2.5-4.0 % of the
-  path extent, scale 1.019 / 0.995.
-- **LOOKED AT (00:25), first scene against new at the same three spots** (same physical distance: 22.9 spacings in the new
-  scene = 10 in the old): no visible gain. Start view: the filmed strip is as recognisable, the flanks carry MORE smears.
-  About 1 m forward: about the same, the upper part slightly cleaner. About 1 m aside: streaks on black in both. At three
-  filmed cameras the render matches the real photo inside the filmed portrait strip; the flanks are smears. Honest view flags
-  74.5 % (first scene 69.3 %). Viewer: `http://localhost:5391/?bundle=owner_stitch`.
-- **Correction owed and given to the owner:** the "2.7 m forward" of the 22:55 report was in the first scene's own units,
-  which are not metres; by MapAnything's metric estimate the move was about 1.0 m (first-to-last camera 4.09 m).
-- **Stop rule reached** (two rounds in a row under +5 points of connected coverage: 51 -> 52-53.5 -> 53.5). Told to the owner.
-- **DONE 00:58, LOOKED AT 01:02 — the two middle pieces as separate scenes** (job exit 0; `runs/make/owner_passA_pieces/piece{1,2}/{model,bundle,shots}`;
-  viewer `?bundle=owner_piece1`, `?bundle=owner_piece2`): piece1 (68 frames, 868,632 splats, honest view flags 64.1 %): on its
-  filmed path partly recognisable but much blurrier than the photo, a few steps on only a pale haze: WEAK. piece2 (61 frames,
-  1,351,504 splats, 73.7 %): at its first camera and 5 steps forward recognisable and fairly sharp; at its middle camera
-  mostly smeared: MIXED. Neither connects to the main scene. **The clip iteration is finished; the owner was told.** What
-  would still be untried: pose refinement during training from the feed-forward cameras (a build, uncertain on blurred frames).
-- (history) the job as it was queued: `20261112-052637-8d2912`
-  `owner_pieces_chain` (normal priority; script `runs/make/owner_passA_pieces/job.sh`) trains and bundles the two middle
-  pieces as their own scenes: `piece1` (68 frames, clip frames 93-160 of 400), `piece2` (61 frames, 189-249). When done:
-  `ln -sfn $PWD/runs/make/owner_passA_pieces/pieceK/bundle viewer/public/owner_pieceK`, screenshots with the scratchpad
-  `shot_bundle.mjs` (run it from `viewer/`, args: out dir, bundle name, spacings), LOOK, tell the owner. piece2's scale
-  against MapAnything was 0.0067 (the camera may be turning on the spot there): expect a flat, fragile scene; say what is seen.
-- Everything else as the 23:35 block below (55c / 52f / 61 recorded, 52f merged; not written: 52i, A3m chain, 55d, 52h).
+## Current state (2026-11-13 17:45 — DIFIX SCORED AGAINST THE TRUTH on the two leave-one-clip-out builds: a little closer off the path, clearly worse on filmed positions; START HERE in a FRESH session)
+- **Clock note:** the blocks below carry times 1 to 1.75 hours ahead of their files' dates (the "17:50" block's Difix files are dated 15:54 to 16:06, `walk_probe.py` 15:38; this session's status script printed 16:34 at its start). This block is the newest; its time is the machine's clock.
+- **Owner: "run it on the two builds where a whole clip was held out, and check whether the repainted views are closer to the real held-out photos than the plain 3D is."** Done in-session.
+  Full record: `docs/PINS_DIFIX.md` section 10. Everything in `runs/make/owner_compare/_difix/holdout/` (`scores.txt`, `scores.json`, `sheets/`). Sheets and table were sent to the owner.
+- **Rule written before any score** (header of `runs/make/owner_tools/difix_holdout_score.py`): CLOSER needs the PSNR interval above 0, a gain of 0.5 dB, LPIPS not against, and not more than
+  0.5 dB worse on training cameras. Known answers hit: held-out PSNR 17.6868 / 9.2410 dB = the builds' own `metrics.json`.
+- **Held-out cameras, 200 per build, at 1280 x 720 (plus = closer):** clip 4 left out (plain 17.69 dB, LPIPS 0.464): no reference +0.36 dB [+0.18, +0.53], LPIPS -0.038; with the nearest training
+  photo as reference +0.22 dB [+0.05, +0.39], LPIPS -0.048 (200 of 200 cameras closer by LPIPS). Clip 2 left out (plain 9.24 dB, mostly white fog): +0.58 dB [+0.30, +0.94] / +0.73 dB [+0.48, +1.03],
+  LPIPS -0.011 (no clear difference) / -0.035. Blur control: +0.05 / +0.01 dB with LPIPS worse, so the gain is not smoothing. At the card's 1024 x 576: the same picture (+0.22 to +0.81 dB).
+- **Training cameras, 40 per build (plain 34.07 / 33.85 dB):** no reference -3.87 / -3.84 dB (0 and 1 of 40 closer), LPIPS worse; with reference -1.94 / -1.60 dB (2 and 5 of 40 closer), LPIPS better.
+- **A real photo handed in as if it were a render comes back 31.0 dB (no reference) / 33.0 to 33.7 dB (reference) from itself:** that is the model's ceiling; our filmed-position renders sit at 34 dB, above it.
+- **Verdict by the rule: MIXED for all four Difix arms in both builds** (off the path closer on both measures but small; fails the training-camera condition by 1.1 to 3.4 dB).
+  Scale: the gap between filmed positions and the clip-4 held-out views is 34.07 - 17.69 = 16.4 dB; the repaint closes 0.2 to 0.4 dB of it.
+- **LOOKED AT (mine): `leave4_spread_a/b`, `leave4_extremes`, `leave4_controls`, `leave2_spread_a`.** Repaints are far cleaner and read as a room; content is not more right: the wall clock vanishes or
+  becomes dots; with a reference the model pastes in racks, a door frame, clutter from that photo; on the fog views it draws a white room of invented white furniture. Numbers and pictures agree.
+  NOT looked at: `leave2_spread_b`, `leave2_extremes`, `leave2_controls`.
+- **Limits:** one scene, two left-out clips (each one continuous sweep); reference picked by nearest camera pose (7.7 to 77.1 deg away with clip 4 left out), a pick by shared content was not tried;
+  all pixels counted (no "observed" mask). `difix_ref_576` ran on the memory-saving decode after an out-of-memory at 17:23 (the owner's other programs held about 7.5 GiB of the card).
+- **New tools (`runs/make/owner_tools/`):** `difix_holdout_prep.py`, `difix_holdout_score.py`, `difix_holdout_sheet.py`, `difix_holdout_job.sh`; `difix_run.py` gained `--list` and `--skip-existing`.
+- **Next:** the owner films the couch arc (17:05 block) and we rebuild: today's result says repainting recovers about 2 % of the off-path gap, footage is the lever with evidence. Not worth doing now:
+  NVIDIA Fixer (Docker, the owner's install) unless a cheap sign appears that a repair model can pass the training-camera condition. Nothing committed.
 
-## Current state (2026-11-11 23:35 — the owner wants the SAME clip iterated "until diminishing returns"; 55c / 52f / 61 are done and recorded; no executor running)
-- **Resume with `/prompt-queue --resume pq-20261111-stages`**; first command `bash ~/.claude/skills/afterframe-status/status.sh`.
-- **THE TASK IN HAND (owner, 23:00: "can't we just reiterate on this clip", "iterate on the processing until there is diminishing
-  returns").** Stop rule told to the owner: score = share of the clip's frames in ONE connected scene; stop after two rounds
-  in a row that add under 5 points; then train once on the best and LOOK. The orchestrator does this itself (private footage).
-  - Rounds so far (camera finding only; outputs under `runs/make/owner_tries/`, scripts in the session scratchpad
-    `sfm_try.py`, `sfm_try_pinhole.py`, `show_try.py`, `cmp_cams.py`, `stitch.py`):
-    150 frames stock: 70 placed (47 %), a second piece of 16 dropped · **400 frames stock** (`runs/make/owner_passA_f400`):
-    pieces 204 / 59 / 57 / 2, best 51 % · 400 + sturdier features (affine shape, DSP, guided matching; `r2a`): pieces
-    208 / 63 / 61 / 26, best 52 % · 400 + looser acceptance (`r2b`): 31 % (shatters into 18 pieces) · all 1,202 frames,
-    neighbours only (`r3`): best 19 % (225), 977 placed in 15 pieces. Reading: feature matching cannot bridge the blurred
-    stretches however many frames it gets; the pieces themselves hold 80-90 % of the clip.
-  - MapAnything on the 150 picked frames, one pass, offline (`runs/make/owner_passA_ff/ff.npz`): placed 150 of 150. Against
-    COLMAP on the 70 shared frames: position residual median 2.9 % of the path extent, **rotation median 7.2 deg (over the
-    5 deg bar): NOT trained on directly.** Used only to place pieces against each other.
-  - `stitch.py` (dry run on the 150-frame data): per piece, rotation from the chordal mean of orientations, scale + shift
-    from centres. The 70-frame piece: rotation residual median 2.25 deg; fit on one half in time, predict the other: position
-    median 2.4 % of the extent, rotation 1.0 deg, scale ratio 1.006. The 16-frame piece is degenerate (scale ratio -25 / +42).
-    **Gate fixed at 23:30 before the real run:** rotation residual median <= 5 deg, leave-half-out scale in [0.8, 1.25] and
-    position median <= 5 %, both ways; else the piece is left out.
-  - **QUEUED: job `20261112-042838-3ef5f4` `owner_stitch_chain`** (normal priority, behind `a1dev_bicycle_on_path_s0`;
-    script `runs/make/owner_passA_stitch/job.sh`): MapAnything on 150 of the 400 frames -> stitch the pieces of `r4`
-    (sturdier features + the stock PINHOLE camera; falls back to the stock 400-frame pieces if `r4.out` is not valid) ->
-    30,000 steps -> bundle `runs/make/owner_passA_stitch/bundle`. Read `…/stitch.out`, `…/sfm/stitch.json` and the queue log.
-  - **Then:** link the bundle as `viewer/public/owner_stitch`, screenshots with the scratchpad scripts (raw + honest, same
-    three positions), LOOK, tell the owner what changed against the first scene. Next lever if it helps: frames not in any
-    piece could be added with a pose refinement during training; if it does not help, say so and stop (that IS the answer).
-  - Privacy as before: no picture or description of the place outside this project folder.
-- **Recorded this stretch:** **55c** `d1022ba` done (arm A loads from the study server: `/players/a/app/`, `/bundles/<id>/`;
-  precheck 36 loads 0 failed; OPEN: X is turned 66.2 deg against V and A because the shipped viewer drops the camera's roll,
-  fix = re-export X's ply rotated; A shows one leftover line "range: not measured yet"; before a sitting run
-  `npm --prefix viewer run build:study`) · **52f** `b30b95a` done, MERGED to main (fast-forward after merging main into the
-  branch; tests rerun in the worktree and on main, exit 0; `{seed}` is now the method seed, the run draw is `{run_seed}`) ·
-  **61** `f9e4d82` done with findings (AnySplat: B1 PASS on 41 photos only, median 3.726 deg; B2 3 of 6 MISSED; fx / fy ratio
-  1.38 unexplained; VGGT-1B was NOT fetched; the mapanything env freeze hash before != after, unexplained).
-- **Not written:** 52i (real stage commands + `sealed_recipe.json` + `mipnerf360_extra` source rule) · A3m chain · 55d (X's roll;
-  the leftover line in A) · 52h. Three executor slots free.
-- **For the owner:** as the 22:55 list below, plus: whether AnySplat becomes a candidate of its own.
-
-## Current state (2026-11-11 22:55 — 55b recorded: arm A of the user test cannot load; three executors running: 55c, 52f, 61)
-- **Resume with `/prompt-queue --resume pq-20261111-stages`**; first command `bash ~/.claude/skills/afterframe-status/status.sh`.
-- **Running (all sonnet, dispatched 22:44, cap 23:44; no hand-back by 23:59 = TaskStop + BLOCKED "cap: no verdict"):**
-  - **55c** (main; port 5398): arm A served by the study server itself (`/players/a/app/` from `viewer/dist-study`,
-    `/bundles/<id>/`), the viewer posts ready / error / stop_key in study mode (`study=1`) and hides its readout; X forwards
-    the stop key; why X does not start at the clip's first camera. On hand-back LOOK at `runs/study/prep/aloe/shots/{A,X}.png`.
-  - **52f** (worktree `.pq/wt/pq44`, branch `pq52-sealed-recipe`, fast-forwarded to `5547d5f`): NARROWED to the driver side:
-    one chain stage per (scene, method, seed), seeds from the frozen recipe's `seeds` field, per-seed failure markers,
-    exit code 41 = "own cameras failed" -> `<run>/camera_failures.json`, tokens `{seed}` `{render_dir}` `{runs}`,
-    `meta_core` seed, `docs/SEALED_RUN.md:139`. Made-up stages only. Merge with `afterframe-merge` (run its tests on MAIN too).
-  - **61** (main; GPU through the queue): AnySplat (MIT tag; comparator only) in `third_party/envs/anysplat`; every run-time
-    fetch listed BEFORE the first run, source code never fetched by the package, jobs offline; B1 on garden.
-- **55b recorded done-with-findings** (`0c4997d`; its five pictures were looked at): V 12/12 and X 12/12 load, **A 0/12**
-  (`prep.VIEWER_URL` = `http://127.0.0.1:5391/`, a dev server that answers on `localhost` only; and the explore page hears
-  its own origin only while the viewer posts nothing). X does not start at the clip's first camera. The readout strip of
-  the viewer would be on the participant's screen. Cost of preparing one place: 1,369.97 s (x 12 = 4.57 h, a lower bound:
-  7,000-step rehearsal model). The "stop screen is dark, not red" line is NOT a defect: the brief's word was wrong (the
-  page shown after a stop is the app's own, dark by design; `explore.html`'s `#300` layer is under it).
-- **The owner's clip, second look (22:50):** three more pictures in `runs/make/owner_passA/shots/` (`6_`, `7_`, `8_…_honest.png`,
-  state in `shots_honest.json`): the honest view flags **69.3 %** of the splats as "not filmed" (`fadedShare` 0.6925). At the
-  first filmed camera it turns most of the picture grey, INCLUDING parts the raw view shows correctly, and it leaves black
-  streaks at one side untouched; 10 spacings forward it keeps a smeared region as "filmed". So on this clip the layer is
-  neither a clean mask of the bad parts nor harmless: a finding, no number (no held-out photo of this place exists).
-  The one-off scripts are in the session scratchpad (`shot_owner.mjs`, `shot_owner_honest.mjs`); `tools/shot_viewer.mjs`
-  still cannot reach the 15:09 server (it answers on `localhost`, not `127.0.0.1`).
-- **PREREG §11 (draft, `656e8de`, 22:45):** in the sealed TEST run a method's seeds are fixed in the frozen recipe (A1
-  [0,1,2]; the VAL-selected candidate [0,1,2]; a method that rides along [0] with the `one seed:` label); no stage chooses
-  seeds from a score, because the renders are hashed once before scoring. FOR THE OWNER to accept or change.
-- **Not written:** **52i** (after 52f): `sealed_recipe.json` + the four REAL stage commands + a source rule for set
-  `mipnerf360_extra` (`registry.py:225`, `normalise.py:265`) · the **A3m chain** (hash check of the DINOv2 hub folder +
-  offline first) · **52h** rehearsal on ONE DEV scene, then ONE opus re-review before the freeze.
-- **For the owner (added now):** the seeds rule above · whether X must start at the clip's first camera (55c reports why
-  it does not) · re-film (landscape, light, half speed, no bare wall filling the frame) and whether the 40 s clip was pass A.
-- **Seals at 22:38:** 0 tags · PREREG DRAFT · 0 freeze / sealed lines · 0 sealed run folders · 23 pool names, 0 on disk ·
-  extra zip absent · production journal 0 bad lines in 30 min.
-
-### Next (in order) — supersedes every list below
-1. Hand-backs of 55c, 52f, 61: `pq_record.py --check NN`, look at every picture, record; merge 52f (`afterframe-merge`).
-2. Write and dispatch 52i; then the A3m chain brief; then 52h.
-3. `cat runs/ref_noise/garden/result.txt` when it exists -> ONE of the two sentences in `docs/REF_NOISE.md`.
-4. Standing follow-ups: as item 5 of the 22:30 list below. Then **12**: DEV table, PREREG slots, outside audit, freeze = G1.
-
-## Current state (2026-11-11 22:30 — the owner's first clip is in the pipeline; the first cloned-repository candidate passes its camera check; 52d / 59b / 52g on main; 55b running)
-- **Resume with `/prompt-queue --resume pq-20261111-stages`**; first command `bash ~/.claude/skills/afterframe-status/status.sh`.
-- **THE OWNER'S CLIP (first own footage, arrived 22:20):** `data/owner/passA/IMG_1052.MOV` (copied unchanged from `~/Downloads`,
-  sha256 `aa7db3da…7942`; 40.07 s, 1080 x 1920 PORTRAIT, 30 fps, SDR). The owner said only "check downloads for .mov": it was
-  TREATED AS PASS A and the owner was told so (if it was meant as pass B it is no longer unseen).
-  - `tools/afterframe make data/owner/passA/IMG_1052.MOV --out runs/make/owner_passA --steps 30000 --seed 0 --max-frames 150`
-    (rerun the SAME line to go on): frames 150 kept, two warnings (sharpness 0.30 of the sharpest tenth, line 0.5; portrait) ·
-    cameras **70 of 150 placed** (picked-frame indices 0-28, 107-139, 142-149: the middle 21 s lost; the frames there pass close
-    to bare white walls and are motion-blurred) · the baseline's own search 69 of 70 · model job `20261112-032305-be68bc`
-    (high priority) RUNNING at 22:28.
-  - **Result (22:35, LOOKED at):** model done (30,000 steps, 1,447,606 splats, peak 2.34 GiB, wiring check passed: 34-39 dB on
-    trained frames, NOT a quality number), bundle done (`scene.spz` 30 MB); 6.8 min of recorded work for 0.67 min of footage.
-    Linked as `viewer/public/owner_passA` (untracked); the owner opens `http://localhost:5391/?bundle=owner_passA` (the vite
-    server from 15:09, pid 2326387, answers on `localhost` only, NOT on 127.0.0.1: `tools/shot_viewer.mjs` cannot reach it;
-    the one-off script used is in the session scratchpad). Five screenshots in `runs/make/owner_passA/shots/` (raw view):
-    at the first filmed camera the filmed portrait strip is recognisable and sharp, with smears and black to both sides of
-    it; 10 camera spacings forward (2.7 m, 5.8 spacings from the nearest filmed camera) it is smeared and dark; 10 spacings
-    aside (14.6 from any filmed camera) only streaks on black. The viewer says `canWalk: false` ("No floor was filmed here:
-    flying"). No number exists for this scene: that needs held-out photos (pass B, after the freeze). The honest view (H) was
-    not looked at.
-  - **Privacy:** the clip shows the owner's home. No picture or description of it in the wiki, a report, a commit or any outside
-    service; executors are told to stay out of `data/owner/` and `runs/make/owner_passA` unless a brief needs it.
-  - The owner was advised to re-film: landscape, every light on or daylight, half the walking speed, never a bare wall filling
-    the frame. Pass B and the tape sheet still stay on the phone until the freeze hash is reported.
-- **On main** (HEAD `01240dd`):
-  - 52d (`d339cc7`, merged by fast-forward `c0db452`): `registry.dev_only(name, tool)`; no folder glued from a scene name
-    (guard test `tests/test_sealed_place_guard.py`, 8 allow-list groups). Two orchestrator fixes were needed on the combined code:
-    the guard lists one line of 59b's table (`<scene>/<method>` is a LABEL in a refusal, not a path; `e06d383`), and
-    `dev_table.refuse_non_dev` now refuses a TEST id for every row BEFORE `reg.dev()` reads a DEV scene's state file (`01240dd`;
-    two 52d tests failed ONLY on the main checkout, where `runs/sfm_all/Barn/gate.json` exists: the worktree has no `runs/`, so
-    a "refuses before any file is opened" test proves less there). Open: `afterframe/ingest/checks.py` (9 lines) and
-    `tools/bundle_budget.sh`, `tools/ref_capped_chain.sh` are unguarded (listed in the guard, with the reason).
-  - 59b (`b8c4157`): sealed table + converter follow PREREG on seeds (`a1` {0,1,2}; scene value = mean over seeds; failed seed =
-    floor; one-seed candidate labelled `one seed: …`) and on a scene with no counting image (absent and listed; a hole still
-    refuses). 81 tests pass (rerun by the orchestrator). It changed one assertion in `tests/test_sealed_gates.py` (not on its list).
-  - 52g (`9d3fd3d`): `tools/fetch_partial_zip.py` has no command line; layout-blind reader for `mipnerf360_extra` (made-up zips only).
-  - 60 (`6543cff`): **MapAnything, Apache checkpoint ("A3m")**, the first candidate built from a cloned repository:
-    `third_party/map-anything` (commit in `docs/PINS_MAPANYTHING.md`), env `third_party/envs/mapanything`,
-    `afterframe/poses/ff_mapanything.py` writes the same .npz as `ff_da3.py`. Garden, 161 training photos, one pass (19.1 s,
-    16.65 GiB): B1 rotation median 1.516 deg, max 3.65 (bar 5, PASS) · B2 6 of 6 (DA3: 4 of 6) · B3 intrinsics ratio 0.9285.
-    One scene, camera checks only, no model trained, no verdict. The B2 picture was looked at and agrees.
-    **OPEN before any chain:** its package fetched DINOv2 source (branch main, unpinned, 4.6 MB) through `torch.hub` at run time
-    into `third_party/cache/torch/hub/` (content hash in `docs/PINS_MAPANYTHING.md`): a chain must check that hash and run
-    offline. K8 (the two existing environments untouched) is shown by file times, not by before / after freezes. Its B1
-    reference is A1's `sector` folder (161 photos); `docs/A3.md`'s B1 row is 24 photos.
-  - PREREG §13 (draft; `dbbdc0f`, `e44a1dc`): A3m named as a candidate of its own, at 22:24, before it trained a model or had a
-    score; it enters no table before the hub source is hash-checked and its runs are offline.
-- **Running:** **55b** (sonnet, main, started 22:24, cap 23:24; ports 5398 / 5391): the rest of step 55's rehearsal on the
-  prepared place aloe (`place aloe: ready` since 22:20): rehearsal manifest, precheck 3 loads per arm, one screenshot per arm,
-  cost table, the stop screen on a real place. On its hand-back LOOK at its PNGs under `runs/study/prep/aloe/shots/`; put no
-  picture or description of aloe anywhere. art's model job `…f64eb2` is still pending (low priority).
-- **Not written (all three executor slots but one are free):**
-  - **52f** (now unblocked): `sealed_recipe.json` + the four REAL stage commands. Must include: per-seed failure markers
-    `<set/scene>:<method>:<seed>` in the driver's chain stage (today seedless: the table refuses them) · `"seed"` in
-    `run_dev.meta_core` (`run_dev.py:215`) · which stage decides a candidate's seeds 1 and 2 · a source rule for set
-    `mipnerf360_extra` (`registry.py:225` and `normalise.py:265` raise "layout never read") · a separate
-    one-entry-per-failed-camera-run record (NOT step 47's patch) · fix the stale `docs/SEALED_RUN.md:139`.
-  - **A3m chain** (a copy of A3's, only the camera model swapped; hash check + offline first) · **61** AnySplat (MIT) in its own
-    environment, with the lessons of step 60 (run-time fetches: set `TORCH_HOME` / `HF_HUB_OFFLINE`, list every `torch.hub` /
-    `from_pretrained` call BEFORE the first run) · **52h** rehearsal on ONE DEV scene, then ONE opus re-review before the freeze.
-- **For the owner to decide (nothing here was decided for them):** every item of the 22:08 and 21:15 blocks, plus: A3m as a
-  candidate of its own (one more comparison against A1) · the unrequested DINOv2 fetch (inside the project, hashed) · whether
-  the 40 s clip was pass A · `check_report.py` cannot trace a `one seed:` label (printed untagged).
-- **Seals at 22:28:** 0 git tags · PREREG "DRAFT — not frozen" · 0 `freeze` / `sealed_*` ledger lines · 0 sealed run folders ·
-  23 TEST-pool names, 0 on disk · `360_extra_scenes.zip` absent.
-- **Machine at 22:28:** load 11.1 of 32 threads · `afterframe-gpuq` and `kervyxa-verifier-worker` active; production journal 0
-  bad lines in 30 min · queue 1 running (`make_owner_passA_model`), 48 pending · the 59b executor was stopped by the
-  orchestrator after its hand-back (leftover timers kept re-sending its report).
-
-### Next (in order) — supersedes every list below
-1. The owner's clip: finish `make`, open it in the viewer, LOOK, report to the owner (see above).
-2. 55b's hand-back: `pq_record.py --check 55b`, look at its PNGs, record.
-3. Write and dispatch 52f; then the A3m chain brief and 61 (AnySplat); then 52h.
-4. `cat runs/ref_noise/garden/result.txt` when it exists → ONE of the two sentences in `docs/REF_NOISE.md`.
-5. Standing follow-ups: candidate resubmits (`bash tools/cand_scene.sh CAND courtyard ARM`) · frame-rate bench · bundle budget →
-   slot S9 · uncited numbers (482 / 82) · an own-camera A1 courtyard model · `codex` audit on a scrubbed export · full pytest
-   sweep once at queue end (run it on the MAIN checkout: data-dependent tests prove less in the worktree).
-6. **12**: DEV table over every usable DEV scene, fill PREREG S1–S5, S7, S9, outside audit, freeze = gate G1. Only then VAL.
+## Current state (2026-11-13 17:50 — DIFIX3D+ run on the couch view (research-only comparator): looks like a couch WITH a reference photo, invents per reference; START HERE in a FRESH session, then 17:05)
+- **Owner, 17:20: "would a diffusion model help us?" then "run difix3d+ on the couch view".** Done by a fresh agent; its hand-back is the
+  source for everything here except the couch sheet, which I LOOKED AT myself. Full record: `docs/PINS_DIFIX.md` + `docs/requirements.difix.lock.txt` (untracked).
+- **Installed:** clone `third_party/difix3d` @ `c76edc595586e16732c91ddee82f3a6d83a8a9cc`; env `third_party/envs/difix` (Python 3.11.15, torch 2.14.1+cu130,
+  diffusers 0.25.1, transformers 4.38.0, peft 0.9.0); weights `nvidia/difix` @ `2b0c6fb` and `nvidia/difix_ref` @ `d483055`, 10.33 GB in
+  `third_party/cache/hf/hub/`; `.venv` untouched. **Licence: NVIDIA License 3.3, non-commercial; model cards "research and development /
+  non-commercial use only": comparator only, never in a bundle or the viewer.** No remote code run (pipeline built from the clone's classes;
+  VAE weights load strict). Scripts `owner_tools/difix_env.sh`, `difix_fetch.py`, `difix_run.py`, `difix_sheet.py`.
+- **Known answer:** the repo's bundled example gives a sane picture; the repo ships no expected output to compare with.
+- **Runs:** prompt "remove degradation", 1 step, timestep 199, at 1280 x 720; 1.26 to 1.79 s per picture, peak 10.1 to 10.7 GiB allocated.
+  Inputs: the owner's couch view (`_noise/probe/direct_all.png`), walk stop 5, walk stop 0 (control); arms: no reference, references
+  frame 605 / 515 / 622. Outputs and sheets in `runs/make/owner_compare/_difix/` (`sheet_couch.jpg`, `sheet_controls.jpg`, `res576/sheet_all.jpg`).
+- **Couch sheet, LOOKED AT (mine):** no reference: the streaks go but the couch becomes a flat brown surface with straight seams, not a couch.
+  With any reference photo: a recognisable brown sectional with cushions, the room reads as real; desk, monitors and plant stay in place.
+  **The three references give three different couches / rooms** (grey cloth on the seat with 605 and 622, a clean seat and a red flat thing
+  with 515; the pink box turns into crumpled wrappers; the bright blob is kept as a glowing light). No photo exists from this viewpoint, so
+  "right couch or not" cannot be said. Agent only (not looked at by me): `sheet_controls.jpg`, `res576/` (at 1024 x 576 the invention differs again).
+- **Control (walk stop 0, a filmed position):** the model changes the picture by 6.91 (no reference) / 7.61 / 8.08 / 8.06 of 255
+  (run-to-run floor 0.006 to 0.012); the good top half alone 5.47 to 7.18, brightened by about +1.6 to +4. It does not leave a good render alone.
+- **Next (the honest test):** run it on the leave-one-clip-out builds (`owner_room4/leave4`, `leave2`), where real held-out photos exist, and
+  score closer / not closer to the photo beside the plain render (PSNR and LPIPS, good pixels and bad pixels apart). Then decide whether
+  NVIDIA Fixer (the model card names it as the commercially usable successor; needs Docker, the owner's install) is worth it. Nothing committed.
 
 ## Run it
 ```bash
