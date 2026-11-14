@@ -19,7 +19,10 @@
 //
 // AI repaint on rest (DESIGN_P section 2), armed only by ?repaint=1 together with a valid ?guess (and a repaint_url on this machine):
 // without it none of the code below runs, no request is made, the R key does nothing and every frame is the one above. Armed: when
-// the pose (position, rotation, fov, aspect, drawing-buffer size) has not changed for 400 ms and the layer is drawn (r < 1), G is
+// the pose (position, rotation, fov, aspect, drawing-buffer size) has not changed for 400 ms and the layer is drawn with r = 0
+// (G2b, 2026-11-14: only where the filmed picture has no say. Measured on fold leave4 against held-out photos: with the repaint
+// blended in wherever r < 1 the shown picture was 0.35 dB worse at the 73 views with 0 < r < 1 than without it, interval above 0.
+// ?repaint=band keeps that first rule, any r < 1, for comparison; with it the composite below is r F + (1 - r) P), G is
 // drawn once more without the path line, read back (a buffer larger than the service's work size is first area-averaged down to that
 // size on the GPU: REVIEW_PV, a 3840 x 2160 buffer was posted as an 11 MB PNG), sent as a PNG to the local repaint service (POST /repaint) and its answer P
 // replaces G in the composite: shown = r F + (1 - r) P, marked exactly like G (the path line keeps F's own pixels). Any pose change
@@ -63,6 +66,7 @@ export interface RepaintState {
   ms: number | null; posts: number; shown: boolean; error: string | null; ignored: number; loading: boolean; checking: boolean;
   serverMs: number | null; workSize: string | null; answerSize: number[] | null; model: string | null;
   fake: boolean; fakeMode: string | null; workLong: number; postSize: number[] | null; url: string; refused: boolean; pose: string | null; key: string | null;
+  band: boolean;   // ?repaint=band: the first rule (repaint wherever r < 1); false = only where r = 0
 }
 
 export const smoothstep = (e0: number, e1: number, x: number) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
@@ -218,9 +222,10 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
 
   // ---- the AI repaint on rest (DESIGN_P section 2): R stays null, and nothing below does anything, without ?repaint=1 ----
   const rpText = o.q.get("repaint_url") ?? REPAINT_URL;
-  const R: RepaintState | null = o.q.get("repaint") === "1" && S.parentOk ? {
+  const rpArg = o.q.get("repaint");
+  const R: RepaintState | null = (rpArg === "1" || rpArg === "band") && S.parentOk ? {
     on: true, available: null, phase: "unavailable", ms: null, posts: 0, shown: false, error: null, ignored: 0, loading: false, checking: false,
-    serverMs: null, workSize: null, answerSize: null, model: null, fake: false, fakeMode: null, workLong: REPAINT_LONG, postSize: null, url: rpText, refused: false, pose: null, key: null } : null;
+    serverMs: null, workSize: null, answerSize: null, model: null, fake: false, fakeMode: null, workLong: REPAINT_LONG, postSize: null, url: rpText, refused: false, pose: null, key: null, band: rpArg === "band" } : null;
   let rpBase = "";
   if (R) {
     const u = loopbackUrl(rpText);
@@ -229,6 +234,8 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
     S.repaint = R;
   }
   const armed = R !== null && !R.refused;
+  /** Where a repaint is asked for and shown: only where the filmed picture has no say (r = 0); with ?repaint=band wherever r < 1. */
+  const rpHere = () => R !== null && (R.band ? S.r < 1 : S.r <= 0);
   let matP: THREE.ShaderMaterial | null = null, tLine: THREE.FramebufferTexture | null = null;
   let matDown: THREE.ShaderMaterial | null = null, tCap: THREE.WebGLRenderTarget | null = null;   // the capture's area average (made on first use)
   const downScene = new THREE.Scene();
@@ -313,7 +320,7 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
       else { errKey = key; R!.error = String((e as Error)?.message ?? e).slice(0, 120); R!.phase = "error"; }   // not asked again at this pose
     }
   };
-  /** Once per frame from active(): the rest rule, the drop rule and when to ask. drawn = the layer is on screen with r < 1. */
+  /** Once per frame from active(): the rest rule, the drop rule and when to ask. drawn = the layer is on screen and rpHere() holds. */
   const tick = (camera: THREE.PerspectiveCamera, drawn: boolean) => {
     if (!armed) return;
     const now = performance.now(), key = poseKey(camera), Rs = R!;
@@ -420,7 +427,7 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
     updateR(camera);
     const a = S.parentOk && S.on && (S.r < 1 || force);
     if (!a) { S.composite = false; S.share = 0; fresh = true; }   // no G on screen: 0 % is true; the next composite frame re-measures
-    tick(camera, a && S.r < 1);
+    tick(camera, a && S.r < 1 && rpHere());
     return a;
   };
   /** The repaint's own HUD line ("" when it is not armed). */
@@ -432,7 +439,8 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
     if (R.available === null) return "\nAI repaint: checking the service at " + rpBase;
     if (R.phase === "requesting") return "\nAI repaint: working (showing the guess model)";
     if (R.phase === "error") return `\nAI repaint failed (${R.error}); move the view to try again (showing the guess model)`;
-    if (S.on && S.r < 1) return "\nAI repaint: on, rest the view to repaint it (showing the guess model)";
+    if (S.on && S.r < 1 && rpHere()) return "\nAI repaint: on, rest the view to repaint it (showing the guess model)";
+    if (S.on && S.r < 1) return "\nAI repaint: on, not used this close to the filmed path (showing the guess model)";
     return "\nAI repaint: on, nothing to repaint here";
   };
   const hud = () => {

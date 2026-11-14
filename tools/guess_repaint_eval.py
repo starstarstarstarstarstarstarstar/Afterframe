@@ -18,6 +18,8 @@ Subcommands (the jobs of .pq/pq-20261114-guess/bin/submit_repaint.sh):
   compare     CPU  two picture folders (or two files): largest difference in 1/255 (flag (c): service against batch tool)
   share       CPU  the viewer's rule with P in place of G: shown = r F + (1 - r) P, marked where max RGB |shown - F| > 0.02
                    (and > 5/255, LOG_DRAFT G2); r from afterframe.guess.proxy, checked against J3 (tools/guess_share.py)
+                   (the viewer's FIRST rule, today ?repaint=band. Since G2b, 2026-11-14, ?repaint=1 repaints only where r = 0:
+                   for 0 < r < 1 this table says what the band mode shows, not the default)
   report      CPU  merge the new score call with J2 (nulls must be bit-identical), paired differences, known answers, the G2
                    flags (a)-(d), the G2 predictions, contact sheet photo | F | G | repaint of G | repaint of F | marked
 
