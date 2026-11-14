@@ -1,6 +1,6 @@
 # Reliable View Volume (RVV v1) — pre-registration
 
-**Status: FROZEN at commit <filled by the orchestrator> — before any RVV number on the owner's room.**
+**Status: FROZEN at commit df06373 (2026-11-13 23:27 EST: evaluator code and this text; the commit that follows only fills this line) — before any RVV number on the owner's room.**
 Code: `afterframe/eval/rvv.py` (`VERSION = "rvv-v1.0"`), tests: `tests/test_eval_rvv.py`. The approved definition is the run plan's
 section "RVV v1" (`.pq/pq-20261113-rvv/PLAN.md`); where the design notes (`design/rvv.md`) differ, the plan wins and the difference is listed in
 section 12. The sha256 of this file goes into every RVV score file (`rvv.json` field `prereg_sha256`) and into `RUN.json`, never into
