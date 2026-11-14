@@ -12,6 +12,7 @@ before their data).
 | **G1: a guess model** (a copy of the room model fine-tuned on AI-repaired renders near the filmed path) | always, beyond the reliable distance, at about 50 fps | PSNR raw +0.05 dB [-0.06, +0.16], colour-fitted +0.36 dB [+0.19, +0.46], LPIPS -0.008 | the black void is filled and streaks soften; far views stay smeared; the couch view is as smeared as before |
 | **G2: repaint on rest** (the same AI applied to the picture on screen when the camera stops) | at rest, after about 1.3 s, through a local service | not scored yet (jobs p1 to p4 of `.pq/pq-20261114-guess/bin/submit_repaint.sh` have not run) | the couch walk and the couch view read as a clean room with a recognisable couch; details are invented |
 | **G3: a route guess model** (pilot: the guess model taught one walk, from a filmed camera to the couch view, in three small steps) | always, along that walk, at about 56 fps, no service | no photo exists on the route: pictures and a proxy only (a fresh repaint changes its picture by 4.75 of 255 at poses it never trained on; G1 7.67, faithful 8.38) | the model's own picture shows a clean couch along the whole walk and at the couch view, consistent from pose to pose; streaks remain outside what the walk's cameras saw |
+| **G4: route models measured** (fold leave4: routes end at the camera POSITIONS of half the left-out clip's time blocks, never at a photo; label adds "pose-leaky") | not shown: a measurement | at the 38 targeted views PSNR raw -0.24 dB, colour-fitted +1.07 dB, LPIPS -0.041; at the 69 far views no route came near: -0.33 / +0.88 / -0.034; on the path -0.10 dB raw | walls, windows and furniture in place where the plain model is smear; colours off (purple table); the wall clock is erased |
 
 The marking is the same for every form: each pixel where the shown picture differs from the faithful one is tinted magenta with
 diagonal stripes, a readout gives the share of the view that is AI-generated, and on the filmed path nothing is generated.
@@ -113,9 +114,39 @@ walk: other directions are still G1.
 
 Link: `http://localhost:5391/?bundle=owner_room4_all3&guess=owner_room4_guess_route&tidy=0&fov=photo&pose=-0.1062%2C0.8852%2C-4.8479%2C-4.9059%2C-0.7182%2Cf`
 
+## 5b. G4: is a route model closer to the real photo? (measured, fold leave4)
+
+**Design** (`.pq/pq-20261114-guess/DESIGN_G4.md`, fixed before data; reviewed for leaks before any GPU job): the 200 off-path views of the
+left-out clip are cut into six time blocks. In blocks 0, 2, 4 every third view is a TARGET (38): a route of three steps runs from the
+nearest suitable filmed camera to its POSE (median 0.44 units and 54 degrees away); the other views of those blocks are NEIGHBOURS (72).
+Blocks 1, 3, 5 are FAR (90; no route ends there; 69 of them have no route pose within 0.10 units: FAR-interior). No step reads a
+held-out photo: only renders are repainted, without a reference. 114 repaints in three rounds on top of the fold's G1 model; chain
+219 GPU-seconds, scoring 572.
+
+| group (views) | route against plain: PSNR raw (dB) | colour-fitted (dB) | LPIPS (colour-fitted) | G1 against plain: colour-fitted | route against G1: colour-fitted |
+|---|---|---|---|---|---|
+| TARGET (38) | -0.235 | +1.071 | -0.0414 | +0.407 | +0.664 |
+| NEIGHBOUR (72) | -0.214 | +1.059 | -0.0409 | +0.417 | +0.642 |
+| FAR (90) | -0.300 | +0.856 | -0.0329 | +0.300 | +0.556 |
+| FAR-interior (69) | -0.326 | +0.879 | -0.0341 | +0.293 | +0.586 |
+| inside removed gaps (112) | +0.138 | +0.098 | +0.0003 | +0.239 | -0.141 |
+| on the path (86; never shown) | -0.097 | -0.073 | +0.0020 | -0.086 | +0.013 |
+
+Label "plausible, unverified; pose-leaky"; one seed; three time blocks per off-path group, so no interval is claimed for a group. The new
+scoring root reproduces the stored `cur@s0` and stock scores exactly.
+
+**Reading.** Closer in structure and to the eye (LPIPS down 0.033 to 0.041, about five times G1 and the size of the per-frame repaint;
++0.9 to +1.1 dB once each picture's colours are fitted), also at views no route was aimed at. NOT closer in raw pixel values (-0.2 to
+-0.3 dB, at this room's seed-noise level): the repaints shift colour. And it deletes small real things: on the sheet
+(`runs/guess/owner_room4/g4_route/report/sheet.jpg`, chosen by rule before scores, looked at) the wall clock is gone in three of five
+rows, the table is purple where the photo's is dark, while walls, windows, rack and table stand where the photo has them and the
+plain model shows smear and a black void.
+
+**Against the prediction:** targets and neighbours hit; far views and the on-path views came out better than predicted; no flag raised.
+
 ## 6. What is not claimed
 
-- Not truer: no arm here has a "better" verdict; the labels above are the report tool's. Not a Reliable View Volume: none is computed for a guess.
+- Not truer: no arm here has a "better" verdict (G4's gain is perceptual and colour-fitted, its raw PSNR is lower); the labels above are the report tool's. Not a Reliable View Volume: none is computed for a guess.
 - Not consistent: two rests at nearby poses are repainted independently and differ in detail.
 - Not shippable: the generator's licence is research-only.
 

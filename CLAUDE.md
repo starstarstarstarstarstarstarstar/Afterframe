@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-14 13:50 — run pq-20261114-guess in progress: labelled AI guess layer live in the viewer (G1 + route model); start at `docs/research/GUESS_LAYER.md`.
+**Last updated:** 2026-11-14 14:35 — run pq-20261114-guess in progress: route guess models measured (closer in structure, not in raw colour); start at `docs/research/GUESS_LAYER.md`.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -378,12 +378,16 @@ only tester · static places first (moving scenes = measurement-only lane).
 - **G3, route pilot (379 GPU-seconds): the guess model taught the walk from a filmed camera to the couch view in three small steps.** Its OWN picture is a
   clean couch at poses it never trained on, no popping; proxy (change a fresh repaint makes, of 255) 4.75 against 7.67 (G1) and 8.38 (faithful); one of four
   filmed cameras lost 2.26 dB; live in the viewer at 56 fps, 90 % of the couch view marked. One walk only. No truth exists there: pictures and a proxy.
-- **G4 (the loop's current step): route distillation MEASURED on fold leave4** (routes end at held-out camera POSES of half the time blocks, never a held-out
-  photo; label "plausible, unverified; pose-leaky"). Design `DESIGN_G4.md` and prediction fixed 13:44 before data; build + independent review running; no number yet.
-- **GPU:** 4,242 s of the run's 10,800 used. **Incident:** a test left two real repaint servers on the card 13:13 to 13:24; stopped by PID after checking
+- **G4, route models MEASURED on fold leave4 (routes end at held-out camera POSES of half the time blocks, never a photo; label "plausible, unverified;
+  pose-leaky"; design and prediction fixed before data, leak review RUN):** against the plain model, at the 38 targeted views PSNR raw -0.24 dB,
+  colour-fitted +1.07 dB, LPIPS -0.041; at the 69 far views with no route pose within 0.10 units -0.33 / +0.88 / -0.034; on the path -0.10 dB raw; G1 on
+  the same groups +0.29 to +0.42 dB colour-fitted. Sheet looked at: structure in place where the plain model is smear; colours off; THE WALL CLOCK IS ERASED.
+  Reading: closer in structure and to the eye, not in raw colour; it deletes small real things. `runs/guess/owner_room4/g4_route/report/`.
+- **GPU:** 5,040 s of the run's 10,800 used (14:33). **Incident:** a test left two real repaint servers on the card 13:13 to 13:24; stopped by PID after checking
   their command lines; the fixed wrapper cannot do that (a plain start only submits a queue job).
 - **Link (couch view, route guess):** `http://localhost:5391/?bundle=owner_room4_all3&guess=owner_room4_guess_route&tidy=0&fov=photo&pose=-0.1062%2C0.8852%2C-4.8479%2C-4.9059%2C-0.7182%2Cf`
-- **Next (take 1):** (1) G4: run chain + scoring once the review says RUN; read the groups against the prediction. (2) G2: after the reviews, merge
+- **Next (take 1):** (1) G5: generic routes that do NOT use held-out poses, measured on leave4 (is the gain there without the leak?); then the same recipe
+  for the whole room in the viewer. (2) G2: after the reviews, merge
   service + hook + scripts, live check in the viewer with the real service, run p1..p4. (3) Check the route model's side effect over ALL filmed cameras.
   (4) Close-out: move `LOG_DRAFT.md` entries into `docs/research/LOG.md`, wiki log, unmerged branches listed.
 
@@ -440,24 +444,6 @@ only tester · static places first (moving scenes = measurement-only lane).
   written in `.pq/wt/rvv-rvv`); no score on the new folds, no RVV number, no decision, no candidate, no report. Nothing of the investigation is committed
   besides R0.
 - **Next:** the top block of `.pq/pq-20261113-rvv/HANDOFF.md` (lean plan: diagnostics as training arms on fold leave4, one independent check per decision).
-
-## Current state (2026-11-13 18:10 — COUCH-ONLY BUILD: trained on the 129 photos that show the couch; the streaky mass goes, the couch is not fixed; START HERE in a FRESH session, then 17:45)
-- **Owner, about 17:46: "i just want to work with what we have, just pull up images that have the couch in it and train on it".** Done in-session. Everything in `runs/make/owner_compare/_couch/`.
-- **Which photos have the couch (new `runs/make/owner_tools/couch_photos.py`):** couch = the surface frame 605 shows (635 of the 1,187 pieces of the view's "foreground" rectangle, 47 % of its weight;
-  the rest is the streaky mass: with the full list no camera shows more than 48 % un-hidden, my first version selected 0 photos). A photo counts when at least half of that surface is in the picture
-  and not hidden (model depth, tolerance 1.05). Clip 1 / 2 / 3 / 4: in the picture 112 / 284 / 114 / 130; **not hidden 0 / 129 / 0 / 0** (best photo shows 21 / 100 / 6 / 2 %).
-  The 129 are frames 516 to 646 of clip 2, one sweep: fan 29.1 deg, 45.2 to 69.1 deg from the owner's view, nearest 2.32 units. All 129 were already in the all3 build.
-  Contact sheet LOOKED AT (`sheet_couch_photos.jpg`): every one shows the brown sectional with the box on the seat.
-- **Build `runs/make/owner_room4/couch/` (`job_couch.sh`, queue job `20261113-224934-f724ff`, exit 0):** the all3 recipe (30,000 steps, seed 0, thin 1, needle 1, depth guidance), list
-  `prepared_full/lists/train_couch.txt`; 398,852 pieces (all3: 877,006), 890 s, 2.0 GiB. Bundle linked as `owner_room4_couch`; link with the owner's view carried over by `pose_transfer.py`:
-  `http://localhost:5391/?bundle=owner_room4_couch&pose=-0.1062%2C0.8852%2C-4.8479%2C1.2385%2C-0.6714%2Cf` (the viewer serves its scene.json, HTTP 200; NOT opened in the browser by me).
-- **Comparison, same cameras for both builds (new `couch_compare.py`; drawn with the training renderer at 1280 x 720, 60 deg): LOOKED AT `sheet_couch_compare.jpg` and `pair_couch_compare.jpg`.**
-  Stops 0 and 1: both clean. From stop 2 on, the current build grows the white streaky mass at the lower right; the couch-only build has NO such mass, it has black emptiness there instead
-  (solid 0.96 0.94 0.90 0.86 0.84 0.80 over the six stops, 0.49 at the owner's view; all3: 0.98 to 0.99, 0.93). The couch itself is not cleaner: back and arm read as a shape, the surface is a
-  mottled, streaky brown, the seat darker and holed; walls speckled; the kitchen and the right 40 % of the owner's view are gone (not in those photos). No photo exists from that side, so no score.
-- **Reading (mine):** the streaky mass is made of pieces the OTHER photos put there (the couch photos alone do not make it); the couch surface off its 29 deg fan stays rough either way.
-  Focus does not replace missing directions. What the viewer's fade does on all3 (15:40 / 16:15 blocks) is the cheap form of the same clean-up.
-- **Next:** unchanged: the couch arc from the view's side. With what exists: try the fade (`&tidy=1`) on all3 against the couch-only build at the owner's view. Nothing committed.
 
 ## Run it
 ```bash
