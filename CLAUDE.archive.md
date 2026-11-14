@@ -2,6 +2,62 @@
 
 Old state blocks moved out of `CLAUDE.md` verbatim, newest batch first. Not loaded into context; grep it.
 
+<!-- archived 2026-11-14 23:46Z by card-trim.py -->
+
+## Current state (2026-11-14 17:35 — RUN pq-20261114-guess: G7 "repair with more photo steps" is MEASURED and FAILED (abandoned); the taught bundle from G6 stays the guess link; NEXT = G8, a rule in space; START HERE: `docs/research/GUESS_LAYER.md` sections 5d and 5e, then `.pq/pq-20261114-guess/LOG_DRAFT.md` from "G7")
+- **Loop** (owner, 13:40: "i want you to /loop on what you will do next"; 15:46: "do g6 and dont stop"): one step per iteration, each to a number plus
+  pictures looked at. Everything generated is a SEPARATE, LABELLED layer ("plausible, unverified"); never in the faithful bundle, tables, verdict or RVV.
+- **G7 (17:05 to 17:32; main = d71e296 + the docs / card commit; no tracked code changed).** Question: G6's taught guess model is more than 1 dB below the
+  faithful model at 213 of 1,200 filmed cameras; can a round with more photo steps repair that? Looked at first (`runs/guess/owner_room4/g7_look/`): the
+  taught bundle shows a whitish haze in the viewer beside frame_00401 and 00682; the first guess model's 14 dB veil at frame_00438 to 00449 does NOT
+  show beside the path. Design 17:13, independent review (no blocker, seven should-fix points taken), two amendments 17:22, all before any G7 model.
+  Arms from G6's taught model, 2,000 steps: U one more round · R photo steps only on the 213 cameras, repaints kept · P those cameras, photos only.
+  **All three fail the rule** (`g7_repair/verdict.txt`, 361 GPU-s): cameras more than 1 dB below faithful 213 -> U 240, R 844, P 836. R and P repair
+  the list (+2.97 / +3.36 dB, 10 and 7 left) and wreck the rest (-3.4 dB, 834 and 829 newly damaged); P also loses the couch (proxy 4.74 -> 7.62).
+  Beside the list cameras, where the viewer shows the guess: +0.10 / +0.24 dB only. Pictures looked at: dark smoky streaks at untrained cameras in R
+  and P; the haze beside frame_00682 is still there. Nearly every prediction was outside.
+- **What G7 says:** more photo visits fit the trained POSE, they do not clear the space; this model forgets a camera it is not shown (3.4 dB in one
+  round); the repaints must stay in training; and PSNR at filmed poses is a weak stand-in for what the viewer shows beside the path.
+- **G6 stands** (block below): the taught bundle is the guess link; the couch view is a clean, marked couch.
+- **GPU:** 8,324 s of the run's 10,800 used. Queue idle, no Python process on the card (checked 17:34).
+- **Link (couch view, taught guess):**
+  `http://localhost:5391/?bundle=owner_room4_all3&guess=owner_room4_guess_taught&tidy=0&fov=photo&pose=-0.1062%2C0.8852%2C-4.8479%2C-4.9059%2C-0.7182%2Cf`
+- **Not merged:** `rvv-imp-reset` d9ca802 · `rvv-eval-fast` 14cdba9. Worktrees of merged branches remain under `.pq/wt/`.
+- **Real photos beside the path (lookup 17:36, fold leave4, 112 held-out gap views):** route guess model +0.138 dB raw against the plain model, first guess
+  model +0.309 dB, route against first guess -0.171 dB: a guess model is not worse than the plain model there; the haze is real to the eye, small against photos.
+- **Next (take 1):** (1) The repaint on rest at gap views (-1.955 dB there; the viewer blends some in at 72 of 112): score the BLENDED picture the viewer
+  shows against the photos from files on disk (no GPU; prediction first); if worse than the plain picture, stop the viewer repainting there and verify in the
+  viewer. (2) Optional, small expected size: G8 "a rule in space" (remove a guess model's pieces from space the filmed cameras saw as empty; no training).
+  (3) Close-out.
+
+## Current state (2026-11-14 17:05 — RUN pq-20261114-guess: G6 "teach saved views" is MEASURED and merged, the taught bundle is the guess link; NEXT = G7: guess models are worse than the faithful model at one filmed camera in five; START HERE: `docs/research/GUESS_LAYER.md` section 5d, then `.pq/pq-20261114-guess/LOG_DRAFT.md` from "G6")
+- **Loop** (owner, 13:40: "i want you to /loop on what you will do next"; 15:46: "do g6 and dont stop"): one step per iteration, each brought to a number
+  plus pictures that were looked at. Everything generated is a SEPARATE, LABELLED layer ("plausible, unverified"); never in the faithful bundle, tables, verdict or RVV.
+- **G6 (job done 16:47, recorded 17:05; main = d2ec5c7 + the docs / card commit):** `tools/guess_teach.sh [--dry-run] NAME VIEWS.txt` (+ `afterframe/guess/teach.py`,
+  25 tests): the pose text key P writes -> a route from the nearest filmed camera that sees the subject -> the whole-room guess model taught it in three rounds
+  (settings of G3 to G5, nothing tuned). Three independent reviews before any GPU time (one real design fault, the anchor rule, fixed by Amendment 1 before any
+  render). One queue job, 508 GPU-s, three views: the owner's couch view plus two RULE-MADE step-back views that turned out easy; the second saved view stands on a
+  filmed camera and was skipped by the rule.
+  Proxy (change a fresh repaint makes, of 255; faithful / start guess / taught): couch 10.85 / 10.42 / **4.74** · v3 6.87 / 6.33 / 4.36 · v4 5.83 / 5.37 / 4.10;
+  taught below start at 26 of 27 never-trained poses. Real viewer: couch view 87 % marked, 50.9 fps, no service running. Pictures looked at: a clean sectional
+  couch where the start and the faithful model are a smear; G3 and G6 paint different things where nobody filmed. The proxy is partly circular and says nothing
+  about the room. Predictions: P1 outside at v4 (-23.7 % against -25 %), P4 outside (wrong sign), the rest inside; no flag raised -> the taught bundle is the link.
+- **Damage at the 1,200 filmed cameras.** Taught against the START guess model: mean +0.291 dB, 48 cameras lose more than 1 dB (46 of them within one unit of a
+  taught route), worst -2.86 dB. **Against the FAITHFUL model (post-hoc, 17:01): the taught model is more than 1 dB worse at 213 cameras (17.8 %), the start model
+  at 228; the start bundle `owner_room4_guess` is 13 to 14 dB worse at frame_00438 to 00449 (a number, not looked at yet); the taught model is back at the
+  faithful level there.** Likely cause, read from the trainer, not tested: each repaint is visited 14 to 42 times in a round, each photo about once.
+- **GPU:** 7,953 s of the run's 10,800 used. Queue idle, repaint service stopped, no Python process on the card, viewer on port 5391 (checked 17:02).
+- **Link (couch view, TAUGHT guess; add `&repaint=1` and `bash tools/guess_repaint.sh start` for repaint on rest):**
+  `http://localhost:5391/?bundle=owner_room4_all3&guess=owner_room4_guess_taught&tidy=0&fov=photo&pose=-0.1062%2C0.8852%2C-4.8479%2C-4.9059%2C-0.7182%2Cf`
+  Still linked for comparison: `owner_room4_guess` (G1, the start), `owner_room4_guess_route` (G3 pilot).
+- **Teach your own views:** key P in the viewer copies the address; one address per line in a file; then the three commands in `docs/research/GUESS_LAYER.md` section 7.
+- **Not merged:** `rvv-imp-reset` d9ca802 · `rvv-eval-fast` 14cdba9. Worktrees of merged branches remain under `.pq/wt/` (`guess-teach`, `guess-repaint-{svc,eval,view}`).
+- **Next (take 1):** (1) G7 "do not damage what was filmed": look at frame_00438 to 00449 (start bundle) and 00401 to 00406 / 00681 to 00686 (taught) in the viewer
+  just beside the path; fix a training rule and a prediction before data; one teach run with it (about 510 GPU-s of the 2,847 left), judged on damage against the
+  FAITHFUL model over all filmed cameras and on the couch view staying clean; basis `.pq/pq-20261114-guess/bin/g7_damage_predictors.py`. (2) Stop the repaint
+  blending in at gap views, or score the blend. (3) Close-out: wiki, unmerged branches listed.
+
+
 <!-- archived 2026-11-14 23:15Z by card-trim.py -->
 
 ## Current state (2026-11-14 15:45 — RUN pq-20261114-guess: all five forms of the labelled AI guess are MEASURED; blind route models failed (G5); repaint on rest is merged, live and measured (G2); START HERE: `docs/research/GUESS_LAYER.md` section 0, then `.pq/pq-20261114-guess/LOG_DRAFT.md`)
