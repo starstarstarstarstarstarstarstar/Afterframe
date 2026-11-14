@@ -315,9 +315,13 @@ def extract_frames(video, out_dir, *, max_frames: int = 200, long_side: int = 16
 
 # ------------------------------------------------------------------------------------------------ Part B
 
-def prepare_frames(frames_dir, work_dir, *, seed: int = 0, num_threads: int = 8, camera_model: str = "RADIAL") -> dict:
+def prepare_frames(frames_dir, work_dir, *, seed: int = 0, num_threads: int = 8, camera_model: str = "RADIAL",
+                   pairing: str = "exhaustive", mapper: str = "incremental", min_points_share: float = 0.0) -> dict:
     """Estimate ONE shared radially distorted camera on the chosen frames, undistort every registered frame with the
-    estimated coefficients, write `work_dir/{images,sparse/0}` as a pinhole scene. Unregistered frames are listed."""
+    estimated coefficients, write `work_dir/{images,sparse/0}` as a pinhole scene. Unregistered frames are listed.
+    `min_points_share` (default 0 = off): a placed frame whose camera rests on fewer 3D points than this share of the median
+    is left out as well (listed under "dropped_weak"); `make --fast` uses it, because the all-at-once solver places every
+    frame, also the ones it can only place badly."""
     import cv2
     import pycolmap
     from afterframe.ingest.normalise import Rectifier, write_colmap_model
@@ -329,7 +333,8 @@ def prepare_frames(frames_dir, work_dir, *, seed: int = 0, num_threads: int = 8,
         raise VideoRefused(f"{frames_dir}: no frame_*.jpg files")
     if camera_model not in ("RADIAL", "SIMPLE_RADIAL", "OPENCV"):
         raise ValueError(camera_model)
-    sfm = run_sfm(frames_dir, names, work / "sfm", camera_model=camera_model, num_threads=int(num_threads), seed=seed)
+    sfm = run_sfm(frames_dir, names, work / "sfm", camera_model=camera_model, num_threads=int(num_threads), seed=seed, pairing=pairing,
+                  mapper=mapper)
     rec = pycolmap.Reconstruction(str(work / "sfm" / "sparse" / "0"))
     cam = next(iter(rec.cameras.values()))
     P = [float(x) for x in cam.params]
@@ -346,7 +351,11 @@ def prepare_frames(frames_dir, work_dir, *, seed: int = 0, num_threads: int = 8,
     rect = Rectifier(cdict, None, None)
     rect.set_target(rect.pre_wh, 1)       # frames are already reduced: no further reduction here
     by = {Path(im.name).name: im for im in rec.images.values()}
-    reg = [n for n in names if n in by]
+    weak = []
+    if min_points_share > 0:
+        from afterframe.ingest.sources import weak_frames
+        weak = weak_frames({n: int(by[n].num_points3D) for n in names if n in by}, min_points_share)
+    reg = [n for n in names if n in by and n not in set(weak)]
     lost = [n for n in names if n not in by]
     img_out = work / "images"
     if img_out.exists():
@@ -374,6 +383,8 @@ def prepare_frames(frames_dir, work_dir, *, seed: int = 0, num_threads: int = 8,
         "num_points3D": sfm["num_points3D"], "seed": seed, "threads": int(num_threads), "sfm_seconds": sfm["seconds"],
         "undistorted_with": "estimated coefficients, normalise.Rectifier, alpha=0, valid rectangle",
     }
+    if min_points_share > 0:
+        meta |= {"dropped_weak": weak, "min_points_share": min_points_share}
     (work / "scene_meta.json").write_text(json.dumps(meta, indent=1))
     return meta
 

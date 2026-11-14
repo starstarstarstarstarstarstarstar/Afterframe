@@ -39,19 +39,97 @@ def _link_images(image_dir, names, work_dir: Path) -> Path:
     return img
 
 
+VIDEO_OVERLAP = 20       # pairing "video": every frame with its next 20 frames ...
+VIDEO_KEY_EVERY = 8      # ... plus every pair among each 8th frame, so a place seen twice far apart in time is still tied together
+
+
+def video_pairs(n: int, overlap: int = VIDEO_OVERLAP, key_every: int = VIDEO_KEY_EVERY) -> list:
+    """Index pairs (i < j) to match for n frames given IN FILMING ORDER. For 400 frames: 8,918 pairs instead of 79,800."""
+    pairs = {(i, j) for i in range(n) for j in range(i + 1, min(i + 1 + overlap, n))}
+    key = list(range(0, n, key_every))
+    pairs |= {(key[a], key[b]) for a in range(len(key)) for b in range(a + 1, len(key))}
+    return sorted(pairs)
+
+
+MAX_LISTED = 1600        # images, when the pairs to match are LISTED (pairing "list") instead of every pair
+MAX_PAIRS = 120000       # listed pairs at most; every pair of 400 images is 79,800
+
+
+def source_pairs(sources, overlap: int = VIDEO_OVERLAP, key_every: int = VIDEO_KEY_EVERY, max_pairs: int = MAX_PAIRS):
+    """Index pairs (i < j) to match for several sources laid end to end. `sources` = [(n, ordered), ...]: n images each;
+    ordered = True for a video (frames in filming order), False for a folder of photos (no order assumed).
+    Inside a video: every frame with its next `overlap` frames. Inside a photo folder: every pair. Across everything: every pair
+    among the KEY images (each `key_every`-th frame of a video, every photo), which is what ties the sources to each other and a
+    place seen twice to itself. When that is over `max_pairs`, the key spacing is doubled (videos first, then photos) until it fits.
+    Returns (pairs, {"key_every": ..., "photo_key_every": ..., "keys": ...})."""
+    sources = [(int(n), bool(o)) for n, o in sources]
+    starts = np.cumsum([0] + [n for n, _ in sources])[:-1]
+    inside = set()
+    for (n, ordered), s0 in zip(sources, starts):
+        s0 = int(s0)
+        reach = overlap if ordered else n
+        inside |= {(s0 + i, s0 + j) for i in range(n) for j in range(i + 1, min(i + 1 + reach, n))}
+    ke, pe = int(key_every), 1
+    while True:
+        key = []
+        for (n, ordered), s0 in zip(sources, starts):
+            key += [int(s0) + i for i in range(0, n, ke if ordered else pe)]
+        pairs = inside | {(key[a], key[b]) for a in range(len(key)) for b in range(a + 1, len(key))}
+        if len(pairs) <= max_pairs:
+            return sorted(pairs), {"key_every": ke, "photo_key_every": pe, "keys": len(key)}
+        if len(inside) > max_pairs or (ke > 256 and pe > 256):
+            raise ValueError(f"{len(pairs)} pairs to match is over {max_pairs}: too many pictures for one scene; give fewer")
+        if ke <= pe * key_every:
+            ke *= 2
+        else:
+            pe *= 2
+
+
+def _link_grouped(image_dir, names, groups, work_dir: Path):
+    """One sub-folder per camera group (c00, c01, ...): pycolmap gives the images of one folder one shared camera."""
+    img = work_dir / "images"
+    if img.exists():
+        import shutil
+        shutil.rmtree(img)
+    rel = []
+    for n, g in zip(names, groups):
+        d = img / f"c{int(g):02d}"
+        d.mkdir(parents=True, exist_ok=True)
+        os.symlink(Path(image_dir).resolve() / n, d / n)
+        rel.append(f"c{int(g):02d}/{n}")
+    have = sorted(str(p.relative_to(img)) for p in img.rglob("*") if not p.is_dir())
+    if have != sorted(rel):
+        raise ValueError("grouped images folder != names list")
+    return img, rel
+
+
 def run_sfm(image_dir, names, work_dir, *, camera_model="PINHOLE", mapper="incremental",
-            num_threads=16, seed=0) -> dict:
+            num_threads=16, seed=0, pairing="exhaustive", groups=None, pairs=None) -> dict:
+    """`groups` (default None = ONE camera for every image, the benchmark's setting): one integer per name; the images of a group
+    share a camera and each group gets its own (for several clips / photo folders in one scene). The model then names its images
+    "cNN/<name>". `pairs`: with pairing="list", the index pairs (i < j, into `names`) to match."""
     import pycolmap
     names = list(names)
     work = Path(work_dir)
     work.mkdir(parents=True, exist_ok=True)
-    if len(names) > MAX_EXHAUSTIVE:
+    if pairing == "list":
+        if pairs is None:
+            raise ValueError('pairing "list" needs pairs')
+        if len(names) > MAX_LISTED or len(pairs) > MAX_PAIRS:
+            raise ValueError(f"{len(names)} images / {len(pairs)} pairs: over the limit of {MAX_LISTED} / {MAX_PAIRS}")
+    elif len(names) > MAX_EXHAUSTIVE:
         raise ValueError(f"{len(names)} images > {MAX_EXHAUSTIVE}: exhaustive matching refused")
     if mapper not in ("incremental", "global"):
         raise ValueError(mapper)
     num_threads = min(int(num_threads), 16)
-    img = _link_images(image_dir, names, work)
-    _guard_images(img, names)
+    if groups is None:
+        img = _link_images(image_dir, names, work)
+        _guard_images(img, names)
+        db_names = names
+    else:
+        if len(groups) != len(names) or len(set(names)) != len(names):
+            raise ValueError("groups must give one camera group per (distinct) name")
+        img, db_names = _link_grouped(image_dir, names, groups, work)
 
     db = work / "database.db"
     if db.exists():
@@ -63,7 +141,8 @@ def run_sfm(image_dir, names, work_dir, *, camera_model="PINHOLE", mapper="incre
     ext.num_threads = num_threads
     ext.use_gpu = False
     t = time.time()
-    pycolmap.extract_features(db, img, image_names=names, camera_mode=pycolmap.CameraMode.SINGLE,
+    pycolmap.extract_features(db, img, image_names=db_names,
+                              camera_mode=pycolmap.CameraMode.SINGLE if groups is None else pycolmap.CameraMode.PER_FOLDER,
                               reader_options=reader, extraction_options=ext, device=pycolmap.Device.cpu)
     secs["extract"] = time.time() - t
 
@@ -75,7 +154,17 @@ def run_sfm(image_dir, names, work_dir, *, camera_model="PINHOLE", mapper="incre
     mopt.num_threads = num_threads
     mopt.use_gpu = False
     t = time.time()
-    pycolmap.match_exhaustive(db, matching_options=mopt, device=pycolmap.Device.cpu)
+    if pairing == "exhaustive":      # the default, and the only pairing the benchmark's baseline uses
+        pycolmap.match_exhaustive(db, matching_options=mopt, device=pycolmap.Device.cpu)
+    elif pairing in ("video", "list"):         # "video": `names` must be in filming order; "list": the caller's own pairs
+        lst = work / "pairs.txt"
+        use = video_pairs(len(names)) if pairing == "video" else pairs
+        lst.write_text("".join(f"{db_names[i]} {db_names[j]}\n" for i, j in use))
+        po = pycolmap.ImportedPairingOptions()
+        po.match_list_path = str(lst)
+        pycolmap.match_image_pairs(db, matching_options=mopt, pairing_options=po, device=pycolmap.Device.cpu)
+    else:
+        raise ValueError(f"unknown pairing {pairing!r}")
     secs["match"] = time.time() - t
 
     out = work / "models"
@@ -116,8 +205,15 @@ def run_sfm(image_dir, names, work_dir, *, camera_model="PINHOLE", mapper="incre
         "focal_prior_from_metadata": prior, "seconds": secs, "threads": num_threads,
         "pycolmap": pycolmap.__version__, "seed": seed,
         "options": {"reader": reader.todict(), "extraction": ext.todict(), "matching": mopt.todict(),
-                    "mapper": o.todict(), "camera_mode": "SINGLE", "matcher": "exhaustive"},
+                    "mapper": o.todict(), "camera_mode": "SINGLE", "matcher": pairing},
     }
+    if groups is not None:           # several cameras: say so, and list each (the fields above describe the first one only)
+        info["options"]["camera_mode"] = "PER_FOLDER"
+        info["cameras"] = {int(cid): {"model": c.model.name, "params": [float(x) for x in c.params], "size": [int(c.width), int(c.height)]}
+                           for cid, c in rec.cameras.items()}
+        info["image_camera"] = {im.name: int(im.camera_id) for im in rec.images.values()}
+        if pairing == "list":
+            info["pairs_listed"] = len(pairs)
     (work / "sfm.json").write_text(json.dumps(info, indent=1, default=str))
     return info
 

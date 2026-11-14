@@ -63,10 +63,15 @@ def say(msg: str) -> None:
 
 def stage_keys(opts: dict) -> dict:
     """Chain of input keys: a stage's key covers its own options and the key of the stage before it."""
-    k_frames = _key({"clip_sha256": opts["clip_sha256"], "max_frames": opts["max_frames"], "long_side": LONG_SIDE})
-    k_cam = _key({"prev": k_frames, "seed": opts["seed"], "camera_model": "RADIAL"})
-    k_sfm = _key({"prev": k_cam, "seed": opts["seed"]})     # A1's own cameras do not depend on the step count
-    k_model = _key({"prev": k_sfm, "steps": opts["steps"], "seed": opts["seed"]})
+    k_frames = _key({"clip_sha256": opts["clip_sha256"], "max_frames": opts["max_frames"], "long_side": opts.get("long_side", LONG_SIDE)}
+                    | ({"sources": opts["sources"]} if opts.get("sources") else {}))
+    k_cam = _key({"prev": k_frames, "seed": opts["seed"], "camera_model": "RADIAL"}
+                 | ({"fast": True, "min_points_share": FAST_MIN_POINTS_SHARE} if opts.get("fast") else {}))
+    # A1's own cameras do not depend on the step count. --one-search trains on the cameras stage's result instead (a different model).
+    k_sfm = _key({"prev": k_cam, "seed": opts["seed"]} | ({"one_search": True} if opts.get("one_search") else {}))
+    k_model = _key({"prev": k_sfm, "steps": opts["steps"], "seed": opts["seed"]}
+                   | {k: opts[k] for k in ("exposure", "thin") if opts.get(k)}
+                   | ({"needle": THIN_NEEDLE} if opts.get("thin") else {}))
     k_bundle = _key({"prev": k_model, "frame_max_side": FRAME_MAX_SIDE})
     return {"frames": k_frames, "cameras": k_cam, "sfm": k_sfm, "model": k_model, "bundle": k_bundle}
 
@@ -161,18 +166,30 @@ def stage_frames(a, out: Path, rec: Record, keys: dict) -> dict:
     if d.exists():
         shutil.rmtree(d)
     try:
-        info = V.extract_frames(a.clip, d, max_frames=a.max_frames, long_side=LONG_SIDE)
+        if _multi(a):
+            from afterframe.ingest import sources as S
+            info = S.extract_sources(a.sources, d, max_frames=a.max_frames, long_side=getattr(a, "long_side", LONG_SIDE))
+        else:
+            info = V.extract_frames(_clip(a), d, max_frames=a.max_frames, long_side=getattr(a, "long_side", LONG_SIDE))
     except V.VideoRefused as e:
         shutil.rmtree(d, ignore_errors=True)
         msg = str(e)
         if "not a readable video" in msg or "no video stream" in msg:
-            raise MakeError(f"{a.clip} is not a video file the tools can read.") from e
+            raise MakeError(f"{_clip(a)} is not a video file the tools can read." if not _multi(a)
+                            else "one of the clips is not a video file the tools can read.") from e
         raise MakeError(msg) from e
+    except ValueError as e:
+        shutil.rmtree(d, ignore_errors=True)
+        if type(e).__name__ != "SourceRefused":
+            raise
+        raise MakeError(str(e)) from e
     if info["frames_kept"] < MIN_FRAMES_KEPT:
         n = info["frames_kept"]
         shutil.rmtree(d, ignore_errors=True)
         raise MakeError(f"fewer than {MIN_FRAMES_KEPT} frames kept ({n}); film a longer, slower walk (docs/CAPTURE.md).")
-    return {"frames_kept": info["frames_kept"], "windows": info["windows"], "warnings": info.get("warnings", [])}
+    more = {"per_source": [{"kind": s["kind"], "frames": s["frames"]} for s in info["sources"]],
+            "camera_groups": len(info["groups"])} if _multi(a) else {}
+    return {"frames_kept": info["frames_kept"], "windows": info["windows"], "warnings": info.get("warnings", [])} | more
 
 
 def placed_rule(registered: int, given: int, who: str) -> None:
@@ -183,13 +200,61 @@ def placed_rule(registered: int, given: int, who: str) -> None:
                         f"(the baseline's rule needs at least {MIN_REGISTERED}). Film with more overlap and texture.")
 
 
+# --fast: a frame whose camera rests on under 15 % of the median point count is left out. Set on ONE clip (the owner's sideways
+# clip, 2026-11-12): the all-at-once solver placed all 400 frames, and against the every-pair result the 18 shared frames under
+# 150 points (median 995) were up to 7.85 % of the path / 9.8 degrees off (the frames beside the quick pan, drawn with ghosts),
+# while no other frame was over 1.16 %.
+FAST_MIN_POINTS_SHARE = 0.15
+# --thin also turns on the shape limit (afterframe/recon/shape.py: no long needles, no oversized splats) at this weight. Without
+# it the solid-wall rule leaves spikes pointing back at the filmed path: 814 splats longer than a tenth of the scene scale on the
+# owner's clip, 10 with it, at no cost on the filmed cameras (median 3.73 -> 3.75 levels of 255 over 392; 2026-11-12).
+THIN_NEEDLE = 1.0
+FAST_CAMERAS = {"pairing": "video", "mapper": "global", "min_points_share": FAST_MIN_POINTS_SHARE}     # what --fast changes in the cameras stage
+
+
+def _multi(a) -> bool:
+    """Several sources, or a folder of photos: the path of afterframe.ingest.sources (one video alone = the old path)."""
+    return bool(getattr(a, "multi", False))
+
+
+def _clip(a):
+    c = a.clip
+    return c[0] if isinstance(c, (list, tuple)) else c
+
+
+def _one_search(a) -> bool:
+    """Train on the cameras stage's own result (no second, baseline-style camera search)."""
+    return bool(getattr(a, "fast", False) or getattr(a, "one_search", False) or _multi(a)
+                or getattr(a, "exposure", False) or getattr(a, "thin", 0))
+
+
+def _resume(a, out) -> str:
+    src = " ".join(str(x) for x in (a.clip if isinstance(a.clip, (list, tuple)) else [a.clip]))
+    return (f"tools/afterframe make {src} --out {out} --steps {a.steps} --seed {a.seed} --max-frames {a.max_frames}"
+            + (f" --long-side {a.long_side}" if getattr(a, "long_side", LONG_SIDE) != LONG_SIDE else "")
+            + (" --fast" if getattr(a, "fast", False) else "") + (" --one-search" if getattr(a, "one_search", False) else "")
+            + (" --exposure" if getattr(a, "exposure", False) else "") + (f" --thin {a.thin:g}" if getattr(a, "thin", 0) else ""))
+
+
 def stage_cameras(a, out: Path, rec: Record, keys: dict) -> dict:
     from afterframe.ingest import video as V
     d = out / "prepared"
     if d.exists():
         shutil.rmtree(d)
     try:
-        meta = V.prepare_frames(out / "frames", d, seed=a.seed, num_threads=8)
+        # --fast: neighbouring frames matched, the global mapper, 16 threads; the default is untouched. On the owner's sideways clip
+        # (392 frames, runs/make/owner_speed/speed_try.json) neighbour matching with the INCREMENTAL mapper placed 382 frames and 5 %
+        # of the cameras ended over 9.9 % of the path away from the every-pair result; with the global mapper 392, 0.26 %.
+        fast = bool(getattr(a, "fast", False))
+        if _multi(a):
+            # several sources: a camera per source, ONE search. Up to 400 pictures every pair is matched (the setting the one-clip
+            # default uses); above that, or with --fast, the pair net of sfm.source_pairs. --fast also solves all at once and
+            # drops the pictures whose camera rests on too few points (FAST_MIN_POINTS_SHARE).
+            from afterframe.ingest import sources as S
+            meta = S.prepare_sources(out / "frames", d, seed=a.seed, num_threads=16,
+                                     **({"pairing": "net", "mapper": "global", "min_points_share": FAST_MIN_POINTS_SHARE} if fast else {}))
+        else:
+            meta = V.prepare_frames(out / "frames", d, seed=a.seed, num_threads=16 if fast else 8, **FAST_CAMERAS if fast else {})
     except Exception as e:      # pycolmap raises when no model can be built at all
         shutil.rmtree(d, ignore_errors=True)
         n = len(list((out / "frames").glob("frame_*.jpg")))
@@ -199,16 +264,27 @@ def stage_cameras(a, out: Path, rec: Record, keys: dict) -> dict:
     except MakeError:
         shutil.rmtree(d, ignore_errors=True)
         raise
+    more = {"per_source": meta["sources"], "pairing": meta["pairing"], "warnings": meta["warnings"],
+            "share_of_picture_kept": [round(c["share_of_source_picture_kept"], 3) for c in meta["cameras"]]} if _multi(a) else {}
+    if "dropped_weak" in meta:
+        more["dropped_weak"] = len(meta["dropped_weak"])
     return {"frames_given": meta["frames_given"], "frames_placed": meta["registered"], "focal_px": meta["focal_px"][0],
-            "mean_reprojection_error_px": meta["mean_reprojection_error_px"], "sfm_seconds": meta["sfm_seconds"]}
+            "mean_reprojection_error_px": meta["mean_reprojection_error_px"], "sfm_seconds": meta["sfm_seconds"]} | more
 
 
-def model_cmd(out: Path, steps: int, seed: int) -> list[str]:
-    return [sys.executable, "-m", "afterframe.cli", "_train", "--dir", str(out), "--steps", str(steps), "--seed", str(seed)]
+def model_cmd(out: Path, steps: int, seed: int, fast: bool = False, exposure: bool = False, thin: float = 0.0) -> list[str]:
+    return ([sys.executable, "-m", "afterframe.cli", "_train", "--dir", str(out), "--steps", str(steps), "--seed", str(seed)]
+            + (["--fast"] if fast else []) + (["--exposure"] if exposure else []) + (["--thin", f"{thin:g}"] if thin else []))
 
 
 def stage_model_cameras(a, out: Path, rec: Record, keys: dict) -> dict:
-    """A1's own camera estimation (CPU), the first half of a1.build, with a1.build's defaults."""
+    """A1's own camera estimation (CPU), the first half of a1.build, with a1.build's defaults.
+    With --fast it is skipped: the model is trained on the cameras stage's own result (out/prepared is already a pinhole scene)."""
+    if _one_search(a):
+        n = len(list((out / "prepared" / "images").iterdir()))
+        why = "--fast" if getattr(a, "fast", False) else ("several sources" if _multi(a) else "--one-search / --exposure / --thin")
+        return {"a1_frames_given": n, "a1_frames_placed": n, "a1_cameras": f"skipped ({why}: the cameras stage's result is used)",
+                "a1_sfm_seconds": 0.0}
     from afterframe.methods import a1
     from afterframe.poses.sfm import run_sfm
     work = out / "model"
@@ -239,7 +315,8 @@ def run_model_stage(a, out: Path, rec: Record, keys: dict) -> str:
     s = rec.get("model")
     key = keys["model"]
     same = s.get("key") == key
-    if not (same and s.get("a1_cameras") and s.get("sfm_key") == keys["sfm"] and (out / "model" / "sfm" / "sfm.json").exists()):
+    fast = _one_search(a)
+    if not (same and s.get("a1_cameras") and s.get("sfm_key") == keys["sfm"] and (fast or (out / "model" / "sfm" / "sfm.json").exists())):
         rec.reset("model", key=key, sfm_key=keys["sfm"], started=_iso(_now()), outcome="running-cameras",
                   inputs={"steps": a.steps, "seed": a.seed})
         t0 = _now()
@@ -250,9 +327,11 @@ def run_model_stage(a, out: Path, rec: Record, keys: dict) -> str:
     st, job = (queue_state(jid) if jid else (None, None))
     if not jid or st is None or (st == "failed" and not (out / "model" / "model" / "ckpt.pt").exists()
                                   and s.get("job_retry_ok")):
-        jid = queue_submit(f"make_{out.name}_model", model_cmd(out, a.steps, a.seed), priority=a.priority, timeout=a.timeout)
+        jid = queue_submit(f"make_{out.name}_model",
+                           model_cmd(out, a.steps, a.seed, fast, bool(getattr(a, "exposure", False)), float(getattr(a, "thin", 0) or 0)),
+                           priority=a.priority, timeout=a.timeout)
         rec.set("model", job_id=jid, outcome="submitted", job_submitted=_iso(_now()), priority=a.priority,
-                resume=f"tools/afterframe make {a.clip} --out {out} --steps {a.steps} --seed {a.seed} --max-frames {a.max_frames}")
+                resume=_resume(a, out))
         say(f"model: training job submitted, id {jid} (priority {a.priority}).")
         st = "pending"
     if st in ("pending", "running"):
@@ -285,6 +364,8 @@ def run_bundle_stage(a, out: Path, rec: Record, keys: dict) -> str:
     s = rec.get("bundle")
     key = keys["bundle"]
     jid = s.get("job_id") if s.get("key") == key else None
+    if s.get("outcome") == "failed":   # a rerun after a failed bundle job submits a NEW job: the old id can only report the old failure
+        jid = None
     st, job = (queue_state(jid) if jid else (None, None))
     if st is None:
         shutil.rmtree(out / "bundle", ignore_errors=True)
@@ -296,7 +377,7 @@ def run_bundle_stage(a, out: Path, rec: Record, keys: dict) -> str:
         st = "pending"
     if st in ("pending", "running"):
         if a.no_wait:
-            say(f"bundle: job {jid} is {st}. Not waiting (--no-wait). To finish later run:\n  tools/afterframe make {a.clip} --out {out}")
+            say(f"bundle: job {jid} is {st}. Not waiting (--no-wait). To finish later run:\n  {_resume(a, out)}")
             return "submitted"
         say(f"bundle: waiting for job {jid} ({st}).")
         st, job = wait_for_job(jid)
@@ -333,24 +414,59 @@ def _clip_minutes(rec: Record) -> float | None:
 
 def make(a, steps_fns=None) -> int:
     out = Path(a.out).resolve()
-    clip = Path(a.clip)
+    given = [Path(c) for c in (a.clip if isinstance(a.clip, (list, tuple)) else [a.clip])]
+    clip = given[0]
+    a.sources = given
+    a.multi = len(given) > 1 or clip.is_dir()
     log = out / "make.log"
     out.mkdir(parents=True, exist_ok=True)
     rec = Record(out)
     t_start = _now()
     fns = steps_fns or {"frames": stage_frames, "cameras": stage_cameras}
     try:
-        if not clip.is_file():
-            raise MakeError(f"{clip}: no such file.")
         from afterframe.ingest import video as V
-        try:
-            pr = V.probe(clip)
-        except V.VideoRefused as e:
-            raise MakeError(f"{clip} is not a video file the tools can read.") from e
-        sha = sha256_file(clip)
+        if a.multi:
+            from afterframe.ingest import sources as S
+            if len({p.resolve() for p in given}) != len(given):
+                raise MakeError("the same source was given twice.")
+            rows, dur = [], 0.0
+            for p in given:
+                try:
+                    kind = S.kind_of(p)
+                    if kind == "video":
+                        dur += float(V.probe(p).get("duration_s") or 0.0)
+                    elif not S.list_photos(p)[0]:
+                        raise MakeError(f"{p}: no photos in this folder.")
+                except V.VideoRefused as e:
+                    raise MakeError(f"{p} is not a video file the tools can read.") from e
+                except S.SourceRefused as e:
+                    raise MakeError(str(e)) from e
+                rows.append({"kind": kind, "sha256": S.fingerprint(p)})
+            sha = _key(rows)
+            pr = {"duration_s": dur or None}
+        else:
+            if not clip.is_file():
+                raise MakeError(f"{clip}: no such file.")
+            try:
+                pr = V.probe(clip)
+            except V.VideoRefused as e:
+                raise MakeError(f"{clip} is not a video file the tools can read.") from e
+            sha = sha256_file(clip)
         opts = {"clip_sha256": sha, "max_frames": a.max_frames, "seed": a.seed, "steps": a.steps, "priority": a.priority}
+        if a.multi:
+            opts["sources"] = rows
+        if _one_search(a) and not getattr(a, "fast", False) and not a.multi:
+            opts["one_search"] = True
+        if getattr(a, "exposure", False):
+            opts["exposure"] = True
+        if getattr(a, "thin", 0):
+            opts["thin"] = float(a.thin)
+        if getattr(a, "long_side", LONG_SIDE) != LONG_SIDE:      # recorded only when it is not the PREREG section 8 value
+            opts["long_side"] = a.long_side
+        if getattr(a, "fast", False):
+            opts["fast"] = True
         keys = stage_keys(opts)
-        rec.data.update({"clip": str(clip), "clip_sha256": sha, "clip_duration_s": pr.get("duration_s"), "options": opts,
+        rec.data.update({"clip": " ".join(str(p) for p in given), "clip_sha256": sha, "clip_duration_s": pr.get("duration_s"), "options": opts,
                          "tool_commit": _git_commit()})
         rec.save()
         last = a.stage or "bundle"
@@ -476,6 +592,24 @@ def cmd_train(a) -> int:
     from afterframe.methods import a1
     out = Path(a.dir)
     work = out / "model"
+    if getattr(a, "fast", False):       # one camera search: train on out/prepared (the cameras stage's pinhole scene), the stock trainer
+        from afterframe.ingest.colmap_scene import load_colmap_scene
+        prep = out / "prepared"
+        names = load_colmap_scene(prep, "images").names
+        lists = work / "lists"
+        lists.mkdir(parents=True, exist_ok=True)
+        (lists / "train.txt").write_text("\n".join(names) + "\n")
+        (lists / "none.txt").write_text("")
+        # the stock trainer; with --exposure / --thin the A2 trainer, which is the stock one plus those (opt-in) terms
+        extra = (["--exposure"] if getattr(a, "exposure", False) else []) \
+            + (["--thin", f"{a.thin:g}", "--needle", f"{THIN_NEEDLE:g}"] if getattr(a, "thin", 0) else [])
+        subprocess.run([sys.executable, "-m", "afterframe.recon.train_a2" if extra else "afterframe.recon.train_gsplat",
+                        "--scene", str(prep), "--images", "images",
+                        "--steps", str(a.steps), "--seed", str(a.seed), "--out", str(work / "model"),
+                        "--train-list", str(lists / "train.txt"), "--test-list", str(lists / "none.txt")] + extra, check=True)
+        res = wiring_check(work / "model", prep, prep / "images", work / "wiring.json")
+        print(json.dumps({"wiring_pass": res["pass"], "margins_db": [round(r["margin_db"], 2) for r in res["rows"]], "fast": True}))
+        return 0
     model = a1.build(work / "input", work, steps=a.steps, seed=a.seed, reuse_sfm=work / "sfm")
     del model
     res = wiring_check(work / "model", work / "sfm", out / "prepared" / "images", work / "wiring.json")
@@ -488,6 +622,8 @@ MAIN_HELP = """\
 afterframe - turn a walk-through video of a place into a folder you can open in a desktop browser.
 
   tools/afterframe make CLIP.mp4 --out DIR      the whole pipeline, one command
+  tools/afterframe make CLIP1.mov CLIP2.mov PHOTOS/ --out DIR
+                                                several clips and / or folders of photos of the SAME place, one scene
   tools/afterframe make --help                  every option
 
 How long to expect: about 20 minutes of camera estimation on 8 CPU cores, then a GPU training job (about 20-30
@@ -510,11 +646,35 @@ It runs four stages, each in its own folder under DIR, and records them in DIR/m
   bundle   pack the model for the viewer                          -> DIR/bundle
 Run the same command again and every finished stage is skipped. Change the clip or --max-frames and that stage and
 the ones after it are redone. If something fails you get one sentence and the path of DIR/make.log.""")
-    m.add_argument("clip", help="the video file (phone footage of walking through a place)")
+    m.add_argument("clip", nargs="+", metavar="SOURCE",
+                   help="the video file (phone footage of walking through a place). Several sources of the SAME place may be given: "
+                        "more clips and / or folders of photos (JPEG, PNG; HEIC only with the helper of docs/PINS_HEIF.md). Each source "
+                        "gets its own camera, all are solved together, and every picture is written at the FIRST source's size "
+                        "(put the main clip first; film every source the same way round). Several sources are a showcase scene, "
+                        "not a benchmark entry")
     m.add_argument("--out", required=True, metavar="DIR", help="folder for everything this command writes")
     m.add_argument("--seed", type=int, default=0, help="random seed (default 0)")
     m.add_argument("--steps", type=int, default=30000, help="training steps (default 30000, the stock count; fewer = a quick smoke model)")
-    m.add_argument("--max-frames", type=int, default=150, help="at most this many frames are kept (default 150)")
+    m.add_argument("--max-frames", type=int, default=150, help="at most this many frames are kept (default 150); per clip when several sources are given")
+    m.add_argument("--one-search", action="store_true",
+                   help="train on the cameras the cameras stage found instead of searching for them a second time the baseline's "
+                        "way (saves the second search; always so with several sources or --fast). Not the benchmark baseline's settings")
+    m.add_argument("--long-side", type=int, default=LONG_SIDE,
+                   help=f"longest side of the written frames in pixels (default {LONG_SIDE}, the PREREG section 8 value: frames are "
+                        "reduced by the smallest whole factor that fits, so a 1920 px clip is halved; 1920 keeps it whole). "
+                        "Not for benchmark runs")
+    m.add_argument("--fast", action="store_true",
+                   help="quicker, for a video: neighbouring frames are matched instead of every pair, the cameras are solved all at "
+                        "once (the global mapper) and searched once instead of twice (the model is trained on that one result). "
+                        "Not the benchmark baseline's settings")
+    m.add_argument("--exposure", action="store_true",
+                   help="learn a brightness and colour correction per picture while training (for sources whose brightness differs: "
+                        "clips filmed at different times, photos beside video). Trains on the cameras stage's result, as --one-search. "
+                        "Not a benchmark setting")
+    m.add_argument("--thin", type=float, default=0.0, metavar="WEIGHT",
+                   help="weight of the rule that makes surfaces solid instead of foggy (0 = off, the default; 1.0 was tried on one "
+                        "clip: clearer walls away from the filmed path, a little worse on it). Also limits how long and how large a single splat "
+                        "may be, which removes the long spikes. Trains as --one-search. Not a benchmark setting")
     m.add_argument("--priority", choices=("high", "normal", "low"), default="normal",
                    help="GPU queue lane (default normal; high only for a job under 15 minutes)")
     m.add_argument("--timeout", type=int, default=86400, help="GPU job time limit in seconds (high lane: capped at 900)")
@@ -525,6 +685,9 @@ the ones after it are redone. If something fails you get one sentence and the pa
     t.add_argument("--dir", required=True)
     t.add_argument("--steps", type=int, required=True)
     t.add_argument("--seed", type=int, default=0)
+    t.add_argument("--fast", action="store_true")
+    t.add_argument("--exposure", action="store_true")
+    t.add_argument("--thin", type=float, default=0.0)
     return ap
 
 
