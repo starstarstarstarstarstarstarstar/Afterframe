@@ -1,0 +1,915 @@
+"""Hold-out evaluator for ANY prepared scene plus explicit lists (run pq-20261113-rvv, step E1).
+
+Turns (scene folder, train / test lists, checkpoints or render files) into observed-pixel masks and per-view scores by the
+project's own protocol, nothing re-typed: masks = refgeom_scene.run_arm (1 %, >= 2 views), scores = run_scene.score_own_core
+(raw / colour / camera-nudged, the do-nothing baselines beside every arm) in its lean mode. DEV material only.
+
+  P="python -m afterframe.eval.holdout"     (from the repository root: run folders store relative scene paths)
+  $P lists    --tracks SPARSE --heldout 4 --out DIR                            fold lists by the frozen rule
+  $P scene    --ref-scene DIR --tracks SPARSE --aligned NPZ --ff NPZ --heldout 4 --out DIR    lists + clean start points + clean depth
+  $P check    --frozen runs/rvv/owner_room4 --ref-scene DIR --tracks SPARSE --aligned NPZ --ff NPZ --tmp DIR [--folds 2,3,4]
+  $P blocks   --frames-json F --list L [--block-s 3.0]
+  $P refdepth --scene DIR --list L[,L..] --out DIR (--run RUN | --cloud NPZ)                  GPU
+  $P masks    --scene DIR --depth DIR --train L --test L[,L..] --out DIR [--shift N]          GPU
+  $P score    --scene FOLD_DIR --masks DIR --out DIR --arm NAME=RUN[,x2][,oracle][,leaky] ... [--n1-depth NAME] [--files DIR]
+              [--views L] [--every N] [--first N] [--no-lean] [--nudge | --nudge-every N] [--pose-shift-control NAME]
+              [--frames-json F]                                                              GPU
+              (x2 = trained on photos twice the benchmark size: rendered at 2x and 2 x 2 averaged; oracle / leaky = the arm is
+               allowed to have trained on test photos / outside the fold's train list, and its rows say so)
+  $P import   --src DIR --list L --method NAME --out DIR --scene FOLD_DIR [--pattern '{stem}.png'] [--resize]
+  $P native   --run RUN                                                                      GPU
+
+Fold rule (the SAME rule as .pq/pq-20261113-rvv/bin/make_fold_inputs.py; clip c = frames (c-1)*400+1 .. c*400):
+  train  odd frames of the training clips outside the gap runs          off  odd frames of the left-out clip
+  gap    every frame inside the gap runs of the training clips          on   every 4th even frame of the training clips outside them
+  gap runs per training clip: 16, 32 and 8 consecutive frames centred at 25 / 50 / 75 % of the clip.
+Start points: the joint solve's points with >= 2 observations in TRAIN photos, coloured from train photos only. Depth: the train
+photos' rows of aligned.npz, a map marked not reliable when its inference chunk held a frame of the left-out clip.
+
+Every json written here carries: "set": "DEV", the evaluator's git commit, the scene path, the sha256 of each list, and the
+reference-depth source. views.json = {..., "rows": [one row per (arm, view), keys ROW_KEYS]}: masked scores on the view's OBSERVED
+pixels (all of them, any novelty); PSNR capped at metrics.PSNR_CAP_DB; null = no observed pixel.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from afterframe.eval import align
+from afterframe.eval import metrics as M
+from afterframe.methods.base import Method
+
+ROOT = Path(__file__).resolve().parents[2]
+SET = "DEV"
+ALLOWED_ROOTS = ("runs/make", "runs/rvv")      # the owner's own DEV builds and the fold scenes cut from them
+CLIP_LEN = 400
+CLIPS = (2, 3, 4)
+GAPS = ((0.25, 16), (0.50, 32), (0.75, 8))     # (centre as a fraction of the clip, run length in consecutive frames)
+ON_EVERY = 4
+MIN_OBS = 2
+BLOCK_S = 3.0
+VIEW_TYPES = ("on", "gap", "off")
+TOL = 0.01                                     # = refgeom_scene.TOL_SAVED (PREREG section 3)
+ROW_KEYS = ("arm", "fold", "view", "view_type", "n_pixels", "n_observed", "observed_share", "unknown_share", "psnr_raw", "psnr_colour",
+            "lpips_raw", "lpips_colour", "ssim_raw", "whole_psnr_raw", "colour_gain_db")
+ROW_DOC = ("masked scores on the view's OBSERVED pixels (curves.masked_scores; refused pixels scored as the training mean colour); "
+           "psnr_* capped at psnr_cap_db; null = no observed pixel; colour_gain_db = psnr_colour - psnr_raw; whole_psnr_raw = all pixels; "
+           "trained_on_view = the arm's own training list holds this view (oracle / leaky arms only; null = unknown, file arms)")
+SIZE_NOTE = ("rendered directly at the benchmark camera (the scene's own K, pose and size); a run trained on larger photos is not "
+             "supersampled for depth: a 2 x 2 mean of depth would invent depths across an edge")
+
+
+class Leak(ValueError):
+    """A test photo would reach a method, or a method trained on one. Never caught in this module: the run stops."""
+
+
+def _js(o):
+    return o.item() if hasattr(o, "item") else str(o)
+
+
+def _dump(path, obj):
+    Path(path).write_text(json.dumps(obj, indent=1, allow_nan=True, default=_js))
+
+
+# ------------------------------------------------------------------------------------------------ provenance
+def sha256_file(path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 22), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def sha256_lines(lines) -> str:
+    """sha256 of a list as `write_lists` writes it (one name per line, trailing newline) = the sha256 of that file."""
+    return hashlib.sha256(("\n".join(lines) + "\n").encode()).hexdigest()
+
+
+def evaluator_commit() -> dict:
+    """HEAD of the repository this code lives in, and whether afterframe/ had uncommitted changes when it ran."""
+    here = str(Path(__file__).resolve().parents[1])
+
+    def git(*a):
+        try:
+            return subprocess.check_output(["git", "-C", here, *a], text=True, stderr=subprocess.DEVNULL).strip()
+        except Exception:                                       # noqa: BLE001
+            return None
+    dirty = git("status", "--porcelain", "--", ".")
+    return {"commit": git("rev-parse", "HEAD") or "unknown", "dirty": None if dirty is None else bool(dirty)}
+
+
+def provenance(scene_dir, lists, depth_source) -> dict:
+    return {"set": SET, "evaluator": evaluator_commit(), "scene": None if scene_dir is None else str(Path(scene_dir).resolve()),
+            "list_sha256": {k: sha256_lines(v) for k, v in lists.items()}, "reference_depth": depth_source}
+
+
+def refuse_unless_allowed(scene_dir):
+    """DEV material only: the folder must sit under runs/make/ or runs/rvv/ of this project. Anything else: exit 2."""
+    p = Path(scene_dir).resolve()
+    roots = [(ROOT / r).resolve() for r in ALLOWED_ROOTS]
+    if not any(p == r or r in p.parents for r in roots):
+        print(f"REFUSED: {p} is not under {' or '.join(ALLOWED_ROOTS)} (the hold-out evaluator opens DEV material only)", file=sys.stderr)
+        raise SystemExit(2)
+    return p
+
+
+# ------------------------------------------------------------------------------------------------ lists
+def frame_number(fname) -> int:
+    return int(Path(fname).name.split("_")[1].split(".")[0])
+
+
+def clip_index(fname, clip_len=CLIP_LEN) -> int:
+    return (frame_number(fname) - 1) // clip_len + 1
+
+
+def gap_numbers(clip, gaps=GAPS, clip_len=CLIP_LEN) -> set:
+    n0 = (clip - 1) * clip_len
+    out = set()
+    for frac, length in gaps:
+        centre = n0 + int(round(frac * clip_len))
+        out |= set(range(centre - length // 2 + 1, centre + length // 2 + 1))
+    return out
+
+
+def refuse_overlap(train, test):
+    both = sorted(set(train) & set(test))
+    if both:
+        raise Leak(f"REFUSED: {len(both)} test photo(s) in the train list, e.g. {both[:3]}")
+
+
+def view_types(lists) -> dict:
+    """{view: "on" | "gap" | "off"}. Raises Leak when a photo sits in two lists (a test photo in the train list is refused)."""
+    seen = {}
+    for n in lists["train"]:
+        if n in seen:
+            raise ValueError(f"{n} is twice in the train list")
+        seen[n] = "train"
+    out = {}
+    for k in VIEW_TYPES:
+        for n in lists.get(k, ()):
+            if n in seen:
+                raise Leak(f"REFUSED: {n} is in the {seen[n]} list and in the {k} list")
+            seen[n] = out[n] = k
+    return out
+
+
+def test_views(lists) -> list:
+    return sorted(view_types(lists), key=frame_number)
+
+
+def fold_lists(names, heldout, clips=CLIPS, gaps=GAPS, on_every=ON_EVERY, clip_len=CLIP_LEN) -> dict:
+    """{"train", "off", "gap", "on"} by the frozen rule (module docstring). `names`: every registered frame."""
+    if heldout not in clips:
+        raise ValueError(f"left-out clip {heldout} is not one of {clips}")
+    names = sorted(names, key=frame_number)
+    train, off, gap, on = [], [], [], []
+    for c in clips:
+        frames = [n for n in names if clip_index(n, clip_len) == c]
+        if c == heldout:
+            off += [n for n in frames if frame_number(n) % 2 == 1]
+            continue
+        g = gap_numbers(c, gaps, clip_len)
+        gap += [n for n in frames if frame_number(n) in g]
+        train += [n for n in frames if frame_number(n) % 2 == 1 and frame_number(n) not in g]
+        on += [n for n in frames if frame_number(n) % 2 == 0 and frame_number(n) not in g][::on_every]
+    out = {"train": train, "off": off, "gap": gap, "on": on}
+    view_types(out)
+    return out
+
+
+def write_lists(lists, out_dir) -> dict:
+    """lists/{train,off,gap,on,test}.txt in the frozen byte format -> {list: sha256}."""
+    d = Path(out_dir)
+    d.mkdir(parents=True, exist_ok=True)
+    full = {k: list(lists[k]) for k in ("train", "off", "gap", "on")}
+    full["test"] = test_views(lists)
+    for k, v in full.items():
+        (d / f"{k}.txt").write_text("\n".join(v) + "\n")
+    return {k: sha256_lines(v) for k, v in full.items()}
+
+
+def read_fold_lists(fold_dir) -> dict:
+    from afterframe.ingest.colmap_scene import read_list
+    return {k: read_list(Path(fold_dir) / "lists" / f"{k}.txt") for k in ("train", "off", "gap", "on")}
+
+
+# ------------------------------------------------------------------------------------------------ time blocks
+def load_timestamps(frames_json) -> dict:
+    """frames.json of `make` -> {file: (source index, timestamp_s on that source's own clock)}."""
+    return {f["file"]: (int(f["source"]), float(f["timestamp_s"])) for f in json.loads(Path(frames_json).read_text())["frames"]}
+
+
+def time_blocks(names, timestamps, block_s=BLOCK_S) -> dict:
+    """{name: block id "s<source>_b<k>"}: k = floor(timestamp / block_s) on the clip's own clock, so a block is `block_s` seconds of
+    filming whatever the frame rate (clip 4 is 1/30 s per frame, clips 2-3 1/15 s) and never spans two clips.
+    `timestamps`: {name: (source, seconds)} (load_timestamps)."""
+    if not block_s > 0:
+        raise ValueError("block_s must be positive")
+    out = {}
+    for n in names:
+        src, t = timestamps[n]
+        out[n] = f"s{int(src)}_b{int(math.floor(round(float(t) / block_s, 9))):03d}"
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ fold scene, fold depth
+def train_tracks(rec_t, train_names, min_obs=MIN_OBS) -> dict:
+    """point id -> sorted distinct TRAIN photos that observe it, for points with >= min_obs such photos. The solve's image names
+    carry a camera folder (c01/...): the base name is the photo."""
+    base = {iid: Path(im.name).name for iid, im in rec_t.images.items()}
+    train = set(train_names)
+    keep = {}
+    for pid, P in rec_t.points3D.items():
+        obs = {base[e.image_id] for e in P.track.elements if base[e.image_id] in train}
+        if len(obs) >= min_obs:
+            keep[pid] = sorted(obs)
+    return keep
+
+
+def write_fold_scene(ref_scene, tracks_sparse, train_names, out_dir, min_obs=MIN_OBS, rec_t=None) -> dict:
+    """out_dir/sparse/0 = the cameras of `ref_scene` (unchanged) with ONLY the start points that >= min_obs train photos observe,
+    coloured from train photos only; out_dir/images -> ref_scene/images. Tracks come from `tracks_sparse` (the solve's own model:
+    the undistorted model carries none and renumbers its points, so positions are taken from the solve's model; both are one
+    world frame, asserted by position)."""
+    import pycolmap
+    from PIL import Image
+    from scipy.spatial import cKDTree
+
+    ref, out_dir = Path(ref_scene), Path(out_dir)
+    rec_t = rec_t if rec_t is not None else pycolmap.Reconstruction(str(tracks_sparse))
+    keep = train_tracks(rec_t, train_names, min_obs)
+    rec = pycolmap.Reconstruction(str(ref / "sparse/0"))
+    Xu = np.array([P.xyz for P in rec.points3D.values()])
+    Xt_all = np.array([P.xyz for P in rec_t.points3D.values()])
+    nn = cKDTree(Xu).query(Xt_all)[0]
+    assert len(Xu) == len(Xt_all) and float(nn.max()) < 1e-6, f"the two models differ as point sets (max gap {nn.max()})"
+    by_file = {im.name: im for im in rec.images.values()}
+    per_image = {}
+    for pid, obs in keep.items():
+        for n in obs:
+            per_image.setdefault(n, []).append(pid)
+    sums = {pid: np.zeros(3) for pid in keep}
+    cnt = {pid: 0 for pid in keep}
+    for n, pids in sorted(per_image.items()):
+        im = by_file[n]
+        cam = rec.cameras[im.camera_id]
+        fx, fy, cx, cy = cam.params
+        T = im.cam_from_world().matrix()
+        X = np.array([rec_t.points3D[p].xyz for p in pids])
+        Xc = X @ T[:3, :3].T + T[:3, 3]
+        z = Xc[:, 2]
+        with Image.open(ref / "images" / n) as f:
+            rgb = np.asarray(f.convert("RGB"))
+        H, W = rgb.shape[:2]
+        sx, sy = W / cam.width, H / cam.height
+        u = np.floor((fx * Xc[:, 0] / np.maximum(z, 1e-9) + cx) * sx).astype(int)
+        v = np.floor((fy * Xc[:, 1] / np.maximum(z, 1e-9) + cy) * sy).astype(int)
+        ok = (z > 1e-6) & (u >= 0) & (u < W) & (v >= 0) & (v < H)
+        for p, uu, vv, o in zip(pids, u, v, ok):
+            if o:
+                sums[p] += rgb[vv, uu]
+                cnt[p] += 1
+    uncoloured = [p for p in keep if cnt[p] == 0]
+    kept = [p for p in keep if cnt[p] > 0]
+    for pid in list(rec.points3D.keys()):
+        rec.delete_point3D(pid)
+    for pid in sorted(kept):
+        rec.add_point3D(np.asarray(rec_t.points3D[pid].xyz, dtype=np.float64), pycolmap.Track(),
+                        np.clip(np.round(sums[pid] / cnt[pid]), 0, 255).astype(np.uint8))
+    (out_dir / "sparse/0").mkdir(parents=True, exist_ok=False)
+    rec.write(str(out_dir / "sparse/0"))
+    os.symlink((ref / "images").resolve(), out_dir / "images")
+    back = pycolmap.Reconstruction(str(out_dir / "sparse/0"))
+    assert len(back.points3D) == len(kept) and len(back.images) == len(rec_t.images)
+    assert sorted(im.name for im in back.images.values()) == sorted(by_file)
+    return {"points_joint": len(rec_t.points3D), "points_with_2_train_obs": len(keep), "dropped_no_colour_sample": len(uncoloured),
+            "points_kept": len(kept)}
+
+
+def _fold_depth_arrays(aligned_npz, ff_npz, train_names, heldout_names):
+    z, ff = np.load(aligned_npz), np.load(ff_npz)
+    names = [str(n) for n in z["names"]]
+    assert names == [str(n) for n in ff["names"]], "aligned.npz and ff.npz list different photos"
+    held_set = set(heldout_names)
+    refuse_overlap(train_names, held_set)
+    held = np.array([n in held_set for n in names])
+    tainted = np.zeros(len(names), bool)
+    for a, b in ((int(x), int(y)) for x, y in ff["chunks"]):
+        if held[a:b].any():
+            tainted[a:b] = True
+    idx = {n: i for i, n in enumerate(names)}
+    rows = np.array([idx[n] for n in train_names])
+    rel = z["reliable"][rows].astype(bool)
+    flag = tainted[rows]
+    rel_fold = rel & ~flag
+    info = {"train_photos": len(train_names), "reliable_in_source": int(rel.sum()),
+            "marked_unreliable_chunk_held_left_out_clip": int((flag & rel).sum()), "reliable_in_fold_file": int(rel_fold.sum())}
+    return np.array(train_names), z["inv"][rows], rel_fold, info
+
+
+def fold_depth(aligned_npz, ff_npz, train_names, heldout_names, out_npz) -> dict:
+    """Per-fold copy of the train photos' rows of aligned.npz (names, inv, reliable). A map is marked NOT reliable when the chunk
+    its depth was inferred in (ff.npz 'chunks') held any photo of `heldout_names` (every frame of the left-out clip)."""
+    names, inv, rel, info = _fold_depth_arrays(aligned_npz, ff_npz, train_names, heldout_names)
+    np.savez(out_npz, names=names, inv=inv, reliable=rel)
+    return info
+
+
+def check_frozen(frozen, ref_scene, tracks_sparse, aligned_npz, ff_npz, tmp, folds=CLIPS) -> dict:
+    """Known answer: this module's fold_lists / write_fold_scene / fold_depth against the frozen Phase-0 folders
+    `frozen`/scenes/leaveK. Writes only under `tmp`; the frozen folders are opened for reading."""
+    import pycolmap
+    rec_t = pycolmap.Reconstruction(str(tracks_sparse))
+    names = sorted((Path(im.name).name for im in rec_t.images.values()), key=frame_number)
+    out = {}
+    for k in folds:
+        fold = f"leave{k}"
+        fz, d = Path(frozen) / "scenes" / fold, Path(tmp) / fold
+        L = fold_lists(names, k)
+        full = dict(L, test=test_views(L))
+        res = {"lists_identical": all((fz / "lists" / f"{key}.txt").read_bytes() == ("\n".join(v) + "\n").encode() for key, v in full.items()),
+               "counts": {key: len(v) for key, v in full.items()}}
+        res["scene"] = write_fold_scene(ref_scene, tracks_sparse, L["train"], d, rec_t=rec_t)
+        res["files_identical"] = {f: sha256_file(d / "sparse/0" / f) == sha256_file(fz / "sparse/0" / f)
+                                  for f in ("points3D.bin", "images.bin", "cameras.bin")}
+        a, b = (pycolmap.Reconstruction(str(p / "sparse/0")) for p in (d, fz))
+        pts = lambda r: sorted((tuple(P.xyz), tuple(int(c) for c in P.color)) for P in r.points3D.values())
+        res["same_points_and_colours"] = pts(a) == pts(b)
+        held = [n for n in names if clip_index(n) == k]
+        nm, inv, rel, info = _fold_depth_arrays(aligned_npz, ff_npz, L["train"], held)
+        zf = np.load(fz / "aligned_fold.npz")
+        res["depth"] = dict(info, same_names=[str(x) for x in zf["names"]] == [str(x) for x in nm],
+                            same_reliable=bool(np.array_equal(zf["reliable"], rel)), same_inv=bool(np.array_equal(zf["inv"], inv)))
+        res["pass"] = bool(res["lists_identical"] and res["same_points_and_colours"] and res["depth"]["same_names"]
+                           and res["depth"]["same_reliable"] and res["depth"]["same_inv"])
+        out[fold] = res
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ scene, photos, adapters
+def load_eval_scene(scene_dir, images="images"):
+    """colmap_scene.load_colmap_scene of an allowed (DEV) folder, at its own size: the benchmark camera IS the scene's camera."""
+    from afterframe.ingest.colmap_scene import load_colmap_scene
+    refuse_unless_allowed(scene_dir)
+    return load_colmap_scene(scene_dir, images)
+
+
+def photo_loader(es):
+    """file name -> (H,W,3) float photo of the scene at its own size (metrics.load_image); another size raises."""
+    def load(fname):
+        t = M.load_image(Path(es.image_dir) / fname)
+        if tuple(t.shape[:2]) != (es.height, es.width):
+            raise ValueError(f"{fname}: photo is {tuple(t.shape[:2])}, the scene is {(es.height, es.width)}")
+        return t
+    return load
+
+
+def train_mean_rgb(load, train) -> list:
+    return torch.stack([load(n).reshape(-1, 3).mean(0) for n in train]).mean(0).tolist()
+
+
+def scale_K(K, factor):
+    """Intrinsics of the same camera with `factor` x the pixels per side (pixel centres at +0.5: u' = factor * u)."""
+    if isinstance(K, torch.Tensor):
+        return torch.diag(torch.tensor([factor, factor, 1.0], dtype=K.dtype, device=K.device)) @ K
+    return np.diag([factor, factor, 1.0]) @ np.asarray(K, dtype=np.float64)
+
+
+class Supersampled(Method):
+    """A method rendered at `factor` x the asked camera and averaged over factor x factor blocks: how a model trained on photos
+    `factor` x the benchmark size is scored at benchmark size (direct rendering at the small size would alias). Gradients pass
+    through the average, so the camera nudge works unchanged. A pixel is claimed when at least half of its block is."""
+
+    def __init__(self, inner, factor=2):
+        if int(factor) != factor or factor < 1:
+            raise ValueError("factor must be a positive whole number")
+        self.inner, self.factor = inner, int(factor)
+        self.train_names, self.train_c2w = inner.train_names, inner.train_c2w
+        self.differentiable = bool(inner.differentiable)
+
+    def tensors(self):
+        return self.inner.tensors()
+
+    def scene_extent(self):
+        return self.inner.scene_extent()
+
+    def render(self, K, w2c, width, height):
+        f = self.factor
+        r = self.inner.render(scale_K(K, f), w2c, int(width) * f, int(height) * f)
+        pool = lambda x: torch.nn.functional.avg_pool2d(x[None, None], f)[0, 0]
+        out = {"rgb": torch.nn.functional.avg_pool2d(r["rgb"].permute(2, 0, 1)[None], f)[0].permute(1, 2, 0), "alpha": pool(r["alpha"])}
+        if "claimed" in r:
+            out["claimed"] = pool(r["claimed"].to(out["alpha"].dtype)) >= 0.5
+        return out
+
+
+class NoNudge(Method):
+    """The same pictures, declared without camera steps: score_own_core then takes the colour picture as "refined" and the camera
+    nudge (the one place a test photo meets a model) never runs."""
+    differentiable = False
+
+    def __init__(self, inner):
+        self.inner, self.train_names, self.train_c2w = inner, inner.train_names, inner.train_c2w
+
+    def tensors(self):
+        return self.inner.tensors()
+
+    def scene_extent(self):
+        return self.inner.scene_extent()
+
+    def render(self, K, w2c, width, height):
+        with torch.no_grad():
+            return self.inner.render(K, w2c, width, height)
+
+
+class WrongPose(Method):
+    """Control: every asked camera is answered with the picture at the pose `shift` places further in `w2cs` (the fold's test
+    views in order). A sound evaluator scores it far below the same arm at the right pose."""
+    differentiable = False
+
+    def __init__(self, inner, w2cs, shift=10):
+        self.inner, self.w2cs, self.shift = inner, np.asarray(w2cs, dtype=np.float64), int(shift)
+        self.train_names, self.train_c2w = inner.train_names, inner.train_c2w
+
+    def render(self, K, w2c, width, height):
+        q = np.asarray(w2c.detach().cpu() if isinstance(w2c, torch.Tensor) else w2c, dtype=np.float64)
+        d = np.abs(self.w2cs - q).reshape(len(self.w2cs), -1).max(1)
+        j = int(d.argmin())
+        if d[j] > 1e-9:
+            raise ValueError("WrongPose: the asked camera is not one of the listed views")
+        with torch.no_grad():
+            return self.inner.render(K, self.w2cs[(j + self.shift) % len(self.w2cs)], width, height)
+
+
+def same_frame(model, es, tol=1e-6) -> float:
+    """Largest difference between the model's training cameras and the scene's for the same photos. The fold scenes, `prepared`
+    and `prepared_full` share ONE solve, so it must be ~0: anything else raises (no similarity is fitted or applied here)."""
+    idx = [es.index(n) for n in model.train_names]
+    d = float(np.abs(np.asarray(model.train_c2w, dtype=np.float64) - np.linalg.inv(es.w2c[idx])).max()) if idx else 0.0
+    if d > tol:
+        raise ValueError(f"the model's cameras are not the scene's (largest difference {d:.3g}): another solve, another frame")
+    return d
+
+
+def check_arm_lists(trained, train, test, label, oracle=False, leaky=False) -> dict:
+    """Tripwire for a trained arm: a model that trained on a test photo of this fold, or on any photo outside the fold's train
+    list, is refused unless it is declared `oracle` (the all-photo build) or `leaky` (a bridge arm); declared arms get every
+    row marked `trained_on_view`."""
+    on_test, outside = sorted(set(trained) & set(test)), sorted(set(trained) - set(train))
+    if on_test and not (oracle or leaky):
+        raise Leak(f"REFUSED: {label} trained on {len(on_test)} test photo(s) of this fold, e.g. {on_test[:3]}")
+    if outside and not (oracle or leaky):
+        raise Leak(f"REFUSED: {label} trained on {len(outside)} photo(s) outside this fold's train list, e.g. {outside[:3]}")
+    return {"trained_photos": len(trained), "trained_outside_train_list": len(outside), "trained_on_test_views": len(on_test),
+            "trained_list_sha256": sha256_lines(list(trained)), "oracle": bool(oracle), "leaky": bool(leaky)}
+
+
+def load_splat_arm(run, train, test, device="cuda", supersample=1, oracle=False, leaky=False, es=None):
+    """A train_gsplat / train_a2 run folder -> (arm, bare model, info). Loader: methods.a2.load (= a1.A1Model.load + the run's
+    recorded rasterize mode), which opens both trainers' folders. `x2` arms are wrapped in Supersampled."""
+    from afterframe.methods import a2
+    run = Path(run)
+    cfg = json.loads((run / "config.json").read_text())
+    trained = list(cfg["train_names"])
+    info = check_arm_lists(trained, train, test, str(run), oracle, leaky)
+    model = a2.load(run, trained, device)
+    if es is not None:
+        info["camera_frame_max_abs_diff"] = same_frame(model, es)
+    info.update(run=str(run), ckpt_sha256=sha256_file(run / "ckpt.pt"), supersample=int(supersample), steps=cfg.get("steps"),
+                seed=cfg.get("seed"), trained_scene=cfg.get("scene"), trainer_commit=cfg.get("git_commit"),
+                rasterize_mode=cfg.get("rasterize_mode", "classic"), splats=int(len(model.splats["means"])))
+    info["_trained"] = set(trained)
+    return (Supersampled(model, supersample) if supersample != 1 else model), model, info
+
+
+# ------------------------------------------------------------------------------------------------ reference depth
+def zbuffer_depth(points, K, w2c, W, H, chunk=8_000_000) -> torch.Tensor:
+    """(H,W) float32 z-buffer of a point cloud (torch (N,3), any device): the nearest camera-space z per pixel, one point = one
+    pixel (floor of the continuous coordinate, the pixel convention of refgeom). NaN = no point."""
+    dev = points.device
+    Kt = torch.as_tensor(np.asarray(K), dtype=torch.float32, device=dev)
+    T = torch.as_tensor(np.asarray(w2c), dtype=torch.float32, device=dev)
+    depth = torch.full((int(H) * int(W),), float("inf"), dtype=torch.float32, device=dev)
+    for s in range(0, len(points), chunk):
+        Q = points[s:s + chunk].float() @ T[:3, :3].T + T[:3, 3]
+        Q = Q[Q[:, 2] > 1e-3]
+        z = Q[:, 2]
+        u = torch.floor(Kt[0, 0] * Q[:, 0] / z + Kt[0, 2])
+        v = torch.floor(Kt[1, 1] * Q[:, 1] / z + Kt[1, 2])
+        m = (u >= 0) & (u < W) & (v >= 0) & (v < H)
+        depth.scatter_reduce_(0, v[m].long() * int(W) + u[m].long(), z[m], reduce="amin", include_self=True)
+    depth[~torch.isfinite(depth)] = float("nan")
+    return depth.reshape(int(H), int(W))
+
+
+def ref_depth(es, names, out_dir, *, run=None, cloud=None, device="cuda", alpha_min=0.5, overwrite=False) -> dict:
+    """Reference z-depth at benchmark size for `names` -> out_dir/<stem>.npy (float32, NaN = unknown) + meta.json.
+    (a) run=RUN: expected depth of a splat run through nulls.SplatDepth (NaN where alpha < alpha_min), rendered DIRECTLY at the
+        benchmark camera (SIZE_NOTE): no picture is compared, so the size the run was trained at enters only through the
+        rasteriser's fixed pixel low-pass.
+    (b) cloud=NPZ ('points', in the solve's world frame): z-buffer, then refgeom_scene.see_through_mask (9 x 9 window, 5 %) -> NaN.
+    Existing maps are kept when meta.json names the same source (resumable); another source in the folder raises."""
+    if (run is None) == (cloud is None):
+        raise ValueError("ref_depth needs exactly one of run= / cloud=")
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    names = list(dict.fromkeys(names))
+    if run is not None:
+        src = {"kind": "splat", "label": "oracle-style splat depth (nulls.SplatDepth)", "run": str(run),
+               "ckpt_sha256": sha256_file(Path(run) / "ckpt.pt"), "alpha_min": alpha_min, "size": SIZE_NOTE}
+    else:
+        st = Path(cloud).stat()
+        src = {"kind": "cloud", "label": "z-buffer of a fused point cloud + refgeom_scene.see_through_mask", "cloud": str(cloud),
+               "cloud_bytes": st.st_size, "cloud_mtime": int(st.st_mtime), "see_through": "window 9, factor 1.05"}
+    mp = out_dir / "meta.json"
+    old = json.loads(mp.read_text()) if mp.exists() else None
+    if old is not None and old.get("reference_depth") != src and not overwrite:
+        raise ValueError(f"{out_dir} already holds depth from another source ({old.get('reference_depth')})")
+    done = set(old["views"]) if old is not None and not overwrite else set()
+    todo = [n for n in names if not (n in done and (out_dir / (Path(n).stem + ".npy")).exists())]
+    share = dict(old["finite_share"]) if old is not None and not overwrite else {}
+    t0 = time.time()
+    if todo and run is not None:
+        from afterframe.eval.nulls import SplatDepth
+        from afterframe.methods.splat_model import SplatModel
+        model = SplatModel.from_run(run, device)
+        src_frame = same_frame(model, es)
+        depth_of = lambda i: SplatDepth(model, alpha_min).depth(es.K[i], es.w2c[i], es.width, es.height)
+    elif todo:
+        from afterframe.eval.refgeom_scene import see_through_mask
+        pts = torch.from_numpy(np.load(cloud)["points"]).to(device)
+        src_frame = None
+
+        def depth_of(i):
+            D = zbuffer_depth(pts, es.K[i], es.w2c[i], es.width, es.height).cpu().numpy()
+            D[see_through_mask(D)] = np.nan
+            return torch.from_numpy(D)
+    for n in todo:
+        D = depth_of(es.index(n)).detach().cpu().numpy().astype(np.float32)
+        np.save(out_dir / (Path(n).stem + ".npy"), D)
+        share[n] = float(np.isfinite(D).mean())
+    meta = provenance(getattr(es, "root", None), {"views": sorted(share)}, src)
+    meta.update(views=sorted(share), finite_share=share, finite_share_mean=float(np.mean(list(share.values()))) if share else None,
+                image_size=[int(es.height), int(es.width)], rendered_now=len(todo), seconds=time.time() - t0)
+    if todo and src_frame is not None:
+        meta["camera_frame_max_abs_diff"] = src_frame
+    _dump(mp, meta)
+    return meta
+
+
+# ------------------------------------------------------------------------------------------------ masks
+def build_masks(es, depth_dir, train, test, out_dir, tols=(TOL,), device="cuda", label="holdout", shift=0) -> dict:
+    """Observed / novelty masks of `test` against the TRAIN cameras of the fold: refgeom_scene.run_arm, unchanged (1 %, >= 2
+    views; <stem>.npz per view under out_dir) + summary.json. shift > 0 = run_arm's own control (training frame i is given the
+    depth map of frame i+shift): nothing is saved but control_shift<N>.json."""
+    from afterframe.eval import refgeom_scene as RS
+    from afterframe.eval.refgeom_run import table
+    refuse_overlap(train, test)
+    out_dir, depth_dir = Path(out_dir), Path(depth_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    dm = depth_dir / "meta.json"
+    source = json.loads(dm.read_text()).get("reference_depth") if dm.exists() else {"kind": "unknown", "folder": str(depth_dir)}
+    t0 = time.time()
+    res = RS.run_arm(es, depth_dir, list(train), list(test), tuple(tols), device, label, None if shift else out_dir, shift=shift)
+    summary = provenance(getattr(es, "root", None), {"train": list(train), "test": list(test)}, source)
+    summary.update(rule="refgeom.observed_and_novelty via refgeom_scene.run_arm, >= 2 training views", tol_saved=TOL, shift=int(shift),
+                   n_train=len(train), n_test=len(test), seconds=time.time() - t0,
+                   tables={f"{t:g}": table(res[t], f"{label} tol={t:g}" + (f" CONTROL depth shifted by {shift} frames" if shift else "")) for t in res})
+    if TOL in res:
+        summary["views"] = {n: {"observed_share": float(r.observed.float().mean()), "unknown_share": float(r.unknown.float().mean())}
+                            for n, r in zip(test, res[TOL])}
+    _dump(out_dir / (f"control_shift{int(shift)}.json" if shift else "summary.json"), summary)
+    if not shift:
+        (out_dir / "train.txt").write_text("\n".join(train) + "\n")
+        (out_dir / "test.txt").write_text("\n".join(test) + "\n")
+    return summary
+
+
+# ------------------------------------------------------------------------------------------------ scoring
+def _val(x, cap=False):
+    x = float(x)
+    if math.isnan(x):
+        return None
+    return min(x, M.PSNR_CAP_DB) if cap else x
+
+
+def view_rows(records, arm_names, fold, vtype, n_pixels, extra=None) -> list:
+    """views.json rows (ROW_KEYS) from score_own_core records made with view_masks=("observed", ...)."""
+    rows = []
+    for rec in records:
+        v = rec["image"]
+        for arm in arm_names:
+            raw, col = rec["view"][arm]["raw"]["observed"], rec["view"][arm]["colour"]["observed"]
+            n_obs = int(raw["n_pixels"])
+            pr, pc = _val(raw["psnr"], True), _val(col["psnr"], True)
+            row = {"arm": arm, "fold": fold, "view": v, "view_type": vtype[v], "n_pixels": int(n_pixels), "n_observed": n_obs,
+                   "observed_share": n_obs / n_pixels, "unknown_share": float(rec["frac"]["unknown"]),
+                   "psnr_raw": pr, "psnr_colour": pc, "lpips_raw": _val(raw["lpips"]), "lpips_colour": _val(col["lpips"]),
+                   "ssim_raw": _val(raw["ssim"]), "whole_psnr_raw": _val(rec["whole_psnr"][arm]["raw"], True),
+                   "colour_gain_db": None if pr is None or pc is None else pc - pr}
+            row.update(extra(arm, v) if extra is not None else {})
+            rows.append(row)
+    return rows
+
+
+def read_views(path) -> list:
+    """Rows of a views.json (this module writes {"rows": [...]} with the provenance beside; a bare list is accepted too)."""
+    d = json.loads(Path(path).read_text())
+    return d["rows"] if isinstance(d, dict) else d
+
+
+def instrument_checks(records) -> dict:
+    """The two built-in controls of score_own_core on the observed view mask: the photo handed in as a method, and the photo
+    shifted by 2 px."""
+    ph = [r["view"]["check_photo"]["raw"]["observed"] for r in records if r["view"]["check_photo"]["raw"]["observed"]["n_pixels"]]
+    sh = [r["view"]["check_shift2"]["raw"]["observed"] for r in records if r["view"]["check_shift2"]["raw"]["observed"]["n_pixels"]]
+    return {"views_with_observed_pixels": len(ph),
+            "photo_as_method_all_identical": bool(ph) and all(p["psnr"] == float("inf") and p["lpips"] < 1e-6 and abs(p["ssim"] - 1) < 1e-4 for p in ph),
+            "photo_as_method_min_psnr_db_capped": min((_val(p["psnr"], True) for p in ph), default=None),
+            "photo_shifted_2px_max_psnr_db": max((p["psnr"] for p in sh), default=None),
+            "photo_shifted_2px_all_finite": bool(sh) and all(math.isfinite(p["psnr"]) for p in sh)}
+
+
+def score_fold(es, fold, lists, arms, mask_dir, out_dir, *, lean=True, view_masks=("observed",), nudge=False, nudge_every=0, files=None,
+               n1_depth=None, views=None, device="cuda", blocks=None, arm_info=None) -> dict:
+    """Score one fold: floor, N0 (and N1 / N1x4 when `n1_depth`, a depth source with .depth(K, w2c, W, H), is given), the `arms`
+    (name -> Method living in the scene's own frame, e.g. from load_splat_arm) and the file arms of `files` (RenderReader) on the
+    fold's test views (or the subset `views`), through run_scene.score_own_core -> out_dir/scores.json + out_dir/views.json.
+    nudge=False (default): no camera nudge, "refined" = "colour". nudge_every=N: the nudge is run for every Nth scored view as a
+    control (scores.json "nudge_control"; rows get psnr_nudged). Train cameras = lists["train"]; a photo in two lists is refused."""
+    from afterframe.eval import run_scene as R
+    from afterframe.eval.nulls import FloorNull, NearestFrame, Reprojected
+    train = list(lists["train"])
+    vtype = view_types(lists)
+    test = list(views) if views is not None else sorted(vtype, key=frame_number)
+    stray = [v for v in test if v not in vtype]
+    if stray:
+        raise ValueError(f"views outside the fold's test lists: {stray[:3]}")
+    if "observed" not in view_masks:
+        raise ValueError('views.json is made from the "observed" view mask: keep it in view_masks')
+    dev, out_dir, mask_dir = torch.device(device), Path(out_dir), Path(mask_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    photos = photo_loader(es)
+    mean_rgb = train_mean_rgb(photos, train)
+    if files is not None and max(abs(a - b) for a, b in zip(files.mean_rgb, mean_rgb)) > 1e-6:
+        raise ValueError("the render files were written with another training mean colour than this fold's")
+    idx = [es.index(n) for n in train]
+    tr_c2w, tr_K = np.linalg.inv(es.w2c[idx]), es.K[idx]
+    floor = FloorNull(train, tr_c2w, mean_rgb, dev)
+    ext = floor.scene_extent()
+    methods = {"floor": floor, "N0": NearestFrame(train, tr_c2w, tr_K, photos, ext, dev)}
+    if n1_depth is not None:
+        methods["N1"] = Reprojected(train, tr_c2w, tr_K, photos, n1_depth, mean_rgb, 1, extent=ext, device=dev)
+        methods["N1x4"] = Reprojected(train, tr_c2w, tr_K, photos, n1_depth, mean_rgb, 4, extent=ext, device=dev)
+    clash = sorted((set(methods) | set(R.CHECK_METHODS)) & (set(arms) | set(files.methods if files is not None else ())))
+    if clash or (files is not None and set(arms) & set(files.methods)):
+        raise ValueError(f"arm name(s) used twice: {clash or sorted(set(arms) & set(files.methods))}")
+    methods.update({k: (m if nudge or not m.differentiable else NoNudge(m)) for k, m in arms.items()})
+    sm = mask_dir / "summary.json"
+    source = json.loads(sm.read_text()).get("reference_depth") if sm.exists() else {"kind": "unknown", "folder": str(mask_dir)}
+    core = dict(K_of=lambda v: es.K[es.index(v)], w2c_of=lambda v: es.w2c[es.index(v)], load_photo=photos,
+                geo_of=lambda v: np.load(mask_dir / (Path(v).stem + ".npz")), sim=align.Sim3(1.0, np.eye(3), np.zeros(3)),
+                mean_rgb=mean_rgb, dev=dev, size=(es.height, es.width), pick=[], view_masks=tuple(view_masks), lean=lean)
+    if dev.type == "cuda":
+        torch.cuda.reset_peak_memory_stats()
+    t0 = time.time()
+    records = R.score_own_core(test, methods=methods, **core)
+    arm_names = list(methods)
+    if files is not None:
+        for rec, fr in zip(records, R.score_own_core(test, methods=None, files=files, **core)):
+            for part in ("methods", "unobserved", "whole_psnr", "view"):
+                rec[part].update({m: fr[part][m] for m in files.methods})
+        arm_names += list(files.methods)
+    secs = time.time() - t0
+    control, diffable = None, {}
+    if nudge_every and not nudge:
+        diffable = {k: m for k, m in arms.items() if m.differentiable}
+        if diffable:
+            control = {"every": int(nudge_every), "images": R.score_own_core(test[::nudge_every], methods=diffable, **core)}
+    if nudge:                                   # every view was nudged: "refined" of a differentiable arm is the nudged result
+        diffable = {k: m for k, m in arms.items() if m.differentiable}
+    nudged = {(r["image"], a): _val(r["view"][a]["refined"]["observed"]["psnr"], True)
+              for r in (records if nudge else control["images"] if control else []) for a in diffable}
+    info = {k: {kk: vv for kk, vv in v.items() if not kk.startswith("_")} for k, v in (arm_info or {}).items()}
+    trained = {k: v.get("_trained") for k, v in (arm_info or {}).items()}
+
+    def extra(arm, v):
+        e = {"trained_on_view": (v in trained[arm]) if trained.get(arm) is not None else (False if arm in ("floor", "N0", "N1", "N1x4") else None)}
+        if blocks is not None:
+            e["block"] = blocks[v]
+        if (v, arm) in nudged:
+            e["psnr_nudged"] = nudged[(v, arm)]
+        return e
+    rows = view_rows(records, arm_names, fold, vtype, es.height * es.width, extra)
+    prov = provenance(getattr(es, "root", None), {k: list(lists[k]) for k in ("train",) + VIEW_TYPES if k in lists}, source)
+    meta = {"fold": fold, "lean": bool(lean), "view_masks": list(view_masks), "nudge": bool(nudge), "nudge_every": int(nudge_every),
+            "n_train": len(train), "n_views": len(test), "n_views_fold": len(vtype), "methods": arm_names, "arms": info,
+            "file_arms": None if files is None else {"root": str(files.root), "commit": files.commit, "run": files.run},
+            "n1_depth": None if n1_depth is None else getattr(n1_depth, "label", type(n1_depth).__name__),
+            "cameras": "reference cameras of the joint solve; every arm lives in the scene's own frame (identity; same_frame checked)",
+            "train_mean_rgb": mean_rgb, "image_size": [int(es.height), int(es.width)], "psnr_cap_db": M.PSNR_CAP_DB,
+            "pose_nudge_lr": align.DEFAULT_LR, "pose_nudge_steps": align.MAX_REFINE_STEPS, "seconds": secs,
+            "seconds_per_view": secs / max(len(test), 1), "device": str(dev),
+            "peak_vram_gib": torch.cuda.max_memory_allocated() / 2 ** 30 if dev.type == "cuda" else None}
+    scores = dict(prov, meta=meta, images=records, checks=instrument_checks(records))
+    if control is not None:
+        scores["nudge_control"] = control
+    _dump(out_dir / "scores.json", scores)
+    _dump(out_dir / "views.json", dict(prov, meta={k: meta[k] for k in ("fold", "lean", "nudge", "nudge_every", "n_views", "n_views_fold",
+                                                                         "methods", "arms", "psnr_cap_db", "image_size")},
+                                       row_keys=list(ROW_KEYS), row_doc=ROW_DOC, rows=rows))
+    return {"scores": scores, "rows": rows}
+
+
+def import_files(src_dir, names, method, out_root, size, mean_rgb, pattern="{stem}.png", resize=False, run_meta=None) -> dict:
+    """8-bit PNG renders of a file arm (src_dir/<pattern>, one per view) -> the render_files.RenderWriter layout under
+    out_root/<method>/ (16-bit, value * 257: lossless), every pixel claimed, alpha 1, no camera steps. Another size is refused
+    unless resize=True (area resampling; recorded in the run-level meta, which every method under out_root must share)."""
+    import cv2
+    from afterframe.eval import render_files as RF
+    H, W = int(size[0]), int(size[1])
+    names = list(names)
+    run = dict(run_meta or {}, set=SET, evaluator=evaluator_commit(), list_sha256={"views": sha256_lines(names)},
+               reference_depth="none (render files; the masks are applied when they are scored)",
+               imported_from="8-bit PNG files", resized=bool(resize))
+    w = RF.RenderWriter(out_root, (H, W), mean_rgb, run_meta=run)
+    one = torch.ones(H, W)
+    seen = set()
+    for fname in names:
+        p = Path(src_dir) / pattern.format(stem=Path(fname).stem)
+        arr = cv2.imread(str(p), cv2.IMREAD_UNCHANGED)
+        if arr is None:
+            raise ValueError(f"cannot read {p}")
+        if arr.dtype != np.uint8 or arr.ndim != 3 or arr.shape[2] != 3:
+            raise ValueError(f"{p}: need an 8-bit RGB image, got {arr.dtype} {arr.shape}")
+        seen.add(tuple(arr.shape[:2]))
+        if tuple(arr.shape[:2]) != (H, W):
+            if not resize:
+                raise ValueError(f"{p} is {arr.shape[0]}x{arr.shape[1]} (H x W), the scene is {H}x{W}; pass resize=True to resample")
+            arr = cv2.resize(arr, (W, H), interpolation=cv2.INTER_AREA)
+        w.add(method, fname, torch.from_numpy(np.ascontiguousarray(arr[..., ::-1])).float() / 255.0, one.bool(), one, None, None, False)
+    w.finish()
+    return {"method": method, "views": len(names), "source_sizes": sorted(seen), "out": str(Path(out_root) / method)}
+
+
+def native_test_psnr(run, device="cuda") -> dict:
+    """Whole-picture raw PSNR of a run's OWN test list at its native size, the way the trainer computed `test_psnr_mean`: the
+    trainer's render in the recorded rasterize mode, the trainer's photo loader, torchmetrics PSNR per photo, plain mean."""
+    from torchmetrics.image import PeakSignalNoiseRatio
+
+    from afterframe.ingest.colmap_scene import load_colmap_scene
+    from afterframe.recon import train_gsplat as stock
+    from afterframe.recon.train_a2 import render_mode
+    run = Path(run)
+    cfg = json.loads((run / "config.json").read_text())
+    refuse_unless_allowed(cfg["scene"])
+    ck = torch.load(run / "ckpt.pt", map_location="cpu", weights_only=False)
+    sc = load_colmap_scene(cfg["scene"], cfg["images"])
+    splats = {k: v.to(device) for k, v in ck["splats"].items()}
+    psnr = PeakSignalNoiseRatio(data_range=1.0).to(device)
+    per = {}
+    with torch.no_grad():
+        for fname in cfg["test_names"]:
+            i = sc.index(fname)
+            pred, _, _ = render_mode(splats, torch.from_numpy(sc.w2c[i]).float().to(device)[None], torch.from_numpy(sc.K[i]).float().to(device)[None],
+                                     sc.width, sc.height, ck["sh_degree"], cfg.get("rasterize_mode", "classic"))
+            gt = stock.load_images(sc, [fname], device).float() / 255.0
+            per[fname] = psnr(pred.permute(0, 3, 1, 2), gt.permute(0, 3, 1, 2)).item()
+    mp = run / "metrics.json"
+    met = json.loads(mp.read_text()) if mp.exists() else {}
+    stored = met.get("test_psnr_mean", (met.get("mean") or {}).get("psnr"))
+    mean = float(np.mean(list(per.values()))) if per else float("nan")
+    return {"set": SET, "evaluator": evaluator_commit(), "run": str(run), "scene": str(Path(cfg["scene"]).resolve()),
+            "list_sha256": {"test": sha256_lines(list(cfg["test_names"]))}, "reference_depth": "none (whole picture, no mask)",
+            "image_size": [int(sc.height), int(sc.width)], "n": len(per), "psnr_mean": mean, "stored_test_psnr_mean": stored,
+            "diff": None if stored is None else mean - stored}
+
+
+def known_answer_native(run_dir) -> float:
+    return native_test_psnr(run_dir)["psnr_mean"]
+
+
+# ------------------------------------------------------------------------------------------------ command line
+def _names(arg) -> list:
+    from afterframe.ingest.colmap_scene import read_list
+    return list(dict.fromkeys(n for p in arg.split(",") for n in read_list(p)))
+
+
+def _summary(rows):
+    arms = list(dict.fromkeys(r["arm"] for r in rows))
+    mean = lambda xs: float(np.mean(xs)) if xs else float("nan")
+    print(f"{'arm':14}{'type':>5}{'n':>5}{'obs share':>10}{'psnr raw':>10}{'colour':>9}{'lpips raw':>10}{'whole raw':>10}   (observed pixels; DEV)")
+    for a in arms:
+        for t in VIEW_TYPES:
+            rs = [r for r in rows if r["arm"] == a and r["view_type"] == t]
+            if rs:
+                g = lambda k: mean([r[k] for r in rs if r[k] is not None])
+                print(f"{a:14}{t:>5}{len(rs):>5}{g('observed_share'):>10.3f}{g('psnr_raw'):>10.2f}{g('psnr_colour'):>9.2f}{g('lpips_raw'):>10.3f}{g('whole_psnr_raw'):>10.2f}")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def cmd(label, *opts):
+        p = sub.add_parser(label)
+        for o in opts:
+            flag, kw = (o, {}) if isinstance(o, str) else o
+            p.add_argument(flag, **kw)
+        p.add_argument("--images", default="images")
+        p.add_argument("--device", default="cuda")
+        return p
+    INT0, FLAG = {"type": int, "default": 0}, {"action": "store_true"}
+    cmd("lists", "--tracks", ("--heldout", {"type": int}), "--out")
+    cmd("scene", "--ref-scene", "--tracks", "--aligned", "--ff", ("--heldout", {"type": int}), "--out")
+    cmd("check", "--frozen", "--ref-scene", "--tracks", "--aligned", "--ff", "--tmp", ("--folds", {"default": "2,3,4"}))
+    cmd("blocks", "--frames-json", "--list", ("--block-s", {"type": float, "default": BLOCK_S}))
+    cmd("refdepth", "--scene", "--list", "--out", "--run", "--cloud", ("--overwrite", FLAG))
+    cmd("masks", "--scene", "--depth", "--train", "--test", "--out", ("--shift", INT0), ("--every", INT0), ("--first", INT0))
+    cmd("score", "--scene", "--fold", "--masks", "--out", ("--arm", {"action": "append", "default": []}), "--n1-depth", "--files", "--views",
+        ("--every", INT0), ("--first", INT0), ("--no-lean", FLAG), ("--nudge", FLAG), ("--nudge-every", INT0), "--pose-shift-control",
+        ("--pose-shift", {"type": int, "default": 10}), "--frames-json", ("--block-s", {"type": float, "default": BLOCK_S}))
+    cmd("import", "--src", "--list", "--method", "--out", "--scene", ("--pattern", {"default": "{stem}.png"}), ("--resize", FLAG))
+    cmd("native", "--run")
+    a = ap.parse_args(argv)
+    pick = lambda v: (v[::a.every] if a.every else v)[:a.first or None]
+
+    if a.cmd in ("lists", "scene"):
+        import pycolmap
+        rec_t = pycolmap.Reconstruction(str(a.tracks))
+        L = fold_lists([Path(im.name).name for im in rec_t.images.values()], a.heldout)
+        out = Path(a.out)
+        info = {"counts": {k: len(v) for k, v in L.items()}}
+        if a.cmd == "scene":
+            refuse_unless_allowed(a.ref_scene)
+            info["scene"] = write_fold_scene(a.ref_scene, a.tracks, L["train"], out, rec_t=rec_t)
+            held = [Path(im.name).name for im in rec_t.images.values() if clip_index(im.name) == a.heldout]
+            info["depth"] = fold_depth(a.aligned, a.ff, L["train"], held, out / "aligned_fold.npz")
+        out.mkdir(parents=True, exist_ok=True)
+        hashes = write_lists(L, out / "lists")
+        _dump(out / "fold.json", dict(provenance(a.ref_scene if a.cmd == "scene" else None, L, "none (fold inputs)"), **info, lists_sha256=hashes))
+        print(json.dumps(info))
+    elif a.cmd == "check":
+        res = check_frozen(a.frozen, a.ref_scene, a.tracks, a.aligned, a.ff, a.tmp, tuple(int(x) for x in a.folds.split(",")))
+        print(json.dumps(res, indent=1))
+        raise SystemExit(0 if all(r["pass"] for r in res.values()) else 1)
+    elif a.cmd == "blocks":
+        b = time_blocks(_names(a.list), load_timestamps(a.frames_json), a.block_s)
+        print(json.dumps({"block_s": a.block_s, "views": len(b), "blocks": len(set(b.values())), "by_view": b}))
+    elif a.cmd == "refdepth":
+        m = ref_depth(load_eval_scene(a.scene, a.images), _names(a.list), a.out, run=a.run, cloud=a.cloud, device=a.device, overwrite=a.overwrite)
+        print(json.dumps({k: m[k] for k in ("reference_depth", "finite_share_mean", "rendered_now", "seconds")}, default=_js))
+    elif a.cmd == "masks":
+        s = build_masks(load_eval_scene(a.scene, a.images), a.depth, _names(a.train), pick(_names(a.test)), a.out, device=a.device, shift=a.shift)
+        print(json.dumps({"tables": s["tables"], "seconds": s["seconds"], "shift": s["shift"]}, default=_js))
+    elif a.cmd == "score":
+        from afterframe.eval.nulls import SplatDepth
+        from afterframe.eval.render_files import RenderReader
+        es, lists = load_eval_scene(a.scene, a.images), read_fold_lists(a.scene)
+        test_all = test_views(lists)
+        views = pick(_names(a.views) if a.views else test_all)
+        arms, inner, info = {}, {}, {}
+        for spec in a.arm:
+            label, rest = spec.split("=", 1)
+            run, flags = rest.split(",")[0], set(rest.split(",")[1:])
+            if flags - {"x2", "oracle", "leaky"}:
+                raise SystemExit(f"--arm {spec}: unknown flag(s) {sorted(flags - {'x2', 'oracle', 'leaky'})}")
+            arms[label], inner[label], info[label] = load_splat_arm(run, lists["train"], test_all, a.device, 2 if "x2" in flags else 1,
+                                                                   "oracle" in flags, "leaky" in flags, es)
+        if a.pose_shift_control:
+            src = a.pose_shift_control
+            label = f"{src}_pose{a.pose_shift}"
+            arms[label] = WrongPose(arms[src], [es.w2c[es.index(v)] for v in test_all], a.pose_shift)
+            info[label] = dict(info[src], control=f"answers with the picture at the pose {a.pose_shift} test views on")
+        n1 = None
+        if a.n1_depth:
+            n1 = SplatDepth(inner[a.n1_depth])
+            n1.label = f"splat depth of arm {a.n1_depth} at benchmark size ({info[a.n1_depth]['run']})"
+        files = RenderReader(a.files, (es.height, es.width), views) if a.files else None
+        blocks = time_blocks(views, load_timestamps(a.frames_json), a.block_s) if a.frames_json else None
+        res = score_fold(es, a.fold or Path(a.scene).name, lists, arms, a.masks, a.out, lean=not a.no_lean, nudge=a.nudge,
+                         nudge_every=a.nudge_every, files=files, n1_depth=n1, views=views, device=a.device, blocks=blocks, arm_info=info)
+        _summary(res["rows"])
+        m = res["scores"]["meta"]
+        print(json.dumps({"views": m["n_views"], "seconds": m["seconds"], "seconds_per_view": m["seconds_per_view"],
+                          "peak_vram_gib": m["peak_vram_gib"], "checks": res["scores"]["checks"]}, default=_js))
+    elif a.cmd == "import":
+        es, lists = load_eval_scene(a.scene, a.images), read_fold_lists(a.scene)
+        print(json.dumps(import_files(a.src, _names(a.list), a.method, a.out, (es.height, es.width), train_mean_rgb(photo_loader(es), lists["train"]),
+                                      a.pattern, a.resize, {"scene": str(Path(a.scene).resolve()), "source": str(Path(a.src).resolve())})))
+    elif a.cmd == "native":
+        print(json.dumps(native_test_psnr(a.run, a.device), default=_js))
+
+
+if __name__ == "__main__":
+    main()

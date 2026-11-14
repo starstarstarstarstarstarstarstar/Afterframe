@@ -67,17 +67,25 @@ def composite(pred, gt, mask, claimed=None, train_mean_rgb=None):
     return torch.where(mask[..., None].to(pred.device), pred, gt.to(pred.device))
 
 
-def masked_scores(pred, gt, mask, claimed=None, train_mean_rgb=None) -> dict:
+SCORE_NAMES = ("psnr", "ssim", "lpips")
+
+
+def masked_scores(pred, gt, mask, claimed=None, train_mean_rgb=None, want=SCORE_NAMES) -> dict:
     """{"psnr","ssim","lpips","n_pixels"} on `mask`. Empty mask -> NaNs and n_pixels 0. PSNR may be inf (identical
-    pixels); cap it (metrics.cap_psnr) per image before any scene mean."""
+    pixels); cap it (metrics.cap_psnr) per image before any scene mean.
+    `want`: which of SSIM / LPIPS to compute (the costly two); one left out comes back NaN = "not computed" (the keys stay).
+    PSNR is always computed. The default computes all three, as before."""
+    bad = [w for w in want if w not in SCORE_NAMES]
+    if bad:
+        raise ValueError(f"masked_scores: unknown score name(s) {bad}; known: {SCORE_NAMES}")
     pred = pred.detach().float()
     mask = torch.as_tensor(mask).bool()
     comp = composite(pred, gt, mask, claimed, train_mean_rgb)
     psnr, n = M.masked_psnr(comp, gt, mask)
     if n == 0:
         return {"psnr": float("nan"), "ssim": float("nan"), "lpips": float("nan"), "n_pixels": 0}
-    ssim, _ = M.masked_ssim(comp, gt, mask)
-    lp, _ = M.masked_lpips(comp, gt, mask)
+    ssim = M.masked_ssim(comp, gt, mask)[0] if "ssim" in want else float("nan")
+    lp = M.masked_lpips(comp, gt, mask)[0] if "lpips" in want else float("nan")
     return {"psnr": psnr, "ssim": ssim, "lpips": lp, "n_pixels": n}
 
 

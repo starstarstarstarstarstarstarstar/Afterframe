@@ -17,6 +17,7 @@ nulls get the colour fit only) - the headline variant, with raw printed beside i
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import subprocess
 from pathlib import Path
@@ -361,13 +362,28 @@ def _nudged(m, K, w2c, photo, W, H):
     return pr, {k: pinfo[k] for k in ("rot_deg", "trans_frac_extent", "loss_start", "loss_best")}
 
 
-def score_own_core(test, K_of, w2c_of, load_photo, geo_of, methods, sim, mean_rgb, dev, size, pick, strip_cb=None, sink=None, files=None):
+LEAN_FULL = ("observed", C.PRIMARY, "band0")     # lean mode: SSIM and LPIPS on these masks only (PSNR on every mask, as always)
+VIEW_MASKS = C.MASK_ORDER + ("observed", "unobserved", "unknown")
+
+
+def score_own_core(test, K_of, w2c_of, load_photo, geo_of, methods, sim, mean_rgb, dev, size, pick, strip_cb=None, sink=None, files=None,
+                   view_masks=(), lean=False):
     """Score `methods` (name -> Method, all in ONE frame, the method's own) at the REFERENCE test poses moved into that
     frame by `sim` (align.ref_pose_in_method_frame; models are never transformed). K is the reference camera's.
     Same variants (raw / colour / refined) and same masks machinery as the reference-camera path. -> records.
     step 52b: `sink` (render_files.RenderWriter) also writes every render of record as files; `files` (render_files.RenderReader)
     replaces the models: raw / refined / alpha / claimed come from the files, nothing is rendered or nudged, `methods`, `sim`,
-    `K_of`, `w2c_of` are unused (None)."""
+    `K_of`, `w2c_of` are unused (None).
+    Hold-out evaluator (eval/holdout.py): `view_masks` names masks of curves.image_masks (e.g. "observed") that are scored on ALL
+    their pixels for every method and variant, whatever the 2 % counting rule says -> rec["view"][method][variant][mask]; () adds
+    nothing. `lean=True`: SSIM and LPIPS only on the LEAN_FULL masks (NaN = not computed elsewhere; PSNR everywhere), and a method
+    without camera steps gets its colour result COPIED as "refined" (the same picture) instead of scored twice. The defaults
+    (view_masks=(), lean=False) give the records of before, key for key."""
+    bad = [k for k in view_masks if k not in VIEW_MASKS]
+    if bad:
+        raise ValueError(f"score_own_core: unknown view mask(s) {bad}; known: {VIEW_MASKS}")
+    want_of = (lambda k: C.SCORE_NAMES if k in LEAN_FULL else ("psnr",)) if lean else (lambda k: C.SCORE_NAMES)
+    parts = ("methods", "unobserved", "whole_psnr") + (("view",) if view_masks else ())
     H, W = size
     records = []
     names = tuple(files.methods) if files is not None else tuple(methods)
@@ -381,6 +397,8 @@ def score_own_core(test, K_of, w2c_of, load_photo, geo_of, methods, sim, mean_rg
         rec = {"image": name, "counted": counted,
                "frac": {k: float(masks[k].float().mean()) for k in C.MASK_ORDER + ("unobserved", "unknown")},
                "methods": {}, "unobserved": {}, "whole_psnr": {}, "pose_info": {}}
+        if view_masks:
+            rec["view"] = {}
         keep = {}
         for mname in names + CHECK_METHODS:
             fr = None
@@ -413,10 +431,19 @@ def score_own_core(test, K_of, w2c_of, load_photo, geo_of, methods, sim, mean_rg
                 if sink is not None:
                     sink.add(mname, name, raw, claimed, alpha, pr, pinfo, bool(diff))
             rec["methods"][mname], rec["unobserved"][mname], rec["whole_psnr"][mname] = {}, {}, {}
+            if view_masks:
+                rec["view"][mname] = {}
             for v in variants:
-                rec["methods"][mname][v] = {k: C.masked_scores(imgs[v], photo, masks[k], claimed, mean_rgb) for k in counted if k in C.MASK_ORDER}
+                if lean and v == "refined" and not diff:            # the colour picture again: copy its numbers, do not score twice
+                    for part in parts:
+                        rec[part][mname][v] = copy.deepcopy(rec[part][mname]["colour"])
+                    continue
+                rec["methods"][mname][v] = {k: C.masked_scores(imgs[v], photo, masks[k], claimed, mean_rgb, want=want_of(k))
+                                            for k in counted if k in C.MASK_ORDER}
                 rec["unobserved"][mname][v] = C.unobserved_numbers(imgs[v], photo, masks["unobserved"], claimed, alpha)
                 rec["whole_psnr"][mname][v] = M.masked_psnr(imgs[v], photo, torch.ones_like(masks["observed"]))[0]
+                if view_masks:
+                    rec["view"][mname][v] = {k: C.masked_scores(imgs[v], photo, masks[k], claimed, mean_rgb, want=want_of(k)) for k in view_masks}
             if name in pick and mname in ("a1", "floor"):
                 keep[mname] = imgs
         if name in pick and strip_cb is not None:
