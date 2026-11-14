@@ -21,12 +21,18 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
+os.environ["HF_HUB_OFFLINE"] = "1"          # no network, ever (same as the batch tool); RealRepainter.load asserts it again
+os.environ["TRANSFORMERS_OFFLINE"] = "1"
+
 from PIL import Image
+
+MAX_PIXELS = 64_000_000                      # a small PNG can decode to far more; refuse above this
+Image.MAX_IMAGE_PIXELS = MAX_PIXELS
 
 P = "/home/star/Projects/Afterframe"
 LABEL = "plausible, unverified"
 MODEL_NAME = "nvidia/difix (noref)"
-LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+LOOPBACK_HOSTS = ("127.0.0.1", "localhost")      # ::1 refused: the socket is AF_INET only
 ORIGIN_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 
@@ -98,6 +104,7 @@ class RealRepainter:
     def load(self):
         try:
             import importlib.util
+            assert os.environ.get("HF_HUB_OFFLINE") == "1" and os.environ.get("TRANSFORMERS_OFFLINE") == "1", "offline env not set"
             import torch
             free, total = torch.cuda.mem_get_info()
             check_free_memory(free / 2**30, self.need_gib, self.keep_free_gib)
@@ -157,7 +164,20 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def _host_ok(self):
+        h = self.headers.get("Host")
+        if h is None:
+            return True
+        name, _, port = h.rpartition(":") if not h.endswith("]") and ":" in h else (h, "", "")
+        port_ok = (port == "" or port == str(self.server.server_address[1]))
+        if name not in ("localhost", "127.0.0.1", "[::1]") or not port_ok:
+            self._send(403, b'{"error":"host not allowed"}', "application/json", cors=False)
+            return False
+        return True
+
     def _origin_ok(self):
+        if not self._host_ok():
+            return False
         o = self.headers.get("Origin")
         if o is not None and not origin_allowed(o):
             self._send(403, b'{"error":"origin not allowed"}', "application/json", cors=False)
@@ -216,6 +236,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(503, {"error": "model still loading"})
         try:
             img0 = Image.open(io.BytesIO(body))
+            if img0.width * img0.height > MAX_PIXELS:
+                return self._json(413, {"error": f"picture over {MAX_PIXELS} pixels"})
             img0.load()
             img0 = img0.convert("RGB")
         except Exception:  # noqa: BLE001
@@ -227,6 +249,13 @@ class Handler(BaseHTTPRequestHandler):
             t = time.time()
             try:
                 out = s.rep.repaint(img)
+            except Exception as e:  # noqa: BLE001
+                s.busy = False
+                ms = int(round((time.time() - t) * 1000))
+                s.log_row({"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "sha256": hashlib.sha256(body).hexdigest(),
+                           "in_size": [img0.width, img0.height], "work_size": [W, H], "ms": ms, "error": type(e).__name__})
+                print("repaint failed:", repr(e), file=sys.stderr, flush=True)
+                return self._json(500, {"error": "repaint failed", "kind": type(e).__name__})
             finally:
                 s.busy = False
             ms = int(round((time.time() - t) * 1000))
@@ -260,7 +289,7 @@ def main(argv=None):
     ap.add_argument("--difix-run", default=f"{P}/runs/make/owner_tools/difix_run.py")
     a = ap.parse_args(argv)
     if a.host not in LOOPBACK_HOSTS:
-        print(f"refused: --host {a.host} is not loopback (127.0.0.1, localhost, ::1)", file=sys.stderr)
+        print(f"refused: --host {a.host} is not loopback (127.0.0.1, localhost)", file=sys.stderr)
         return 2
     try:
         os.nice(10)
