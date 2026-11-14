@@ -2,6 +2,39 @@
 
 Old state blocks moved out of `CLAUDE.md` verbatim, newest batch first. Not loaded into context; grep it.
 
+<!-- archived 2026-11-14 23:15Z by card-trim.py -->
+
+## Current state (2026-11-14 15:45 — RUN pq-20261114-guess: all five forms of the labelled AI guess are MEASURED; blind route models failed (G5); repaint on rest is merged, live and measured (G2); START HERE: `docs/research/GUESS_LAYER.md` section 0, then `.pq/pq-20261114-guess/LOG_DRAFT.md`)
+- **Loop** (owner, 13:40: "i want you to /loop on what you will do next"): one step per iteration, each brought to a number plus pictures that were
+  looked at. Everything generated is a SEPARATE, LABELLED layer ("plausible, unverified"); never in the faithful bundle, tables, verdict or RVV.
+- **Same 200 held-out views of fold leave4, against the plain model (PSNR raw | colour-fitted | LPIPS colour-fitted):**
+  G1 near-path guess model +0.05 | +0.36 [+0.19, +0.46] | -0.008 · G2 repaint on rest +0.12 [-0.08, +0.29] | +0.78 [+0.43, +1.12] | -0.014 ·
+  G4 routes aimed at the test camera spots (pose-leaky) -0.26 | +0.97 [+0.47, +1.37] | -0.037 · G5 blind routes with 111 / 504 repaints
+  -0.32 [-0.50, -0.18] / -0.29 [-0.47, -0.07] | +0.33 / +0.25 | -0.010 / -0.011.
+  **Reading:** a guess helps when it is made FOR the view being looked at; made blind in advance it does not. No form gains more than 0.12 dB in raw
+  colour, and every form that cleans the picture erases small real things (the wall clock, the decals).
+- **G5 (done 15:39):** routes drawn by rule and seed from the TRAINING cameras alone; design and prediction before data; independent leak review clean
+  (317 draws replayed, poses equal to 4e-15; one blocker in the report code, fixed before any render); flags (a) and (c) raised; sheet looked at: the
+  blind models look like the plain model with the black void greyed. Caveat written before data: the free-space test keeps blind cameras away from
+  where the left-out clip stood, so this says "this rule at this budget fails", not why. **Decision: no blind whole-room route bundle.**
+- **G2 merged (main = 46b1bc2 + the docs / card commit):** service `tools/guess_repaint.sh start|stop|status` (a job of the GPU queue, never pauses
+  it), viewer `?guess=NAME&repaint=1` (key R), scoring `tools/guess_repaint_eval.py`; 151 guess tests passed, `tsc` clean. Live with the real service:
+  the couch view is repainted 818 ms after the camera stops, 93 % marked, 56.9 fps; nothing is sent on the filmed path. Measured (989 GPU-s): numbers
+  above; the report printed NO READING by its own rule (its 8-bit file check missed the LPIPS tolerance, 0.0022 to 0.0026 against 0.002; the rule was
+  left alone, the numbers are descriptive) and flag (a) is raised (LPIPS -0.0136 short of the -0.015 line): the switch stays an experiment. It hurts
+  where the plain model is good: gap views -1.95 dB raw, on the path -4.92 dB (never shown).
+- **Seen, not fixed:** the viewer blends some repaint in at 72 of 112 gap views (the repaint alone is about 2 dB worse there; the blend was not scored) ·
+  toggling only the marking sends the same picture again · G3's route model lost 2.26 dB at one of four filmed cameras (all-camera check not run).
+- **GPU:** 7,445 s of the run's 10,800 used. Queue idle, repaint service stopped, no Python process on the card (checked 15:42).
+- **Link (couch view: route guess, plus repaint on rest once `bash tools/guess_repaint.sh start` runs):**
+  `http://localhost:5391/?bundle=owner_room4_all3&guess=owner_room4_guess_route&repaint=1&tidy=0&fov=photo&pose=-0.1062%2C0.8852%2C-4.8479%2C-4.9059%2C-0.7182%2Cf`
+- **Not merged:** `rvv-imp-reset` d9ca802 · `rvv-eval-fast` 14cdba9. Merged branches `guess-repaint-{svc,eval,view}` still have worktrees under `.pq/wt/`.
+- **Next (take 1):** (1) G6 "teach saved views": routes to the views the owner saves in the viewer, distilled into the whole-room guess model and
+  shown there (G4 is the measured basis: +1.07 dB colour-fitted at aimed views, +0.86 at unaimed views of the same area); verify at the couch view
+  and two more far views, measure the damage over ALL filmed cameras in the same job. (2) Stop the repaint blending in at gap views, or score the
+  blend. (3) Close-out: `LOG_DRAFT.md` into `docs/research/LOG.md`, wiki log.
+
+
 <!-- archived 2026-11-14 22:17Z by card-trim.py -->
 
 ## Current state (2026-11-14 13:50 — RUN pq-20261114-guess IN PROGRESS: the owner-requested, labelled AI guess layer; three forms exist, the ROUTE form is the strong one; START HERE: `docs/research/GUESS_LAYER.md`, then `.pq/pq-20261114-guess/LOG_DRAFT.md`)
