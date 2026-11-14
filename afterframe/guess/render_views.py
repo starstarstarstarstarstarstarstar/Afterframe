@@ -6,6 +6,7 @@
     python -m afterframe.guess.render_views place  --round K --target T --model PARENT --anchor-model F
                                                    --cam-depth TDIR/cam_depth.json --out TDIR/round_K/cams.json [--max-views N] [GPU]
     python -m afterframe.guess.render_views render --cams TDIR/round_K/cams.json --model PARENT --anchor-model F --out TDIR/round_K [GPU]
+    python -m afterframe.guess.render_views check-repaired --list TDIR/round_K/difix_jobs.tsv   (exit 1 naming each bad file)
     python -m afterframe.guess.render_views pseudo --target-dir TDIR --round K --out TDIR/round_K/pseudo_all.json
     python -m afterframe.guess.render_views chain-json --target-dir TDIR --target NAME ... (settings)
 
@@ -32,6 +33,7 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -208,6 +210,12 @@ def render_round(doc, round_dir, rgb_fn, train_names, train_c2w, image_dir):
     image_dir = Path(image_dir).resolve()
     W, H = int(doc["W"]), int(doc["H"])
     extent = extent_of(train_c2w)
+    # A (re-)render starts clean: pictures of an earlier placement in render/ and their repairs in repaired/ are removed, so
+    # Difix (--skip-existing) can never reuse a repair of an old render (REVIEW_1). Nothing else in the round folder is touched.
+    import shutil
+    for sub in ("render", "repaired"):
+        shutil.rmtree(round_dir / sub, ignore_errors=True)
+    (round_dir / "difix_jobs.tsv").unlink(missing_ok=True)
     jobs = []
     for v in doc["views"]:
         K, w2c = np.asarray(v["K"], float), np.asarray(v["w2c"], float)
@@ -224,6 +232,38 @@ def render_round(doc, round_dir, rgb_fn, train_names, train_c2w, image_dir):
         jobs.append((str(out), str(ref), str(round_dir / "repaired" / f"{v['name']}.png")))
     write_text(round_dir / "difix_jobs.tsv", "".join("\t".join(j) + "\n" for j in jobs))
     return jobs
+
+
+# ---------------------------------------------------------------- repaired pictures must decode
+
+def decode_problem(path):
+    """None when the picture decodes in full; else the reason (a truncated save opens and reports its size, so load() is needed)."""
+    from PIL import Image
+    try:
+        with Image.open(path) as im:
+            im.load()
+    except Exception as e:  # noqa: BLE001 - any decode failure counts
+        return f"{type(e).__name__}: {e}"
+    return None
+
+
+def check_repaired(tsv):
+    """Every repaired file (third column of difix_jobs.tsv) must exist and decode in full. An undecodable one is deleted
+    (difix_run.py --skip-existing then repairs it again). Returns one line per problem, each naming the file."""
+    problems = []
+    for line in Path(tsv).read_text().splitlines():
+        cols = line.split("\t")
+        if not cols or not cols[0]:
+            continue
+        f = Path(cols[2])
+        if not f.is_file():
+            problems.append(f"missing repaired picture: {f}")
+            continue
+        err = decode_problem(f)
+        if err is not None:
+            f.unlink(missing_ok=True)
+            problems.append(f"undecodable repaired picture deleted: {f} ({err})")
+    return problems
 
 
 # ---------------------------------------------------------------- pseudo_all.json
@@ -249,6 +289,11 @@ def pseudo_union(target_dir, k):
             f = rd / "repaired" / f"{v['name']}.png"
             if not f.is_file():
                 raise FileNotFoundError(f"repaired view missing: {f}")
+            err = decode_problem(f)
+            if err is not None:   # deleted, and the round's Difix marker with it, so a rerun repairs it again
+                f.unlink(missing_ok=True)
+                (target_dir / "done" / f"r{j}_difix").unlink(missing_ok=True)
+                raise ValueError(f"repaired view {f} cannot be decoded ({err}); deleted, rerun the chain to repair it again")
             with Image.open(f) as im:
                 if im.size != WH:
                     raise ValueError(f"repaired view {f} has size {im.size}, expected {WH}")
@@ -370,6 +415,7 @@ def main(argv=None):
     p = sp.add_parser("render")
     for a in ("--cams", "--model", "--anchor-model", "--out"):
         p.add_argument(a, required=True)
+    p = sp.add_parser("check-repaired"); p.add_argument("--list", required=True)
     p = sp.add_parser("pseudo"); p.add_argument("--target-dir", required=True); p.add_argument("--round", type=int, required=True)
     p.add_argument("--out", required=True)
     p = sp.add_parser("chain-json")
@@ -423,6 +469,12 @@ def main(argv=None):
         S, sh = load_model(a.model)
         jobs = render_round(doc, a.out, make_rgb_fn(S, sh), names, c2w, scene.image_dir)
         print(f"rendered {len(jobs)} views -> {Path(a.out) / 'difix_jobs.tsv'}")
+    elif a.cmd == "check-repaired":
+        problems = check_repaired(a.list)
+        for m in problems:
+            print(m, file=sys.stderr)
+        if problems:
+            raise SystemExit(f"{len(problems)} repaired picture(s) missing or undecodable (undecodable ones deleted; a rerun repairs them)")
     elif a.cmd == "pseudo":
         doc = pseudo_union(a.target_dir, a.round)
         write_json(a.out, doc, indent=1)
