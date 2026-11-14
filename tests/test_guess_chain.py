@@ -369,11 +369,17 @@ assert "-I" in a and "--mode" in a and a[a.index("--mode") + 1] == "ref"
 lines = open(a[a.index("--list") + 1]).read().splitlines()
 if os.environ.get("FAKE_DIFIX_DROP"):
     lines = lines[:-1]
-for line in lines:
+trunc = os.environ.get("FAKE_DIFIX_TRUNCATE")
+for i, line in enumerate(lines):
     f = line.rstrip("\n").split("\t")
     os.makedirs(os.path.dirname(f[2]), exist_ok=True)
+    if trunc and i == len(lines) - 1:                 # a killed save: the PNG header is there, the data is cut short
+        Image.new("RGB", (1024, 576), (200, 10, 10)).save(f[2])
+        data = open(f[2], "rb").read()
+        open(f[2], "wb").write(data[: len(data) // 2])
+        continue
     Image.new("RGB", (1024, 576)).save(f[2])
-open(a[a.index("--log") + 1], "w").write("{}")
+open(a[a.index("--log") + 1], "w").write(os.environ.get("FAKE_DIFIX_LOG", "{}"))
 '''
 
 
@@ -463,3 +469,119 @@ def test_chain_json_doc(tmp_path):
                   "model_done": True}
     assert doc["seconds"] == [{"step": "prepare", "seconds": 1.0, "start": "2026-11-14T00:00:00", "end": "2026-11-14T00:00:01"}]
     assert doc["total_seconds"] == 1.0
+
+
+# ---------------------------------------------------------------- review 1 fixes: no stale reuse, decoded repairs
+
+def _new_calls(tmp_path, before):
+    return (tmp_path / "calls.log").read_text().splitlines()[len(before):]
+
+
+def test_rerun_of_an_upstream_step_reruns_every_later_step_in_every_later_round(tmp_path):
+    py, env_file, parent = fake_tools(tmp_path)
+    r = run_chain(tmp_path, py, env_file, parent, target="leave4_s0")
+    assert r.returncode == 0, r.stdout + r.stderr
+    td = tmp_path / "out" / "leave4_s0"
+    log1 = (tmp_path / "calls.log").read_text().splitlines()
+    os.remove(td / "done" / "r1_place")                  # round 1 is placed again: nothing downstream may be reused
+    r2 = run_chain(tmp_path, py, env_file, parent, target="leave4_s0")
+    assert r2.returncode == 0, r2.stdout + r2.stderr
+    new = _new_calls(tmp_path, log1)
+    for sub in ("place", "render"):
+        assert sum(l.split()[2:3] == [sub] for l in new) == 3, new
+    assert sum(l.startswith("difix ") for l in new) == 3
+    assert sum("afterframe.recon.train_a2" in l for l in new) == 3
+    assert not any(l.split()[2:3] == ["cam-depth"] for l in new)      # earlier steps stay done
+    assert "r1_render: DONE already" not in r2.stdout and "cam_depth: DONE already" in r2.stdout
+
+
+def test_a_failed_upstream_rerun_leaves_no_later_marker_behind(tmp_path, monkeypatch):
+    py, env_file, parent = fake_tools(tmp_path)
+    assert run_chain(tmp_path, py, env_file, parent).returncode == 0
+    td = tmp_path / "out" / "smoke"
+    os.remove(td / "done" / "r1_render")
+    monkeypatch.setenv("FAKE_DIFIX_TRUNCATE", "1")       # the re-render runs, Difix then fails (a half-written picture)
+    r = run_chain(tmp_path, py, env_file, parent)
+    assert r.returncode != 0
+    for s in ("r1_difix", "r1_pseudo", "r1_train"):
+        assert not (td / "done" / s).exists(), s
+    assert not (td / "round_1" / "model" / "DONE").exists()
+    assert (td / "done" / "r1_render").is_file() and (td / "done" / "r1_place").is_file()
+
+
+def test_render_round_clears_old_render_and_repaired_pictures(tmp_path):
+    sc, cfg = fake_scene(tmp_path / "scene")
+    names, w2c, c2w, K = R.train_cameras(sc, cfg)
+    doc = R.place(1, 0.05, names, c2w, K, (sc.width, sc.height), np.full(len(names), 2.0), ed_const(), "/p",
+                  place_round=stub_place_round([]))
+    rd = tmp_path / "round_1"
+    for sub in ("render", "repaired"):
+        (rd / sub).mkdir(parents=True)
+        Image.new("RGB", (8, 8)).save(rd / sub / "r1_09999.png")          # left by an earlier placement
+        Image.new("RGB", (8, 8)).save(rd / sub / f"{doc['views'][0]['name']}.png")
+    (rd / "cams.json").write_text("{}")
+    R.render_round(doc, rd, rgb_grey, names, c2w, sc.image_dir)
+    assert not (rd / "render" / "r1_09999.png").exists()
+    assert not (rd / "repaired").exists() or list((rd / "repaired").iterdir()) == []
+    assert (rd / "cams.json").is_file()                                   # only the two picture folders are cleared
+    assert sorted(p.name for p in (rd / "render").iterdir()) == sorted(f"{v['name']}.png" for v in doc["views"])
+
+
+def _truncate(p):
+    data = p.read_bytes()
+    p.write_bytes(data[: len(data) // 2])
+
+
+def test_pseudo_union_decodes_every_repair_and_deletes_a_broken_one(tmp_path):
+    rd = make_round(tmp_path, 1, 3)
+    (tmp_path / "done").mkdir()
+    for s in ("r1_render", "r1_difix"):
+        (tmp_path / "done" / s).write_text("")
+    bad = rd / "repaired" / "r1_00001.png"
+    Image.new("RGB", (1024, 576), (200, 10, 10)).save(bad)
+    _truncate(bad)
+    with pytest.raises(ValueError, match="r1_00001.png"):
+        R.pseudo_union(tmp_path, 1)
+    assert not bad.exists()                                               # gone, so Difix repairs it again
+    assert not (tmp_path / "done" / "r1_difix").exists() and (tmp_path / "done" / "r1_render").is_file()
+    assert (rd / "repaired" / "r1_00000.png").is_file()
+
+
+def test_check_repaired_decodes_deletes_and_names(tmp_path):
+    rd = tmp_path / "round_1"
+    (rd / "repaired").mkdir(parents=True)
+    good, bad, gone = (rd / "repaired" / f"r1_{i:05d}.png" for i in range(3))
+    Image.new("RGB", (64, 36)).save(good)
+    Image.new("RGB", (64, 36), (9, 200, 9)).save(bad)
+    _truncate(bad)
+    tsv = rd / "difix_jobs.tsv"
+    tsv.write_text("".join(f"/r/{p.name}\t/ref.png\t{p}\n" for p in (good, bad, gone)))
+    problems = R.check_repaired(tsv)
+    assert len(problems) == 2
+    assert any(str(bad) in p for p in problems) and any(str(gone) in p for p in problems)
+    assert good.is_file() and not bad.exists()
+    tsv.write_text(f"/r/x\t/ref.png\t{good}\n")
+    assert R.check_repaired(tsv) == []
+
+
+def test_chain_deletes_a_truncated_repair_fails_with_its_name_and_a_rerun_repairs_it(tmp_path, monkeypatch):
+    py, env_file, parent = fake_tools(tmp_path)
+    monkeypatch.setenv("FAKE_DIFIX_TRUNCATE", "1")
+    monkeypatch.setenv("FAKE_DIFIX_LOG", '{"run": 1}')
+    r = run_chain(tmp_path, py, env_file, parent)
+    assert r.returncode != 0
+    td = tmp_path / "out" / "smoke"
+    bad = td / "round_1" / "repaired" / "r1_00001.png"
+    assert str(bad) in (r.stdout + r.stderr)
+    assert not bad.exists() and not (td / "done" / "r1_difix").exists()
+    monkeypatch.delenv("FAKE_DIFIX_TRUNCATE")
+    monkeypatch.setenv("FAKE_DIFIX_LOG", '{"run": 2}')
+    r2 = run_chain(tmp_path, py, env_file, parent)
+    assert r2.returncode == 0, r2.stdout + r2.stderr
+    with Image.open(bad) as im:
+        im.load()
+    logs = sorted(p.name for p in (td / "round_1").glob("difix_log*.json"))
+    assert len(logs) == 2 and "difix_log.json" in logs                    # the earlier log is kept beside the new one
+    assert json.loads((td / "round_1" / "difix_log.json").read_text()) == {"run": 2}
+    old = [p for p in logs if p != "difix_log.json"][0]
+    assert json.loads((td / "round_1" / old).read_text()) == {"run": 1}

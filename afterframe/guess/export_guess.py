@@ -7,7 +7,8 @@ faithful bundle F, never instead of it:
   scene.json  {kind:"guess", label:"plausible, unverified", splats, provenance{...}, parent{bundle, splats, camera_names_sha256},
                cam_depth{names_sha256, depth[] in F's scene.json camera order}}
 F's scene.json gives the parent fields and the camera order; cam_depth.json (package R) gives one depth per filmed camera.
-Refused, before anything is written: camera names (cam_depth.json names or G's train_names) that differ from F's cameras, a depth
+Refused, before anything is written: a model whose guess.init_ckpt lineage (walked back through the rounds, recorded sha256
+checked at every hop) does not end at --parent-run, a cam_depth.json made from another model than --parent-run, camera names (cam_depth.json names or G's train_names) that differ from F's cameras, a depth
 that is not finite and > 0, a model without the `guess` key, a parent that is itself a guess bundle, an --out inside F's bundle or
 holding a bundle that is not a guess bundle, a missing splat-transform. Nothing is written outside --out. No GPU is used.
 
@@ -81,6 +82,52 @@ def _git_commit():
         return None
 
 
+def _sha256_file(path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 22), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _same_run(a: Path, b: Path) -> bool:
+    """Same run folder: equal resolved paths, or the same ckpt.pt file on disk."""
+    if a.resolve() == b.resolve():
+        return True
+    try:
+        return (a / "ckpt.pt").samefile(b / "ckpt.pt")
+    except OSError:
+        return False
+
+
+def check_lineage(run: Path, parent_run: Path, max_hops: int = 32):
+    """Walk guess.init_ckpt from `run` back through the rounds; it must end at `parent_run`. At every hop the recorded
+    init_ckpt_sha256 (where present) must equal the sha256 of that checkpoint as it is on disk now. Returns the chain of runs
+    (model first, parent last). Refuses a missing link, a cycle, or a lineage ending at any other run."""
+    chain, cur, seen = [run], run, {run.resolve()}
+    for _ in range(max_hops):
+        cfg = json.loads((cur / "config.json").read_text())
+        g = cfg.get("guess")
+        if not isinstance(g, dict) or not g.get("init_ckpt"):
+            _refuse(f"lineage: {cur} is not a guess run and not --parent-run {parent_run}; the model does not start from it")
+        nxt = Path(g["init_ckpt"])
+        if not (nxt / "ckpt.pt").is_file():
+            _refuse(f"lineage: {cur} starts from {nxt}, which has no ckpt.pt")
+        sha = g.get("init_ckpt_sha256")
+        if sha and _sha256_file(nxt / "ckpt.pt") != sha:
+            _refuse(f"lineage: {nxt}/ckpt.pt sha256 differs from the one {cur} recorded (the checkpoint changed after training)")
+        chain.append(nxt)
+        if _same_run(nxt, parent_run):
+            return chain
+        if nxt.resolve() in seen:
+            _refuse(f"lineage: cycle at {nxt}")
+        seen.add(nxt.resolve())
+        if not (nxt / "config.json").is_file():
+            _refuse(f"lineage: {nxt} has no config.json and is not --parent-run {parent_run}")
+        cur = nxt
+    _refuse(f"lineage: more than {max_hops} rounds without reaching --parent-run {parent_run}")
+
+
 def _inside(p: Path, root: Path) -> bool:
     return p == root or root in p.parents
 
@@ -90,7 +137,7 @@ def main(argv=None):
     ap.add_argument("--run", required=True, help="guess model run (ckpt.pt + config.json with the `guess` key)")
     ap.add_argument("--parent-bundle", required=True, help="faithful bundle folder (its scene.json)")
     ap.add_argument("--parent-name", required=True, help="viewer name of the faithful bundle, e.g. owner_room4_all3")
-    ap.add_argument("--parent-run", required=True, help="faithful model run the guess chain started from (recorded only)")
+    ap.add_argument("--parent-run", required=True, help="faithful model run the guess chain started from (checked: the model's init_ckpt lineage must end here)")
     ap.add_argument("--cam-depth", required=True, help="cam_depth.json {names[], depth[]} of the faithful model")
     ap.add_argument("--out", required=True)
     ap.add_argument("--max-splats", type=int, default=1_500_000)
@@ -123,7 +170,13 @@ def main(argv=None):
     if not isinstance(g, dict):
         _refuse(f"model {run} has no `guess` key in config.json: not a guess model")
     _same_names("model train_names", list(cfg["train_names"]), f_names)
+    parent_run = Path(a.parent_run)
+    if not (parent_run / "ckpt.pt").is_file():
+        _refuse(f"--parent-run {parent_run} has no ckpt.pt")
+    check_lineage(run, parent_run)
     cd = json.loads(Path(a.cam_depth).read_text())
+    if not cd.get("model") or not _same_run(Path(cd["model"]), parent_run):
+        _refuse(f"cam_depth.json was made from model {cd.get('model')!r}, not from --parent-run {parent_run}")
     cd_names, cd_depth = list(cd["names"]), list(cd["depth"])
     _same_names("cam_depth.json", cd_names, f_names)
     if len(cd_depth) != len(cd_names):

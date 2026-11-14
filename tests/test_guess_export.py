@@ -34,34 +34,51 @@ def _fake_spz_tool(d: Path) -> Path:
     return p
 
 
+def _sha_file(p):
+    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+
+
+def _guess_cfg(init, pseudo, root):
+    return {"scene": "runs/x/scene", "images": "runs/x/images", "train_names": sorted(NAMES), "from_run": None,
+            "guess": {"init_ckpt": str(Path(init).resolve()), "init_ckpt_sha256": _sha_file(Path(init) / "ckpt.pt"),
+                      "pseudo_cams": str(pseudo), "pseudo_cams_sha256": "1" * 64, "pseudo_n": 3, "pseudo_weight": 0.5,
+                      "pseudo_every": 3, "means_lr": [1.6e-5, 1.6e-6]}}
+
+
 @pytest.fixture
 def toy(tmp_path):
-    """A guess model run, F's bundle scene.json, a cam_depth.json (names in a DIFFERENT order than F's) and a pseudo file."""
+    """A faithful parent run F, the guess chain F -> round_1 -> round_2 -> round_3 (each config's init_ckpt + sha256 is the round
+    before), F's bundle scene.json, a cam_depth.json of F (names in a DIFFERENT order than F's) and a pseudo file."""
     root = tmp_path / "work"
-    run = root / "guess" / "round_3" / "model"
-    run.mkdir(parents=True)
+    parent = root / "faithful" / "model"
+    parent.mkdir(parents=True)
+    torch.save({"splats": _toy_splats(seed=9), "sh_degree": 3, "config": {}}, parent / "ckpt.pt")
+    (parent / "config.json").write_text(json.dumps({"train_names": sorted(NAMES), "from_run": None}))
     pseudo = root / "guess" / "round_3" / "pseudo_all.json"
+    prev = parent
+    for k in (1, 2, 3):
+        rk = root / "guess" / f"round_{k}" / "model"
+        rk.mkdir(parents=True)
+        S = _toy_splats(seed=0 if k == 3 else k)
+        torch.save({"splats": S, "sh_degree": 3, "config": {}}, rk / "ckpt.pt")
+        (rk / "config.json").write_text(json.dumps(_guess_cfg(prev, pseudo, root)))
+        prev = rk
+    run = prev
     pseudo.write_text(json.dumps({"version": 1, "views": [{"name": "r1_00000"}, {"name": "r2_00000"}, {"name": "r3_00001"}]}))
-    S = _toy_splats()
-    torch.save({"splats": S, "sh_degree": 3, "config": {}}, run / "ckpt.pt")
-    cfg = {"scene": "runs/x/scene", "images": "runs/x/images", "train_names": sorted(NAMES), "from_run": None,
-           "guess": {"init_ckpt": str(root / "guess" / "round_2" / "model"), "init_ckpt_sha256": "0" * 64,
-                     "pseudo_cams": str(pseudo), "pseudo_cams_sha256": "1" * 64, "pseudo_n": 3, "pseudo_weight": 0.5,
-                     "pseudo_every": 3, "means_lr": [1.6e-5, 1.6e-6]}}
-    (run / "config.json").write_text(json.dumps(cfg))
+    cfg = json.loads((run / "config.json").read_text())
     fb = root / "faithful" / "bundle"
     fb.mkdir(parents=True)
     fscene = {"splats": 11, "splats_trained": 12, "cameras": [{"name": n, "c2w": np.eye(4).tolist(), "K": np.eye(3).tolist()} for n in NAMES]}
     (fb / "scene.json").write_text(json.dumps(fscene))
     cd = root / "guess" / "cam_depth.json"
     cd_names = sorted(NAMES)                       # frame_00001, 00002, 00003
-    cd.write_text(json.dumps({"version": 1, "model": "F", "size": [256, 144], "rule": "median ED, alpha >= 0.5",
+    cd.write_text(json.dumps({"version": 1, "model": str(parent.resolve()), "size": [256, 144], "rule": "median ED, alpha >= 0.5",
                               "names": cd_names, "depth": [1.0, 2.0, 3.0]}))
     out = root / "guess_bundle"
     tool = _fake_spz_tool(tmp_path)
-    args = ["--run", str(run), "--parent-bundle", str(fb), "--parent-name", "owner_room4_all3", "--parent-run", "runs/make/owner_room4/all3/model",
+    args = ["--run", str(run), "--parent-bundle", str(fb), "--parent-name", "owner_room4_all3", "--parent-run", str(parent),
             "--cam-depth", str(cd), "--out", str(out), "--spz-tool", str(tool)]
-    return {"root": root, "run": run, "fb": fb, "cd": cd, "out": out, "args": args, "S": S, "cfg": cfg, "tool": tool}
+    return {"root": root, "run": run, "parent": parent, "fb": fb, "cd": cd, "out": out, "args": args, "S": S, "cfg": cfg, "tool": tool}
 
 
 def _tree(root: Path):
@@ -82,7 +99,7 @@ def test_writes_contract_bundle(toy):
     assert set(pv) == {"generator", "licence", "model_run", "parent_run", "rounds", "pseudo_views", "git_commit"}
     assert pv["generator"] == "Difix3D+ difix_ref nvidia/difix_ref d4830559, code nv-tlabs/Difix3D c76edc59"
     assert pv["licence"] == "research / non-commercial only (docs/PINS_DIFIX.md)"
-    assert pv["model_run"] == str(toy["run"]) and pv["parent_run"] == "runs/make/owner_room4/all3/model"
+    assert pv["model_run"] == str(toy["run"]) and pv["parent_run"] == str(toy["parent"])
     assert pv["rounds"] == 3 and pv["pseudo_views"] == 3
     assert m["parent"] == {"bundle": "owner_room4_all3", "splats": 11, "camera_names_sha256": _sha(NAMES)}
     # cam_depth reordered into F's scene.json camera order: F = 00003, 00001, 00002 ; cam_depth file = 00001:1, 00002:2, 00003:3
@@ -213,3 +230,81 @@ def test_rounds_from_flag_overrides_pseudo_file(toy):
 
 def test_names_sha256_rule():
     assert eg.names_sha256(["a", "b"]) == hashlib.sha256(b"a\nb").hexdigest()
+
+
+# ---------------------------------------------------------------- review 1: the lineage must end at --parent-run
+
+def _set_guess(run, **kw):
+    cfg = json.loads((run / "config.json").read_text())
+    cfg["guess"].update(kw)
+    (run / "config.json").write_text(json.dumps(cfg))
+
+
+def test_refuses_a_parent_run_the_chain_did_not_start_from(toy):
+    other = toy["root"] / "other" / "model"
+    other.mkdir(parents=True)
+    torch.save({"splats": _toy_splats(seed=5)}, other / "ckpt.pt")
+    (other / "config.json").write_text(json.dumps({"train_names": sorted(NAMES)}))
+    args = list(toy["args"])
+    args[args.index("--parent-run") + 1] = str(other)
+    before = _tree(toy["root"])
+    with pytest.raises(SystemExit, match="lineage"):
+        eg.main(args)
+    assert not toy["out"].exists() and _tree(toy["root"]) == before
+
+
+def test_refuses_a_parent_checkpoint_changed_after_the_chain_started(toy):
+    torch.save({"splats": _toy_splats(seed=6)}, toy["parent"] / "ckpt.pt")      # same folder, different checkpoint
+    _expect_refusal(toy, "sha256")
+
+
+def test_refuses_an_intermediate_round_checkpoint_changed(toy):
+    r1 = toy["root"] / "guess" / "round_1" / "model"
+    torch.save({"splats": _toy_splats(seed=7)}, r1 / "ckpt.pt")
+    _expect_refusal(toy, "sha256")
+
+
+def test_refuses_a_lineage_that_ends_at_a_non_guess_run_that_is_not_the_parent(toy):
+    stray = toy["root"] / "stray" / "model"
+    stray.mkdir(parents=True)
+    torch.save({"splats": _toy_splats(seed=8)}, stray / "ckpt.pt")
+    (stray / "config.json").write_text(json.dumps({"train_names": sorted(NAMES)}))
+    r1 = toy["root"] / "guess" / "round_1" / "model"
+    _set_guess(r1, init_ckpt=str(stray.resolve()), init_ckpt_sha256=_sha_file(stray / "ckpt.pt"))
+    _expect_refusal(toy, "lineage")
+
+
+def test_refuses_a_lineage_with_a_missing_link(toy):
+    r2 = toy["root"] / "guess" / "round_2" / "model"
+    _set_guess(r2, init_ckpt=str(toy["root"] / "guess" / "gone" / "model"))
+    _expect_refusal(toy, "lineage")
+
+
+def test_refuses_a_lineage_cycle(toy):
+    r1 = toy["root"] / "guess" / "round_1" / "model"
+    r2 = toy["root"] / "guess" / "round_2" / "model"
+    _set_guess(r1, init_ckpt=str(r2.resolve()), init_ckpt_sha256=_sha_file(r2 / "ckpt.pt"))
+    _expect_refusal(toy, "lineage")
+
+
+def test_lineage_without_recorded_sha_still_has_to_reach_the_parent(toy):
+    r1 = toy["root"] / "guess" / "round_1" / "model"
+    cfg = json.loads((r1 / "config.json").read_text())
+    del cfg["guess"]["init_ckpt_sha256"]
+    (r1 / "config.json").write_text(json.dumps(cfg))
+    eg.main(toy["args"])                                                          # path still ends at --parent-run: accepted
+    assert json.loads((toy["out"] / "scene.json").read_text())["kind"] == "guess"
+
+
+def test_refuses_cam_depth_of_another_model(toy):
+    d = json.loads(toy["cd"].read_text())
+    d["model"] = str((toy["root"] / "guess" / "round_3" / "model").resolve())
+    toy["cd"].write_text(json.dumps(d))
+    _expect_refusal(toy, "cam_depth")
+
+
+def test_refuses_cam_depth_without_model(toy):
+    d = json.loads(toy["cd"].read_text())
+    del d["model"]
+    toy["cd"].write_text(json.dumps(d))
+    _expect_refusal(toy, "cam_depth")
