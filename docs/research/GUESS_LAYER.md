@@ -34,6 +34,13 @@ those exact poses (+3 dB) and almost nothing beside them (+0.1 dB where the view
 skips (3.4 dB lost after one round without its photo). So "213 damaged cameras" is a statement about the trained poses; what the
 viewer shows beside the path is a haze seen in screenshots, which no number here measures against a photo.
 
+**G2b measured what the viewer actually SHOWS beside the path with repaint on rest (section 4b).** Blended by the reliability value,
+as the viewer did, the repaint made the shown picture 0.39 dB worse than the plain picture at the 112 held-out gap views (the repaint
+alone: 1.96 dB worse) and 0.58 dB worse than the guess layer without it. By a rule fixed before the data the viewer now repaints only
+where the faithful model has no say (reliability 0). The repaint helps where the plain picture is poor (below about 24 dB: better at
+14 of 15 views) and hurts where it is good, and the reliability value, computed from the camera position alone, cannot tell the two
+apart. At one far view the repaint scored higher than the smear while the real wall clock was gone from it.
+
 The marking is the same for every form: each pixel where the shown picture differs from the faithful one is tinted magenta with
 diagonal stripes, a readout gives the share of the view that is AI-generated, and on the filmed path nothing is generated.
 
@@ -53,6 +60,9 @@ pq-20261113-rvv found no truthful software lever above about 1 dB off the path. 
   At `r = 1` the layer is not drawn at all. Marking weight = `smoothstep(0.02, 0.10, difference to F)`.
 - Keys: `G` layer on / off, `X` marking on / off, `R` repaint on rest (with `&repaint=1`). Without `guess=` in the address nothing of
   this runs and the picture is the one drawn before this run (checked: identical frames).
+- Repaint on rest (`&repaint=1`, section 4) is asked for and shown only where `r = 0` since 14 November (section 4b). In the band
+  `0 < r < 1` the layer shows the guess model and the readout says "not used this close to the filmed path". `&repaint=band` keeps the
+  first rule (any `r < 1`) for comparison.
 - Link: `http://localhost:5391/?bundle=owner_room4_all3&guess=owner_room4_guess&tidy=0&fov=photo&pose=-0.1062%2C0.8852%2C-4.8479%2C-4.9059%2C-0.7182%2Cf`
   (the owner's couch view; add `&repaint=1` for G2).
 - Since G6 (section 5d) the bundle to open is the taught one, `guess=owner_room4_guess_taught`:
@@ -94,6 +104,8 @@ that; and a 3D model fitted to repaints that disagree averages them.
 picture is sent to a local service (`tools/guess_repaint_server.py`: loopback only, offline, nothing written to disk), repainted by
 Difix without a reference photo (one step, seed 0, work size 1024 x 576) and shown in place of G until the camera moves. Same cross-fade,
 same marking. Nothing is repainted on the filmed path (there the repaint costs 1.9 to 3.9 dB on yesterday's numbers).
+Since section 4b the request is made only where the reliability is 0; the live check and the numbers below were taken with the first
+rule (any reliability below 1).
 
 **Why no reference photo:** at far views the reference mode copies objects from the reference into the picture (an appliance on the
 clock wall; `runs/guess/owner_room4/diag/sheet_yesterday_perframe_same6.jpg`).
@@ -136,11 +148,88 @@ all 398 test cameras was scored as a file arm by the frozen evaluator.
   the switch stays an experiment; the PSNR half of the flag is not raised. Predictions: colour-fitted and raw PSNR and the marked
   share (73.9 %) inside; LPIPS outside on the coded metric; on-path worse than predicted (-4.9 dB against -1.5 to -4.5).
 - **Where it hurts:** wherever the plain model is already good. 72 of the 112 gap views have reliability below 1, so the viewer
-  would blend some repaint in there although the repaint alone is about 2 dB worse; the blended picture was not scored.
+  would blend some repaint in there although the repaint alone is about 2 dB worse; the blended picture was not scored here
+  (scored in section 4b: -0.394 dB, and the viewer no longer repaints there).
 - **Sheet looked at** (`runs/guess/owner_room4/jobs/repaint_report/report/sheet.jpg`): at four far views the smear and the black
   void become a clean kitchen and dining room with cabinets, windows and the island where the photo has them; the wall clock and
   the wall decals are gone, the table is purple, and the repaint of the FAITHFUL picture invents a dark hood-like object at two
   views. At two near-path views every column matches the photo.
+
+## 4b. G2b: what the viewer SHOWS beside the path with repaint on rest (measured on fold leave4; the viewer now repaints only where the reliability is 0)
+
+**Question.** Section 4 scored the repaint alone at the 112 gap views (-1.955 dB). The viewer never showed the repaint alone there: it
+showed `r F + (1 - r) P`. That shown picture had not been scored.
+
+**Design** (`.pq/pq-20261114-guess/DESIGN_G2B.md`, written 17:40 on 14 November, before any blended picture existed): four file arms
+built from the stored pictures of section 4, no new render and no photo read: the plain picture F · the guess blend `r F + (1 - r) G` ·
+the repaint blend `r F + (1 - r) P` (the viewer's rule until then) · a candidate, "repaint only where r = 0" (P where r = 0, the guess
+blend elsewhere). Scored by the frozen evaluator at the 112 gap views (r = 1 at 40 of them, between 0 and 1 at 48, 0 at 24) and at
+the 25 off-path views with r between 0 and 1. Rule fixed before data: change the viewer to the candidate if, on the 73 views it
+alters, it beats the repaint blend in raw PSNR with a block-bootstrap interval above 0 and its colour-fitted LPIPS interval is not
+wholly above 0. One deviation: scored on the GPU (one queue job, 215 s), not on the CPU as written (about 20 s per view there). Known
+answers passed: the plain picture as a file against the stored live arm 0.0155 dB (limit 0.02); the four arms identical where r = 1;
+the repaint blend where r = 0 equal to section 4's stored repaint (0.00000 dB).
+
+| Compared (mean of paired per-view differences [block bootstrap 95 %]) | Views | PSNR raw | PSNR colour-fitted | LPIPS colour-fitted |
+|---|---|---|---|---|
+| repaint blend (shown until 14 November) against the plain picture | 112 gap | -0.394 dB [-0.796, -0.014] | -0.174 dB [-0.426, +0.005] | +0.0017 [+0.0003, +0.0041] |
+| guess blend, no repaint, against the plain picture | 112 gap | +0.182 dB [-0.055, +0.363] | +0.213 dB [-0.025, +0.398] | -0.0030 [-0.0042, -0.0009] |
+| repaint blended in against not blended in | 112 gap | -0.576 dB [-1.033, -0.129] | -0.387 dB [-0.677, -0.194] | +0.0047 [+0.0028, +0.0064] |
+| candidate against the repaint blend | 48 gap, 0 < r < 1 | +0.602 dB [+0.144, +1.162] | +0.573 dB [+0.400, +0.807] | -0.0063 [-0.0081, -0.0048] |
+| candidate against the repaint blend | 25 off-path, 0 < r < 1 (two time blocks) | -0.129 dB [-0.445, -0.050] | -0.260 dB [-0.865, -0.109] | +0.0179 [+0.0164, +0.0241] |
+| **candidate against the repaint blend (the rule)** | **73 changed** | **+0.351 dB [+0.014, +0.963]** | +0.288 dB [-0.022, +0.660] | +0.0020 [-0.0066, +0.0108] |
+| repaint against the guess model where r = 0 (no rule attached) | 24 gap | -1.485 dB [-3.180, -1.196] | -0.658 dB [-2.787, -0.313] | +0.0094 [+0.0065, +0.0246] |
+
+Levels at the 112 gap views (PSNR raw / colour-fitted / LPIPS): plain 30.26 / 31.16 / 0.2011 · guess blend 30.44 / 31.38 / 0.1982 ·
+repaint blend 29.86 / 30.99 / 0.2029 · candidate 30.12 / 31.23 / 0.2002. Predictions written before data: six of eight inside; outside
+were the LPIPS cost of the repaint blend at gap views (+0.0017 against a predicted +0.005 to +0.02) and the 24 gap views at r = 0
+(-1.007 dB against the plain picture, predicted -3.5 to -1.5): the blend hurts less than predicted.
+
+- **What the viewer showed was 0.4 dB worse than the plain picture, not 2 dB.** The blend by reliability takes most of the repaint's
+  harm away. The guess layer without the repaint is not worse than the plain picture there (+0.182 dB).
+- **The rule fired, narrowly.** +0.351 dB with a lower bound of +0.014 dB. Looked for afterwards (`robust.txt`, post hoc, the rule is
+  not re-decided): the lower bound stays above 0 with each of 20 other bootstrap seeds (+0.002 to +0.032) and with 200,000 resamples
+  (+0.015), and leaving out any one time block keeps the mean between +0.26 and +0.52 dB. But the median difference is -0.010 dB and
+  the candidate is better at only 31 of the 73 views: a minority of views with large gains carries the mean.
+- **The two groups inside the 73 disagree.** At the 48 gap views the candidate wins on all three measures; at the 25 off-path views
+  the repaint blend wins on all three (the design's predicted ranges already had that group at or below zero: raw -0.3 to +0.1 dB,
+  colour-fitted -0.6 to 0; the rule pooled the two all the same). The gap views lie ALONG the filmed path with trained cameras
+  on both sides, and the plain model scores 30.28 dB there; the off-path views lie beside it and the plain model scores 22.71 dB, in
+  the same reliability band (kappa 0.025 to 0.075). In the whole-room viewer every filmed camera is trained, so a view with
+  reliability below 1 is always beside the path and never in a gap: the smaller group is the closer stand-in for it. The pooled rule
+  was applied as written; this is its weak point.
+- **What separates help from harm is how good the plain picture already is.** The repaint's effect per view (97 views: the 73 and
+  the 24 gap views at r = 0) by the plain model's raw PSNR at the view: below 24 dB (15 views) +0.296 dB, LPIPS -0.0211, better at
+  14 of 15 · 24 to 27 dB (17 views) -0.395 dB · 27 to 29 dB (21) -0.962 dB · 29 to 31 dB (25) -0.744 dB · above 31 dB (19) -1.064 dB.
+  The reliability value is computed from the camera position and does not know this. At the 24 gap views where it is 0 the plain
+  model still scores 27.84 dB, and the repaint, which the new rule still shows there, is 1.485 dB worse than the guess model.
+- **Pictures looked at** (`runs/guess/owner_room4/g2b_blend/sheet_gap.jpg`, `sheet_zoom.jpg`): at thumbnail size the arms look
+  alike. In native-pixel crops of two gap views of the kitchen island (plain 31.46 dB, guess blend 32.95, repaint blend 29.82) the
+  repaint adds error along nearly every object edge and nothing the eye catches at once. At the off-path view frame_01369
+  (reliability 0.02; plain 16.83 dB, guess blend 17.09, repaint blend 17.62) the plain and guess pictures are a smear with faint
+  traces of the wall clock; the repaint blend is a clean wall with window and plant in which the clock is gone and a small wall plate
+  that is not in the photo is painted. It scores higher. A higher score there is a cleaner picture, not a truer one.
+- **Viewer change** (`viewer/src/guess.ts`): with `&repaint=1` a repaint is asked for and shown only where the reliability is 0; in
+  the band the readout says "AI repaint: on, not used this close to the filmed path (showing the guess model)"; `&repaint=band` keeps
+  the first rule for comparison. Browser check with the real bundles and the service's own fake mode, expectations written before
+  the first run (`.pq/pq-20261114-guess/steps/G2B_scratch/t_g2b.mjs`): 9 of 24 checks on the viewer before the change (a request after
+  rest at reliability 0.13, 0.013 and 0.98), 25 of 25 after it: in the band no request in 9 s at rest and the shown picture equal to
+  the picture with the repaint switched off (0 of 255; the do-nothing pair 0 of 255); at reliability 0 one request and the repaint
+  shown; reliability pinned at 0.000001: dropped, no request; on a filmed camera nothing. Screenshot looked at.
+- **Independent review** (a fresh reviewer with its own code; `.pq/pq-20261114-guess/steps/REVIEW_G2B.md`): PASS-WITH-FIXES, then MERGE
+  on the fix commit. It rebuilt 12 views in all four arms (48 pictures) byte-identical to the scored files, recomputed the rule's two
+  numbers (+0.3514 dB with lower bounds +0.002 and +0.022 on its two seeds; LPIPS +0.0020 [-0.0068, +0.0110]), found the same views and
+  masks in every arm and no photo in any arm, and found the code's rule equal to the design's. Its own browser probe (key R, layer off
+  and on, window resize, reliability pinned at 0.5, 1, 0.0001 and 0) passed 21 of 22, the one miss being its own baseline read. Fixes
+  taken: the code comment now gives the median, the 31 of 73, the two groups that disagree and the caveat at reliability 0; a readout
+  nit the new rule made visible (resting in the band with the service down said "service not running") is fixed, red first (the
+  extended check 27 of 28, then 28 of 28). Its caveats stand: the design file is not in git, so only file times show it was written
+  before the scores (17:40:42 against 17:48:47); and nothing here shows that the repaint helps at reliability 0 on this fold, where it
+  is still shown: the switch stays an experiment.
+- **Merged** by the merge protocol (main = 01dc23e; commits 4ea4082, 877e640, 01dc23e; the 28 tests of `tests/test_guess_repaint_eval.py`
+  passed in the worktree, `tsc` clean, import and refusal smokes passed, seals unchanged). The same browser check against the owner's
+  live viewer after the merge: 28 of 28. Not run with the real repaint service: at reliability 0 nothing changed, and in the band the
+  picture is now exactly the one without the switch (0 of 255).
 
 ## 5. G3: route distillation (pilot)
 
@@ -369,6 +458,7 @@ and the taught views stay.
 - **Decision:** photo-focus repair is abandoned; no sampler switch is built; the taught bundle is unchanged. A rule in space (a guess
   may add matter only where no filmed camera saw empty space) is kept as an option of small expected size. The larger measured
   hazard beside the path is the repaint on rest: -1.955 dB at the same 112 views (section 4).
+  Measured next (section 4b): what the viewer showed there was -0.394 dB, and the viewer no longer repaints in that zone.
 
 ## 6. What is not claimed
 
@@ -376,6 +466,7 @@ and the taught views stay.
 - Not truth at a taught view: G6's evidence is pictures and a proxy that is partly circular, and two runs of the same recipe (G3, G6) paint different things beside the couch.
 - Not truer: no arm here has a "better" verdict (G4's gain is perceptual and colour-fitted, its raw PSNR is lower); the labels above are the report tool's. Not a Reliable View Volume: none is computed for a guess.
 - Not consistent: two rests at nearby poses are repainted independently and differ in detail.
+- Not a switch that knows where the repaint helps: it helps where the plain picture is poor and hurts where it is good, and the reliability value cannot tell the two apart (30.3 dB at gap views and 22.7 dB at off-path views in the same band). At one far view the repaint scored higher than the smear while erasing the real wall clock (G2b).
 - Not shippable: the generator's licence is research-only.
 
 ## 7. Commands
@@ -385,6 +476,7 @@ and the taught views stay.
 bash tools/guess_chain.sh all3
 # the repaint service (a job of the GPU queue; idle exit after 30 min)
 bash tools/guess_repaint.sh start | status | stop
+# in the viewer: &repaint=1 repaints the resting view only where the reliability is 0; &repaint=band = the first rule (any reliability below 1), comparison only
 # report of a scored guess arm
 python tools/guess_report.py --root ROOT --fold leave4 --cand guess --base cur@s0 --share SHARE.json --out OUT
 
