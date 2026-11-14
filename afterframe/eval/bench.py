@@ -13,19 +13,24 @@ pass rate and no grid noise.
 
 `summarize`: per (fold, arm, seed, view type) band the view count, observed share and, over the COUNTED views (the
 descriptors' counted set, `rvv.view_table` of that fold), mean observed-pixel PSNR raw / colour-fitted, mean LPIPS and the pass
-rate per tier (`rvv.passes`, frozen limits); the RVV grid of every arm (from rvv.json); the measured seed noise of each
-quantity; provenance: sha256 of every score file, the evaluator commit(s) that wrote them, and per fold the sha256 of the
-scored view list, of the fold lists, of the counted set and of the masks (reference-depth source + every view's observed-pixel
-count). A stored baseline is never rewritten (a different summary over an existing --out is refused).
+rate per variant and tier (`rvv.passes`, frozen limits; quantity pass_<variant>_d<tier>); the RVV grid of every arm (from
+rvv.json); the measured seed noise of each quantity; provenance: sha256 of every score file, the evaluator commit(s) that wrote
+them, and per fold the sha256 of the scored view list, of the fold lists, of the counted set and of the masks (reference-depth
+source + every view's observed-pixel count). A mean or pass rate is over ALL n_counted views or it is None: a counted view
+whose score is missing, null or not finite is never dropped; the band's `not_a_number` names each quantity it touches with the
+number of such views. A stored baseline is never rewritten (a different summary over an existing --out is refused).
 
 `compare --root R --baseline B.json`: B is a stored summary (or a root's rvv.json, summarised in place).
 REFUSED (exit 2, nothing compared) when the two were scored on different view lists (the scored views, the fold lists or the
 counted set of a fold, or another set of folds), different masks (reference-depth source or an observed-pixel count) or
-different evaluator commits.
-Then one line per quantity, REGRESSION or NO REGRESSION. A REGRESSION is a band mean (PSNR down / LPIPS up) or an RVV grid cell
-(down) worse by more than rvv.LARGER_SEED_SIGMAS x its measured seed noise: fold rvv.SEED_NOISE_FOLD, seeds rvv.SEED_NOISE_SEEDS,
-sample SD (bootstrap.seed_noise) of the same quantity, the largest over the faithful non-null arms with every seed in either root
-(the section-6 rule of docs/RVV_PREREG.md, applied per quantity). No measured noise -> any worsening beyond SAME_TOL counts.
+different evaluator commits, or when a compared quantity of B has a counted view with a missing / not-a-number score.
+Then one line per quantity, REGRESSION or NO REGRESSION. A REGRESSION is a band mean (PSNR down / LPIPS up), a band pass rate
+(down) or an RVV grid cell (down) worse by more than rvv.LARGER_SEED_SIGMAS x the seed noise MEASURED IN THE BASELINE: fold
+rvv.SEED_NOISE_FOLD, seeds rvv.SEED_NOISE_SEEDS, sample SD (bootstrap.seed_noise) of the same quantity, the largest over B's
+faithful non-null arms with every seed (the section-6 rule of docs/RVV_PREREG.md, applied per quantity). R's own seed noise
+never sets the floor (a worse AND unstable build would raise its own floor); it is printed beside a worse quantity as
+information. No noise measured in B -> any worsening beyond SAME_TOL counts. A quantity of R with a counted view whose score is
+missing / not a number is a REGRESSION ("score missing or not a number: N views").
 Also a regression: a band / arm / cell of B (or B's whole RVV grid) missing in R, a faithful arm of B that is a control in R, a changed view count, the
 census gate going from OK to failed, a validation status getting weaker. The grid is compared only where the census gate holds
 in both (a failed gate reports no volume). A control arm (rvv.control_reason: declared oracle / leaky, trained on test views or
@@ -42,6 +47,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -56,8 +62,9 @@ EXIT_REGRESSION, EXIT_REFUSED = 1, 2
 SAME_TOL = 1e-6
 NOISE_SIGMAS = R.LARGER_SEED_SIGMAS
 SUMMARY_KIND = "afterframe-rvv-bench-summary"
-SUMMARY_VERSION = 1
+SUMMARY_VERSION = 2                    # 2: strict means + not_a_number, pass-rate noise (a v1 summary may hold a NaN-dropped mean)
 BAND_METRICS = ("psnr_colour", "psnr_raw", "lpips_colour", "lpips_raw")      # PSNR: higher is better; LPIPS: lower is better
+PASS_KEYS = tuple(f"pass_{v}_d{t:g}" for v in R.VARIANTS for t in R.TIERS_DB)  # pass rates: higher is better
 STATUS_RANK = {"validated": 2, "not validated": 1, "no claim": 0}
 
 
@@ -113,10 +120,34 @@ def _kind(arm, info) -> str:
     return "control" if R.control_reason(info.get(arm)) else "faithful"
 
 
-def _mean(x):
-    x = np.asarray([np.nan if v is None else v for v in x], dtype=np.float64)
-    x = x[np.isfinite(x)]
-    return float(x.mean()) if x.size else None
+def _strict_mean(x) -> tuple:
+    """(mean over ALL values, number of missing / null / non-finite values). Any such value -> (None, n): never dropped."""
+    x = np.asarray([np.nan if v is None else v for v in x], dtype=np.float64).reshape(-1)
+    n_bad = int(np.count_nonzero(~np.isfinite(x)))
+    if n_bad or not x.size:
+        return None, n_bad
+    return float(x.mean()), 0
+
+
+def _bad(x) -> bool:
+    """A value present but not a finite number (NaN / inf). None is 'n/a', handled by the caller."""
+    return x is not None and not (isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x))
+
+
+def band_values(b) -> dict:
+    """{quantity: value} of a band: the BAND_METRICS means and, with limits, the pass rate per variant and tier (PASS_KEYS;
+    None where it was not computed)."""
+    out = {k: b.get(k) for k in BAND_METRICS if k in b}
+    if "pass" in b:
+        for v in R.VARIANTS:
+            p = b["pass"].get(v) or {}
+            for t in R.TIERS_DB:
+                out[f"pass_{v}_d{t:g}"] = p.get(f"d{t:g}")
+    return out
+
+
+def _higher_better(k) -> bool:
+    return k.startswith(("psnr", "pass"))
 
 
 def _pass_rates(psnr, lpips, lim) -> dict:
@@ -133,7 +164,10 @@ def _pass_rates(psnr, lpips, lim) -> dict:
 def band_table(rows, desc, lim, info) -> dict:
     """{"fold|arm|sK|view_type": band}: n score rows and their mean observed share; over the counted views the mean of each
     BAND_METRICS column and, with limits, the pass rate per variant and tier (rvv.passes). Counted views: the descriptors' set of
-    that fold (rvv.view_table, folds=(fold,)); a fold without descriptors: score rows with observed share >= rvv.COVERAGE_MIN."""
+    that fold (rvv.view_table, folds=(fold,)); a fold without descriptors: score rows with observed share >= rvv.COVERAGE_MIN.
+    Every mean and pass rate is over all n_counted views or None; `not_a_number` = {quantity: number of counted views whose
+    score is missing / null / not finite} for each quantity such a view touches (a pass rate needs that variant's PSNR and
+    LPIPS), {} when every counted score is a number."""
     out = {}
     dfolds = {k[0] for k in desc}
     for arm, seed in sorted({(r["arm"], int(r["seed"])) for r in rows}):
@@ -150,7 +184,7 @@ def band_table(rows, desc, lim, info) -> dict:
             for vtype in sorted({str(r["view_type"]) for r in rf}):
                 g = [r for r in rf if str(r["view_type"]) == vtype]
                 b = {"fold": fold, "arm": arm, "seed": seed, "view_type": vtype, "kind": kind, "n": len(g),
-                     "observed_share": _mean([r["observed_share"] for r in g]),
+                     "observed_share": _strict_mean([r["observed_share"] for r in g])[0],
                      "counted_by": "descriptors" if fold in dfolds else "rows"}
                 if fold in dfolds and vt is None:
                     b["not_counted"] = err
@@ -163,27 +197,38 @@ def band_table(rows, desc, lim, info) -> dict:
                     c = [r for r in g if r["observed_share"] >= R.COVERAGE_MIN]
                     cols = {k: np.array([np.nan if r.get(k) is None else r[k] for r in c], dtype=np.float64) for k in BAND_METRICS}
                 b["n_counted"] = int(len(cols[BAND_METRICS[0]]))
+                bad = {}
                 for k in BAND_METRICS:
-                    b[k] = _mean(cols[k])
+                    b[k], nb = _strict_mean(cols[k])
+                    if nb:
+                        bad[k] = nb
                 if lim is not None:
                     b["pass"] = _pass_rates({v: cols[f"psnr_{v}"] for v in R.VARIANTS}, {v: cols[f"lpips_{v}"] for v in R.VARIANTS},
                                             lim)
+                    for v in R.VARIANTS:
+                        nb = int(np.count_nonzero(~(np.isfinite(cols[f"psnr_{v}"]) & np.isfinite(cols[f"lpips_{v}"]))))
+                        if nb:                                     # rvv.passes refuses NaN; an inf would pass: never counted
+                            b["pass"][v] = {"not_computed": f"score missing or not a number: {nb} views"}
+                            bad.update({f"pass_{v}_d{t:g}": nb for t in R.TIERS_DB})
+                b["not_a_number"] = bad
                 out[f"{fold}|{arm}|s{seed}|{vtype}"] = b
     return out
 
 
 def band_noise(bands, noise_arms) -> dict:
-    """{view_type: {metric: {"value", "by_arm"}}}: per arm in `noise_arms` with a band on SEED_NOISE_FOLD for every seed in
-    SEED_NOISE_SEEDS, bootstrap.seed_noise (sample SD, ddof 1) of the band mean over those seeds; the largest over the arms
-    (rvv.seed_noise's rule, per quantity). value None = not measured."""
+    """{view_type: {quantity: {"value", "by_arm"}}}: per arm in `noise_arms` with a band on SEED_NOISE_FOLD for every seed in
+    SEED_NOISE_SEEDS, bootstrap.seed_noise (sample SD, ddof 1) of the band quantity (each BAND_METRICS mean, each pass rate of
+    PASS_KEYS when the bands hold them) over those seeds; the largest over the arms (rvv.seed_noise's rule, per quantity).
+    value None = not measured."""
     f = R.SEED_NOISE_FOLD
     out = {}
+    keys = [k for k in BAND_METRICS + PASS_KEYS if any(k in band_values(b) for b in bands.values())]
     for vtype in sorted({b["view_type"] for b in bands.values()}):
         out[vtype] = {}
-        for k in BAND_METRICS:
+        for k in keys:
             sds = {}
             for arm in noise_arms:
-                vals = [(bands.get(f"{f}|{arm}|s{s}|{vtype}") or {}).get(k) for s in R.SEED_NOISE_SEEDS]
+                vals = [band_values(bands.get(f"{f}|{arm}|s{s}|{vtype}") or {}).get(k) for s in R.SEED_NOISE_SEEDS]
                 if all(v is not None for v in vals):
                     sds[arm] = BS.seed_noise(vals)
             out[vtype][k] = {"value": max(sds.values()) if sds else None, "by_arm": sds}
@@ -332,13 +377,22 @@ def _fmt(x):
     return "n/a" if x is None else f"{x:.4g}"
 
 
-def _floor(a, b):
-    v = [x for x in (a, b) if x is not None]
-    return max(v) if v else None
+def _baseline_not_a_number(base, ctrl) -> list:
+    """Compared quantities of the baseline with a counted view whose score is missing / not a number (a refusal: the baseline
+    cannot say what the new root has to beat). Control arms never enter the comparison, so they never refuse."""
+    out = []
+    for key, b in sorted(base["bands"].items()):
+        if b["arm"] in ctrl:
+            continue
+        for k, n in sorted((b.get("not_a_number") or {}).items()):
+            out.append(f"band {key} {k}: score missing or not a number: {n} views")
+    return out
 
 
 def compare(cur, base) -> tuple:
-    """(regression lines, no-regression lines, notes). Refused (raised) when `refusals` names anything. Rules: module docstring."""
+    """(regression lines, no-regression lines, notes). Refused (raised) when `refusals` names anything or a compared quantity of
+    the baseline has a missing / not-a-number score. The floor of every quantity is the BASELINE's measured seed noise only;
+    the new root's own noise is printed beside a worse quantity, never used. Rules: module docstring."""
     why = refusals(cur, base)
     if why:
         raise Refused("not comparable, scored on different inputs: " + "; ".join(why))
@@ -358,29 +412,42 @@ def compare(cur, base) -> tuple:
             reg.append(f"REGRESSION    arm {arm}: faithful in the baseline, a control now ({cur['controls'][arm]}): its figures are gone")
         else:
             notes.append(f"NOT COMPARED arm {arm}: a control in {'the baseline' if arm in base['controls'] else 'this root'}")
+    nan_base = _baseline_not_a_number(base, ctrl)
+    if nan_base:
+        raise Refused(f"the baseline has {len(nan_base)} compared quantit{'y' if len(nan_base) == 1 else 'ies'} with a counted view "
+                      "whose score is missing or not a number (nothing is dropped silently): " + "; ".join(nan_base[:6])
+                      + ("; ..." if len(nan_base) > 6 else ""))
 
-    def judge(name, b, c, noise, higher_better):
+    def judge(name, b, c, noise, higher_better, own=None):
+        """noise = the baseline's measured seed noise (the floor); own = this root's, printed as information only."""
+        if _bad(b) or _bad(noise):
+            raise Refused(f"the baseline's {name} is not a number ({b!r}, seed noise {noise!r})")
         if b is None and c is None:
             return
         if b is None:
             notes.append(f"NOTE {name}: n/a in the baseline, {_fmt(c)} now")
             return
+        if _bad(c):
+            reg.append(f"REGRESSION    {name}: {_fmt(b)} -> {c!r} (score missing or not a number)")
+            return
         if c is None:
             reg.append(f"REGRESSION    {name}: {_fmt(b)} -> n/a")
             return
         d = (b - c) if higher_better else (c - b)                        # > 0 = worse
+        info = "" if own is None else f"; this root's own seed noise {_fmt(own)}, not used"
         if abs(c - b) <= SAME_TOL:
             ok.append(f"NO REGRESSION {name}: {_fmt(b)} -> {_fmt(c)} (same)")
         elif d < 0:
             ok.append(f"NO REGRESSION {name}: {_fmt(b)} -> {_fmt(c)} (better by {_fmt(-d)})")
         elif noise is None:
-            reg.append(f"REGRESSION    {name}: {_fmt(b)} -> {_fmt(c)} (worse by {_fmt(d)}; seed noise not measured, any worsening "
-                       f"beyond {SAME_TOL:g} counts)")
+            reg.append(f"REGRESSION    {name}: {_fmt(b)} -> {_fmt(c)} (worse by {_fmt(d)}; seed noise not measured in the baseline, "
+                       f"any worsening beyond {SAME_TOL:g} counts{info})")
         elif d > NOISE_SIGMAS * noise:
-            reg.append(f"REGRESSION    {name}: {_fmt(b)} -> {_fmt(c)} (worse by {_fmt(d)} > {NOISE_SIGMAS:g} x seed noise {_fmt(noise)})")
+            reg.append(f"REGRESSION    {name}: {_fmt(b)} -> {_fmt(c)} (worse by {_fmt(d)} > {NOISE_SIGMAS:g} x seed noise {_fmt(noise)} "
+                       f"of the baseline{info})")
         else:
             ok.append(f"NO REGRESSION {name}: {_fmt(b)} -> {_fmt(c)} (worse by {_fmt(d)}, within {NOISE_SIGMAS:g} x seed noise "
-                      f"{_fmt(noise)})")
+                      f"{_fmt(noise)} of the baseline{info})")
 
     def bnoise(s, vtype, k):
         return (((s.get("band_noise") or {}).get(vtype) or {}).get(k) or {}).get("value")
@@ -393,15 +460,21 @@ def compare(cur, base) -> tuple:
             reg.append(f"REGRESSION    band {key}: in the baseline, missing now")
             continue
         if b is None:
-            notes.append(f"NOTE new band {key}")
+            nan_c = c.get("not_a_number") or {}
+            notes.append(f"NOTE new band {key}" + (f" (score missing or not a number: {max(nan_c.values())} views)" if nan_c else ""))
             continue
         if b.get("n_counted") != c.get("n_counted") or b["n"] != c["n"]:
             reg.append(f"REGRESSION    band {key}: view count changed (n {b['n']} -> {c['n']}, counted {b.get('n_counted')} -> "
                        f"{c.get('n_counted')}): not the same views")
             continue
-        for k in BAND_METRICS:
-            judge(f"band {key} {k}", b.get(k), c.get(k), _floor(bnoise(cur, c["view_type"], k), bnoise(base, c["view_type"], k)),
-                  k.startswith("psnr"))
+        bv, cv, nan_c = band_values(b), band_values(c), c.get("not_a_number") or {}
+        for k in [k for k in BAND_METRICS + PASS_KEYS if k in bv or k in cv]:
+            if nan_c.get(k):
+                reg.append(f"REGRESSION    band {key} {k}: {_fmt(bv.get(k))} -> n/a (score missing or not a number: {nan_c[k]} views "
+                           f"of {c.get('n_counted')} counted)")
+                continue
+            judge(f"band {key} {k}", bv.get(k), cv.get(k), bnoise(base, c["view_type"], k), _higher_better(k),
+                  own=bnoise(cur, c["view_type"], k))
     if base["grid"] is not None and cur["grid"] is None:
         reg.append("REGRESSION    RVV grid: in the baseline, no rvv.json under this root (run `rvv limits` and `rvv table`)")
     elif base["grid"] is None:
@@ -431,8 +504,8 @@ def compare(cur, base) -> tuple:
                 else:
                     ok.append(f"NO REGRESSION RVV {key}: {b['status']} -> {c['status']}")
                 continue
-            judge(f"RVV {key} units3", b["rvv_units3"], c["rvv_units3"], _floor(gnoise(cur, f"{var}|{cell}"),
-                                                                                 gnoise(base, f"{var}|{cell}")), True)
+            judge(f"RVV {key} units3", b["rvv_units3"], c["rvv_units3"], gnoise(base, f"{var}|{cell}"), True,
+                  own=gnoise(cur, f"{var}|{cell}"))
     return reg, ok, notes
 
 
