@@ -11,9 +11,23 @@ Reads ROOT/<fold>/score/scores.json + views.json as `holdout score` writes them,
  primary fold · 9 sigma = sqrt(mean of the seed variances of every arm with seeds 0, 1, 2) · 10 label = bootstrap.verdict, then
  the fold-sign step · 12 BETTER / SAME / WORSE for `rvv compare --primary-verdict`.
 
+Narrowings of steps/VERDICT_RULE_ADDENDUM.md (each makes a binding label harder to get, never easier):
+ A a binding label (the `VERDICT:` line, rule 12's mapping and `integration_primary`) exists only on the rule's own settings:
+   two different arm names without a seed suffix · primary fold leave4 · confirmation folds exactly leave2 and leave3 (any
+   order) · 10,000 draws · generator seed 0 · no --noise-arm. Any other setting is refused (exit 2) unless --diagnostic is
+   given; then the last text line is `DIAGNOSTIC (off-rule: <what differs>): <label>` and both mappings are null.
+ B NAME@sK only for the A/A control (the SAME arm name, two different seeds); its line is `CONTROL (A/A): <label>`, mappings
+   null. Seed suffixes on two different arms, on one side only or with one seed twice are refused, also with --diagnostic.
+ C `floor`, `N0`, `N1`, `N1x4` and every `check_*` label (with or without a seed suffix) are refused as candidate, base or
+   noise arm.
+ D sigma = the larger of the compared arms' value and the value pooled with the noise arms: a noise arm only raises it.
+ E integration_primary: BETTER only for "better"; MIXED for every "mixed (...)" (prefix or not); WORSE for "worse" /
+   "underpowered: worse"; NOT BETTER for everything else.
+
 Arm and seed of a label come from `rvv.load_rows` (NAME@sK, else the run's recorded seed, else 0); controls from
 `rvv.control_reason`. Exit 0 for every label (also "no verdict (...)"); exit 2 with a first line "REFUSED: ..." and nothing
-written for a control arm, differing view sets, or inputs that disagree with each other."""
+written for a control arm, a name that is not an arm, a seed suffix outside the A/A control, off-rule settings without
+--diagnostic, differing view sets, or inputs that disagree with each other."""
 from __future__ import annotations
 
 import argparse
@@ -34,6 +48,14 @@ VARIANTS = (HEADLINE, "raw", "colour")
 NOISE_SEEDS = (0, 1, 2)
 CONFIRM_SEED = 0
 TAG = "one room: descriptive"
+# Addendum A: the only settings on which a label binds.
+RULE_PRIMARY = "leave4"
+RULE_CONFIRM = ("leave2", "leave3")
+RULE_N_BOOT = 10000
+RULE_SEED = 0
+# Addendum C: do-nothing baselines and checks of `holdout score`; never a candidate, base or noise arm.
+NULL_NAMES = ("floor", "N0", "N1", "N1x4")
+CHECK_PREFIX = "check_"
 
 
 class Refused(Exception):
@@ -107,7 +129,25 @@ def rvv_primary(label: str) -> str:
     return "SAME"
 
 
+def integration_primary(label: str) -> str:
+    """Addendum E: the value the judge brief's integration rule reads. BETTER only for the exact label "better"."""
+    if label == "better":
+        return "BETTER"
+    if label in ("worse", "underpowered: worse"):
+        return "WORSE"
+    core = label[len("underpowered: "):] if label.startswith("underpowered: ") else label
+    if core.startswith("mixed (") and core.endswith(")"):
+        return "MIXED"
+    return "NOT BETTER"
+
+
 # ------------------------------------------------------------------------------------------------ inputs
+def refuse_not_an_arm(spec, role):
+    """Addendum C: a null or check name (seed suffix stripped) is never an arm."""
+    s = str(spec).strip()
+    nm = s.rsplit("@s", 1)[0] if "@s" in s else s
+    if nm in NULL_NAMES or nm.startswith(CHECK_PREFIX):
+        raise Refused(f"{s!r} ({role}): {nm!r} is a do-nothing baseline or a check, not an arm")
 def parse_spec(spec: str):
     """'NAME' -> (NAME, None) = every seed; 'NAME@sK' -> (NAME, K)."""
     spec = str(spec).strip()
@@ -310,21 +350,59 @@ def supplementary(F, cl, bl, n, seed) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------ the driver
-def evaluate(root, cand, base, *, primary_fold="leave4", confirm_folds=("leave2", "leave3"), noise_arms=(), n_boot=10000,
-             seed=0, rule=None) -> dict:
-    """-> the result dict (label, rvv_primary_verdict, every number printed). Raises Refused."""
+def off_rule_items(cname, bname, aa, primary_fold, confirm, noise, n_boot, seed) -> list:
+    """Addendum A: every setting that differs from the rule's own (the A/A control is listed apart by the caller)."""
+    off = []
+    if primary_fold != RULE_PRIMARY:
+        off.append(f"primary fold {primary_fold} (rule {RULE_PRIMARY})")
+    if list(confirm) != list(RULE_CONFIRM):
+        off.append(f"confirmation folds {', '.join(confirm) or 'none'} (rule {', '.join(RULE_CONFIRM)})")
+    if int(n_boot) != RULE_N_BOOT:
+        off.append(f"draws {int(n_boot)} (rule {RULE_N_BOOT})")
+    if int(seed) != RULE_SEED:
+        off.append(f"generator seed {int(seed)} (rule {RULE_SEED})")
+    off += [f"noise arm {a} (rule none)" for a in noise]
+    if cname == bname and not aa:
+        off.append(f"same arm {cname} on both sides (rule two different arms)")
+    return off
+
+
+def evaluate(root, cand, base, *, primary_fold=RULE_PRIMARY, confirm_folds=RULE_CONFIRM, noise_arms=(), n_boot=RULE_N_BOOT,
+             seed=RULE_SEED, rule=None, diagnostic=False) -> dict:
+    """-> the result dict (label, binding, run_kind, off_rule, both mappings, every number printed). Raises Refused."""
+    for spec, role in [(cand, "candidate"), (base, "base")] + [(a, "noise arm") for a in noise_arms]:
+        refuse_not_an_arm(spec, role)                       # addendum C, before any other reading of the names
     cname, cseed = parse_spec(cand)
     bname, bseed = parse_spec(base)
+    aa = False
+    if cseed is not None or bseed is not None:              # addendum B: seed suffixes are for the A/A control only
+        if cseed is None or bseed is None or cname != bname or cseed == bseed:
+            raise Refused(f"--cand {cand} --base {base}: a seed suffix is accepted only for the A/A control (the same arm "
+                          "name with two different seeds on both sides); no seed picking, also not with --diagnostic")
+        aa = True
     noise = []
     for a in noise_arms:
         nm, s = parse_spec(a)
         if s is not None:
             raise Refused(f"--noise-arm {a!r}: a noise arm is an arm NAME (its seeds 0, 1, 2 are read), not a label")
         noise.append(nm)
+    if int(n_boot) < 1:
+        raise Refused(f"--n-boot {n_boot}: need at least one draw")
     confirm = [f for f in confirm_folds if f]
     folds = [primary_fold] + confirm
     if len(set(folds)) != len(folds):
         raise Refused(f"a fold named twice among primary + confirmation folds: {folds}")
+    if len(confirm) == len(RULE_CONFIRM) and set(confirm) == set(RULE_CONFIRM):
+        confirm = list(RULE_CONFIRM)                        # the rule's two folds in any order are the rule
+        folds = [primary_fold] + confirm
+    off = off_rule_items(cname, bname, aa, primary_fold, confirm, noise, n_boot, seed)
+    if off and not diagnostic:
+        raise Refused(f"off-rule settings ({'; '.join(off)}): a binding verdict exists only on the rule's own settings "
+                      "(steps/VERDICT_RULE_ADDENDUM.md A); pass --diagnostic for a non-binding run")
+    off_rule = ([f"A/A control {cand} vs {base}"] if aa else []) + off
+    if diagnostic and not off_rule:
+        off_rule = ["--diagnostic asked on the rule's own settings"]
+    run_kind = "verdict" if not off_rule else ("control" if aa and not off and not diagnostic else "diagnostic")
     rule_info = None
     if rule is not None:
         if not Path(rule).is_file():
@@ -333,9 +411,11 @@ def evaluate(root, cand, base, *, primary_fold="leave4", confirm_folds=("leave2"
     involved = list(dict.fromkeys([cname, bname] + noise))
     res = {"tool": "afterframe.eval.holdout_verdict", "cand": cand, "base": base, "primary_fold": primary_fold,
            "confirm_folds": confirm, "noise_arms": noise, "variant": HEADLINE, "n_boot": int(n_boot), "boot_seed": int(seed),
-           "tag": TAG, "rule": rule_info, "inputs": [], "evaluator": {}, "nudge": {}, "seeds_used": {}, "folds": {},
+           "tag": TAG, "rule": rule_info, "binding": run_kind == "verdict", "run_kind": run_kind, "off_rule": off_rule,
+           "inputs": [], "evaluator": {}, "nudge": {}, "seeds_used": {}, "folds": {},
            "primary": None, "onpath_guard": None, "lpips_diff": None, "seed_values": {}, "seed_sd": {}, "sigma": None,
-           "two_sigma": None, "l0": None, "fold_sign": None, "supplementary": {}, "label": None, "rvv_primary_verdict": None}
+           "sigma_compared": None, "sigma_pooled": None, "two_sigma": None, "l0": None, "fold_sign": None,
+           "supplementary": {}, "label": None, "rvv_primary_verdict": None, "integration_primary": None}
 
     Fs = {}
     for f in folds:
@@ -387,7 +467,9 @@ def evaluate(root, cand, base, *, primary_fold="leave4", confirm_folds=("leave2"
         _compute(res, Fs, used, folds, primary_fold, confirm, involved, n_boot, seed)
     except NoVerdict as e:
         res["label"] = f"no verdict ({e})"
-    res["rvv_primary_verdict"] = rvv_primary(res["label"])
+    if res["binding"]:                                      # addendum A / B: no mapping off the rule's own settings
+        res["rvv_primary_verdict"] = rvv_primary(res["label"])
+        res["integration_primary"] = integration_primary(res["label"])
     return res
 
 
@@ -438,10 +520,15 @@ def _compute(res, Fs, used, folds, primary_fold, confirm, involved, n_boot, seed
             vals.append(x)
         per_arm[a] = vals
     res["seed_values"] = per_arm
-    sigma, sds = seed_sigma(per_arm)
+    compared = list(dict.fromkeys([parse_spec(res["cand"])[0], parse_spec(res["base"])[0]]))
+    s_cmp, _ = seed_sigma({a: per_arm[a] for a in compared})
+    s_pool, sds = seed_sigma(per_arm)
     res["seed_sd"] = sds
-    if sigma is None:
+    res["sigma_compared"], res["sigma_pooled"] = s_cmp, s_pool
+    have = [x for x in (s_cmp, s_pool) if x is not None]
+    if not have:
         raise NoVerdict("no seed noise")
+    sigma = max(have)                                       # addendum D: a noise arm can only raise sigma
     res["sigma"], res["two_sigma"] = sigma, B.SEED_SIGMAS * sigma
     ld = res["lpips_diff"][HEADLINE]
     l0 = B.verdict(brs[(primary_fold, "off")], g, ld, sigma)
@@ -456,10 +543,24 @@ def _f(x, fmt="{:+.3f}"):
     return "n/a" if x is None or (isinstance(x, float) and not math.isfinite(x)) else fmt.format(x)
 
 
+def final_line(res) -> str:
+    """Addendum A / B: `VERDICT:` only on the rule's own settings; otherwise a CONTROL (A/A) or DIAGNOSTIC line."""
+    if res["binding"]:
+        return f"VERDICT: {res['label']} ({TAG})"
+    if res["run_kind"] == "control":
+        return f"CONTROL (A/A): {res['label']}"
+    return f"DIAGNOSTIC (off-rule: {'; '.join(res['off_rule'])}): {res['label']}"
+
+
 def report(res) -> list:
     L = [f"holdout_verdict: candidate {res['cand']} vs base {res['base']} | primary fold {res['primary_fold']} | confirmation "
          f"{', '.join(res['confirm_folds']) or '(none)'} (seed {CONFIRM_SEED}) | variant {HEADLINE} decides, raw and colour "
-         f"beside | {TAG}"]
+         f"beside | {res['n_boot']} draws, generator seed {res['boot_seed']} | {TAG}"]
+    if res["binding"]:
+        L.append("run kind: binding (the rule's own settings, steps/VERDICT_RULE_ADDENDUM.md A)")
+    else:
+        L.append(f"run kind: {'A/A control' if res['run_kind'] == 'control' else 'diagnostic'}, NON-BINDING "
+                 f"({'; '.join(res['off_rule'])}); rule 12 and integration mappings null")
     if res["seeds_used"]:
         L.append("seeds used: " + "; ".join(f"{f} cand {s['cand']} base {s['base']}" for f, s in res["seeds_used"].items()))
     if res["folds"]:
@@ -488,7 +589,8 @@ def report(res) -> list:
         sd = ", ".join(f"{a} sd {_f(res['seed_sd'][a], '{:.4f}')}" if a in res["seed_sd"] else f"{a} sd n/a (not seeds 0, 1, 2)"
                        for a in res["seed_values"])
         L.append(f"seed noise (fold {res['primary_fold']}, seeds 0 1 2, refined primary scene means): sigma "
-                 f"{_f(res['sigma'], '{:.4f}')} dB, 2 sigma {_f(res['two_sigma'], '{:.4f}')}; {sd}")
+                 f"{_f(res['sigma'], '{:.4f}')} dB, 2 sigma {_f(res['two_sigma'], '{:.4f}')} (larger of compared arms "
+                 f"{_f(res['sigma_compared'], '{:.4f}')} and pooled {_f(res['sigma_pooled'], '{:.4f}')}); {sd}")
     if res["l0"] is not None:
         L.append(f"L0 = bootstrap.verdict: row {res['l0']['row']} \"{res['l0']['verdict']}\"; checks {res['l0']['checks']}")
     fs = res["fold_sign"]
@@ -503,7 +605,10 @@ def report(res) -> list:
         L.append(f"supplementary, never a label ({f}, observed mask, views.json colour): "
                  + "; ".join(f"{k} {_f(s['gain_colour'])} [{_f(s['lo'])}, {_f(s['hi'])}] n {s['n_views']} b {s['n_blocks']}"
                              f" raw {_f(s['gain_raw'])} lpips {_f(s['lpips_colour_diff'], '{:+.4f}')}" for k, s in sup.items()))
-    L.append(f"rule 12: \"{res['label']}\" -> rvv compare --primary-verdict {res['rvv_primary_verdict']}")
+    if res["binding"]:
+        L.append(f"rule 12: \"{res['label']}\" -> rvv compare --primary-verdict {res['rvv_primary_verdict']}")
+    else:
+        L.append(f"rule 12: \"{res['label']}\" -> no mapping (non-binding {res['run_kind']} run)")
     return L
 
 
@@ -524,13 +629,17 @@ def _clean(x):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m afterframe.eval.holdout_verdict", description=__doc__.split("\n")[0])
     ap.add_argument("--root", required=True)
-    ap.add_argument("--cand", required=True, help="NAME (every seed) or NAME@sK (one seed)")
-    ap.add_argument("--base", required=True, help="NAME (every seed) or NAME@sK (one seed)")
-    ap.add_argument("--primary-fold", default="leave4")
-    ap.add_argument("--confirm-folds", default="leave2,leave3", help='comma-separated; "" = none')
-    ap.add_argument("--noise-arm", action="append", default=[], help="another faithful arm whose seeds 0, 1, 2 enter sigma")
-    ap.add_argument("--n-boot", type=int, default=10000)
-    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--cand", required=True, help="NAME (every seed); NAME@sK only for the A/A control (same NAME as --base)")
+    ap.add_argument("--base", required=True, help="NAME (every seed); NAME@sK only for the A/A control (same NAME as --cand)")
+    ap.add_argument("--primary-fold", default=RULE_PRIMARY, help="off the rule unless leave4: needs --diagnostic")
+    ap.add_argument("--confirm-folds", default=",".join(RULE_CONFIRM),
+                    help='comma-separated; "" = none; anything but leave2 + leave3 needs --diagnostic')
+    ap.add_argument("--noise-arm", action="append", default=[],
+                    help="another faithful arm whose seeds 0, 1, 2 may raise sigma (never lower it); needs --diagnostic")
+    ap.add_argument("--n-boot", type=int, default=RULE_N_BOOT, help="off the rule unless 10000: needs --diagnostic")
+    ap.add_argument("--seed", type=int, default=RULE_SEED, help="off the rule unless 0: needs --diagnostic")
+    ap.add_argument("--diagnostic", action="store_true",
+                    help="allow off-rule settings; the output is then a non-binding DIAGNOSTIC line, both mappings null")
     ap.add_argument("--rule", default=None)
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
@@ -539,19 +648,22 @@ def main(argv=None) -> int:
             raise Refused(f"--out {a.out} exists: never overwritten")
         res = evaluate(a.root, a.cand, a.base, primary_fold=a.primary_fold,
                        confirm_folds=[f.strip() for f in a.confirm_folds.split(",") if f.strip()],
-                       noise_arms=a.noise_arm, n_boot=a.n_boot, seed=a.seed, rule=a.rule)
+                       noise_arms=a.noise_arm, n_boot=a.n_boot, seed=a.seed, rule=a.rule, diagnostic=a.diagnostic)
     except Refused as e:
         msg = str(e)
         print(msg if msg.startswith("REFUSED:") else f"REFUSED: {msg}")
         return 2
     lines = report(res)
-    vline = f"VERDICT: {res['label']} ({TAG})"
+    if res["binding"]:
+        lines.append(f"INTEGRATION: primary = {res['integration_primary']}")
+    fline = final_line(res)
     res["printed"] = lines
-    res["verdict_line"] = vline
+    res["final_line"] = fline
+    res["verdict_line"] = fline if res["binding"] else None
     js = json.dumps(_clean(res), allow_nan=False, separators=(",", ":"))
     for ln in lines:
         print(ln)
-    print(vline)
+    print(fline)
     print(js)
     if a.out is not None:
         with open(a.out, "x") as fh:
