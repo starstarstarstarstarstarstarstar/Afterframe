@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-14 14:35 — run pq-20261114-guess in progress: route guess models measured (closer in structure, not in raw colour); start at `docs/research/GUESS_LAYER.md`.
+**Last updated:** 2026-11-14 15:45 — run pq-20261114-guess: five forms of the labelled AI guess measured; blind route models failed (G5), repaint on rest merged, live and measured; start at `docs/research/GUESS_LAYER.md` section 0.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -360,6 +360,36 @@ instead of inventing it, and a benchmark ("OffPath") plus a written report of wh
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
 
+## Current state (2026-11-14 15:45 — RUN pq-20261114-guess: all five forms of the labelled AI guess are MEASURED; blind route models failed (G5); repaint on rest is merged, live and measured (G2); START HERE: `docs/research/GUESS_LAYER.md` section 0, then `.pq/pq-20261114-guess/LOG_DRAFT.md`)
+- **Loop** (owner, 13:40: "i want you to /loop on what you will do next"): one step per iteration, each brought to a number plus pictures that were
+  looked at. Everything generated is a SEPARATE, LABELLED layer ("plausible, unverified"); never in the faithful bundle, tables, verdict or RVV.
+- **Same 200 held-out views of fold leave4, against the plain model (PSNR raw | colour-fitted | LPIPS colour-fitted):**
+  G1 near-path guess model +0.05 | +0.36 [+0.19, +0.46] | -0.008 · G2 repaint on rest +0.12 [-0.08, +0.29] | +0.78 [+0.43, +1.12] | -0.014 ·
+  G4 routes aimed at the test camera spots (pose-leaky) -0.26 | +0.97 [+0.47, +1.37] | -0.037 · G5 blind routes with 111 / 504 repaints
+  -0.32 [-0.50, -0.18] / -0.29 [-0.47, -0.07] | +0.33 / +0.25 | -0.010 / -0.011.
+  **Reading:** a guess helps when it is made FOR the view being looked at; made blind in advance it does not. No form gains more than 0.12 dB in raw
+  colour, and every form that cleans the picture erases small real things (the wall clock, the decals).
+- **G5 (done 15:39):** routes drawn by rule and seed from the TRAINING cameras alone; design and prediction before data; independent leak review clean
+  (317 draws replayed, poses equal to 4e-15; one blocker in the report code, fixed before any render); flags (a) and (c) raised; sheet looked at: the
+  blind models look like the plain model with the black void greyed. Caveat written before data: the free-space test keeps blind cameras away from
+  where the left-out clip stood, so this says "this rule at this budget fails", not why. **Decision: no blind whole-room route bundle.**
+- **G2 merged (main = 46b1bc2 + the docs / card commit):** service `tools/guess_repaint.sh start|stop|status` (a job of the GPU queue, never pauses
+  it), viewer `?guess=NAME&repaint=1` (key R), scoring `tools/guess_repaint_eval.py`; 151 guess tests passed, `tsc` clean. Live with the real service:
+  the couch view is repainted 818 ms after the camera stops, 93 % marked, 56.9 fps; nothing is sent on the filmed path. Measured (989 GPU-s): numbers
+  above; the report printed NO READING by its own rule (its 8-bit file check missed the LPIPS tolerance, 0.0022 to 0.0026 against 0.002; the rule was
+  left alone, the numbers are descriptive) and flag (a) is raised (LPIPS -0.0136 short of the -0.015 line): the switch stays an experiment. It hurts
+  where the plain model is good: gap views -1.95 dB raw, on the path -4.92 dB (never shown).
+- **Seen, not fixed:** the viewer blends some repaint in at 72 of 112 gap views (the repaint alone is about 2 dB worse there; the blend was not scored) ·
+  toggling only the marking sends the same picture again · G3's route model lost 2.26 dB at one of four filmed cameras (all-camera check not run).
+- **GPU:** 7,445 s of the run's 10,800 used. Queue idle, repaint service stopped, no Python process on the card (checked 15:42).
+- **Link (couch view: route guess, plus repaint on rest once `bash tools/guess_repaint.sh start` runs):**
+  `http://localhost:5391/?bundle=owner_room4_all3&guess=owner_room4_guess_route&repaint=1&tidy=0&fov=photo&pose=-0.1062%2C0.8852%2C-4.8479%2C-4.9059%2C-0.7182%2Cf`
+- **Not merged:** `rvv-imp-reset` d9ca802 · `rvv-eval-fast` 14cdba9. Merged branches `guess-repaint-{svc,eval,view}` still have worktrees under `.pq/wt/`.
+- **Next (take 1):** (1) G6 "teach saved views": routes to the views the owner saves in the viewer, distilled into the whole-room guess model and
+  shown there (G4 is the measured basis: +1.07 dB colour-fitted at aimed views, +0.86 at unaimed views of the same area); verify at the couch view
+  and two more far views, measure the damage over ALL filmed cameras in the same job. (2) Stop the repaint blending in at gap views, or score the
+  blend. (3) Close-out: `LOG_DRAFT.md` into `docs/research/LOG.md`, wiki log.
+
 ## Current state (2026-11-14 13:50 — RUN pq-20261114-guess IN PROGRESS: the owner-requested, labelled AI guess layer; three forms exist, the ROUTE form is the strong one; START HERE: `docs/research/GUESS_LAYER.md`, then `.pq/pq-20261114-guess/LOG_DRAFT.md`)
 - **Owner, 2026-11-14 about 11:00: "add a guess layer and point out where its ai gen"; about 13:40: "i want you to /loop on what you will do next"**
   (a self-paced loop: one recommended step per iteration, each brought to a number plus pictures that were looked at). Rule change for this purpose
@@ -420,30 +450,6 @@ only tester · static places first (moving scenes = measurement-only lane).
 - **Next (take 1):** (1) the owner films one free "scribble" clip that is never trained, plus the couch arc; rebuild; RVV before and after (measures the volume
   directly and the footage lever per minute). (2) Stereo adequacy check (about 35 GPU-min by the plan's estimate), which gates real-pixel hybrid rendering.
   (3) The recipe-against-stock decision. (4) The six fast-path fixes, re-review, merge. (5) A second room; three seeds per arm as the default.
-
-## Current state (2026-11-13 20:55 — RUN pq-20261113-rvv IN PROGRESS: why the picture breaks off the path → a tracked Reliable View Volume → the best faithful fix; START HERE: `.pq/pq-20261113-rvv/HANDOFF.md`)
-- **Owner brief (about 19:40) + approved plan:** run ledger `.pq/pq-20261113-rvv/` (`PLAN.md`, `HANDOFF.md` newest first, `LOG_DRAFT.md` = predictions written
-  before data). T0 19:51; deadline 07:51 on 2026-11-14; GPU cap 10 h. **Owner at 20:38: "be efficient with token use and update custom skills accordingly"**
-  (the Fable usage limit had killed six of seven agents: 1.5M tokens, zero hand-backs). Lean mode since: at most 3 short agents on Sonnet / Opus, checkpoint
-  file first; skills `afterframe-brief` (Token rules), `afterframe-status` (`jobs.sh`), `cheap`, `delegate-economically` patched; memory entry written.
-- **Committed:** the 31 uncommitted recipe paths as six commits, main = `2063dc2` (R0); fast gate green in a clean worktree (`.pq/wt/pin-recipe`).
-  Reproduction from R0: leave4 at full size 17.63 dB against the stored 17.69 (tolerance 0.3).
-- **Found:** gsplat 1.5.3 never fires its opacity reset (`strategy/default.py:195`, operator precedence), so no build here ever had one. A pilot switch
-  (worktree `.pq/wt/pilot-reset`, `6506cb1`, not merged) makes it fire (largest opacity 1.00 -> 0.01 at step 3000). Its effect on the picture: NOT measured yet.
-- **Frozen fold inputs** `runs/rvv/owner_room4/` (checked by an independent agent: no defect): per fold 344 training photos and 398 test views (200 of the
-  left-out clip, 112 inside removed gap runs, 86 on-path even frames); start points seen by at least 2 training photos (35,642 / 27,512 / 35,759 of 82,261);
-  depth maps inferred again from training photos only (`depth_clean/`, `INPUTS_v2.json`).
-- **Pointers from the five research lanes (CPU pilots and tiny smokes on the OLD leaky builds; not verdicts; `runs/investigate/<lane>/HARVEST.md`):** camera
-  error cleared at block level (rolling shutter at most 0.2 px, clip nudge no gain, joint-solve leak at most 0.62 dB) · off-path stray matter sits at the
-  surface depth of the training views (81 % / 99 %) · depth maps are 4.3 % off (the all-photo build 1.7 %) and the model follows them · carving as built
-  deletes 38 % of true surface · real-pixel reprojection with those maps loses to the splat by 2.6 dB · the room's masks are not yet validated by an
-  independent depth source · a fold carries about 5.5 independent samples of 200.
-- **In the GPU queue (survives the session; `bash ~/.claude/skills/afterframe-status/jobs.sh`):** stock on the three folds, then the current recipe on the
-  three folds, the reset pilot, two more seeds, the leak controls.
-- **Not done:** the evaluator is not merged (E1 `afterframe/eval/holdout.py` uncommitted in `.pq/wt/rvv-eval`; E2 `rvv.py` + `docs/RVV_PREREG.md` being
-  written in `.pq/wt/rvv-rvv`); no score on the new folds, no RVV number, no decision, no candidate, no report. Nothing of the investigation is committed
-  besides R0.
-- **Next:** the top block of `.pq/pq-20261113-rvv/HANDOFF.md` (lean plan: diagnostics as training arms on fold leave4, one independent check per decision).
 
 ## Run it
 ```bash

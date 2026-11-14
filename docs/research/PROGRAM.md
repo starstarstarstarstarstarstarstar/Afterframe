@@ -70,6 +70,7 @@ bash ~/.claude/skills/afterframe-status/jobs.sh
 | pinned jobs | scores come from a pinned worktree through the one queue, `nice`; a job from a dirty tree is refused (00:24 incident: exit 64, resubmitted from `.pq/wt/pin-eval-b`) | [P2] [P14] |
 | verdict rule before scores | candidate criteria in `steps/JUDGE_BRIEF.md` (sha 906501ec, 22:55); label rule in `steps/VERDICT_RULE.md` (sha 8883f37f, 23:39), before any score of record; the stock baseline stays "stock as installed" | [P12] [P13] [P2] |
 | non-author judge | the candidate is judged by someone other than its author before integration; candidate branches never touch `afterframe/eval/` | [P1] [P17] [P2] |
+| labelled guess layer (owner's request, 2026-11-14) | generated content may be shown as a SEPARATE, LABELLED layer ("plausible, unverified"), never in the faithful bundle, a table, a verdict or the RVV. Measured on the same 200 held-out views: a guess made for the view being looked at helps (repaint on rest +0.78 dB colour-fitted [+0.43, +1.12]; routes aimed at the camera spots +0.97 dB), a guess made blind in advance does not (blind routes +0.25 to +0.33 dB and 0.3 dB worse in raw colour); blind whole-room route bundles are abandoned; repaint on rest stays an experiment by its own pre-set line | `docs/research/GUESS_LAYER.md`, `docs/research/LOG.md` (run pq-20261114-guess) |
 
 ## Known limitations
 - One room: every verdict says "one room: descriptive"; one seed per arm in the RVV table (seed 0); seed noise uses training seeds 0 / 1 / 2 on leave4 [P2] [P5].
@@ -90,7 +91,9 @@ On the owner's room, by the frozen evaluator (`bb660df`); one room: descriptive.
 Read with it: the out-of-sample part of the validation table predicts 0 off-path views reliable, so every RVV above is a thin tube around the filmed path (0.16 to 0.26 % of the volume the footage could cover at best). The showcase build (`owner_room4_all3`, current recipe, all three clips) was not changed in this run.
 
 ## Next experiments
-The reasoning is in `docs/research/OFFPATH_CAUSES.md` section 8. In order:
+From footage already on disk, the labelled guess layer comes first (`docs/research/GUESS_LAYER.md`): **G6, routes to the views the owner saves in the viewer**, distilled into the whole-room guess model and shown there, with the damage over all filmed cameras measured in the same job (about 8 GPU-minutes; G4 is the measured basis). Then stop the repaint blending in at gap views, where it is about 2 dB worse than the plain model.
+
+For the faithful model the reasoning is in `docs/research/OFFPATH_CAUSES.md` section 8. In order:
 1. **Scribble clip + couch arc** (owner films; one build): measures the reliable volume directly and the footage lever per minute.
 2. **Stereo-depth adequacy check** (`runs/investigate/8-mvs/`, estimated at about 35 GPU-minutes in the plan, rule fixed): gates the real-pixel hybrid.
 3. **Exposure, only with more independent data.** Three seeds on one room cannot separate +0.33 dB from seed noise, and the two confirmation folds disagree in sign. It earns a re-test when a second room or the scribble clip exists; the gap-view gain (+0.7 to +1.0 dB colour-fitted on all three folds, `OFFPATH_CAUSES.md` section 7b) is the pointer to write down as a prediction first. Not before.

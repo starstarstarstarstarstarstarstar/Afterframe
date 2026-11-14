@@ -529,3 +529,305 @@ twice the seed noise is 0.51 dB.
     after it the builds look alike except that the black void near the upper cabinets becomes light haze and the purple tint of the fog
     turns neutral; table, chairs, clock and blind appear in neither. Tone, not content. Not verified by the judge: no full re-score;
     leave2 / leave3 pictures; exposure handling beyond code reading and the five-value match.
+
+
+---
+
+# Research log — run pq-20261114-guess: the labelled guess layer, experiments G1 to G5 (moved verbatim from the run ledger `.pq/pq-20261114-guess/LOG_DRAFT.md` on 2026-11-14; times are EST; every item is "plausible, unverified")
+
+## G1. A labelled guess layer distilled from Difix repairs (written 2026-11-14 11:14 EST, before any guess model or repaired pseudo-view exists)
+
+- **Owner instruction (verbatim):** "add a guess layer and point out where its ai gen".
+- **Hypothesis:** a copy of the room model fine-tuned on the real photos plus Difix-repaired renders at virtual off-path cameras (G) looks
+  closer to the real held-out photos than the plain model does, perceptually, without being measurably truer. Shown through a cross-fade
+  that keeps the faithful picture near the filmed path, it changes nothing on the path.
+- **Why it might hold:** yesterday's per-frame repair on the held-out clip read as a clean room and scored +0.36 dB [+0.18, +0.53] (no
+  reference, clip 4 left out), with lower LPIPS on the three sheet views; distillation trades some of that sharpness for consistency
+  between views.
+- **Prediction, fold leave4, off-path views, G against the plain `cur` seed-0 model, frozen evaluator `bb660df`:**
+  - masked LPIPS lower by 0.02 to 0.08;
+  - PSNR on observed pixels, colour-fitted: -0.3 to +0.8 dB; raw: -0.5 to +0.8 dB;
+  - on-path views of G alone (NOT what the viewer shows on the path): -0.3 to -1.5 dB;
+  - share of off-path pixels marked as AI-changed under the fixed tint rule: 30 to 70 %;
+  - looks: walls and large surfaces clean; small things (clock, chairs, table top) wrong or missing; soft where repairs disagree.
+- **Label:** "plausible, unverified". Never enters the faithful table, the primary verdict or RVV.
+- **Flags fixed now:** (a) G off-path colour-fitted PSNR more than 0.5 dB below plain, or LPIPS not lower: reported as "does not help",
+  the guess link is offered as an experiment only. (b) On the filmed path the shown picture must equal the faithful one (difference
+  under 0.1 dB at filmed positions): anything else is a bug in the cross-fade, not a result.
+- **Cost cap:** 3 GPU-hours for the run (`RUN.json`).
+- **Result:** (pending)
+
+## G1 result (filled 2026-11-14 12:36 EST; fold leave4, one room, one seed, label "plausible, unverified")
+- Off the path (200 views, 6 time blocks), G against `cur@s0`: raw 18.27 / 18.23 dB, +0.046 [-0.056, +0.157]; colour-fitted 21.11 / 20.74,
+  +0.362 [+0.192, +0.463]; LPIPS -0.0077. Gap views (112): raw +0.309 [-0.304, +0.694], LPIPS 0.0000. On-path views of G alone (86, never
+  shown by the viewer): raw -0.188 [-0.466, +0.089], LPIPS +0.0025. Viewer proxy: 175 of 200 off-path views at r = 0, marked share mean
+  0.507 / median 0.539; on-path views all at r = 1, share 0. Reading printed by the report tool: (d) "looks closer, not verified".
+- Against the prediction: PSNR ranges and marked share HIT; LPIPS MISSED (predicted -0.02 to -0.08, measured -0.0077); "walls and large
+  surfaces clean" did NOT hold at the far views (contact sheet looked at: the void is filled and streaks soften, the picture stays smeared).
+- Reading (mine): the virtual cameras keep the look-at point and reach kappa 0.2 only, the far held-out views are rotated well beyond
+  that; and a distilled model averages repaints that disagree. The teacher itself is far better per frame: see G2.
+
+## G2. AI repaint of the resting view ("P"): per-frame Difix, no reference photo, served locally (written 2026-11-14 about 12:53 EST; an earlier stamp here read 12:56, ahead of the clock)
+- **What is already known when this is written (so it is not a blind prediction):** yesterday's per-frame repaints of the OLD leaky leave4
+  build, whole picture at 1280 x 720 (`runs/make/owner_compare/_difix/holdout/scores.txt`): no reference +0.36 dB [+0.18, +0.53], LPIPS
+  -0.038; with a reference photo +0.22 dB, LPIPS -0.048; on training cameras -3.87 / -1.94 dB. Pictures looked at today at the six
+  views of the G1 sheet (`runs/guess/owner_room4/diag/sheet_yesterday_perframe_same6.jpg`) and at the owner's couch view
+  (`runs/make/owner_compare/_difix/sheet_couch.jpg`): the no-reference repaint reads as a clean room with recognisable furniture;
+  the reference mode copies objects from the reference photo into far views (an appliance on the clock wall). No repaint of a clean-fold
+  render or of G exists yet, and nothing has been scored by the frozen evaluator.
+- **Hypothesis:** shown when the viewer camera rests away from the filmed path, a no-reference repaint of the guess model's plain
+  picture looks several times closer to the held-out photo than G1 does (perceptually), without being measurably truer.
+- **Prediction, fold leave4, off-path views, repaint of G against `cur@s0`, frozen evaluator `bb660df`, observed pixels:**
+  - masked LPIPS lower by 0.02 to 0.06;
+  - PSNR colour-fitted +0.2 to +1.0 dB; raw -0.3 to +0.6 dB;
+  - on-path views of the repaint alone (never shown: the viewer repaints nothing at r = 1): raw -1.5 to -4.5 dB;
+  - share of the view marked as AI-changed at off-path views (difference to F above 5/255, r from the viewer proxy): 70 to 95 %;
+  - looks: walls, floor, large furniture clean and recognisable; the wall clock and small objects missing or wrong; colours wrong where
+    the model's own colour is wrong (the purple table); fine detail invented; two rests at nearby poses do not agree in detail.
+- **Label:** "plausible, unverified". Never enters the faithful table, the primary verdict or RVV.
+- **Flags fixed now:** (a) LPIPS not lower by at least 0.015, or colour-fitted PSNR more than 0.5 dB below plain: "does not help", the
+  switch stays an experiment. (b) Nothing is repainted on the filmed path: a request at r = 1 is a bug. (c) The service's output equals
+  the batch tool's output for the same picture (same model call, same seed, same resize) within 1/255: otherwise the scored arm is not
+  what the viewer shows. (d) With the switch off the viewer makes no request and draws the picture it draws today.
+- **Cost cap:** 45 GPU-minutes of the run's 3 hours.
+- **Result:** (pending)
+- **G2 input diagnostic (2026-11-14 13:09 EST, queue job 20261114-180841-cb6a6e, 28 s; pictures only, no score):** along the owner's couch
+  walk (stops 0 to 5, then the saved couch view; 1280 x 720 renders of all3 and of the all3 guess model, repainted without a reference at
+  1024 x 576, seed 0). LOOKED AT `runs/guess/owner_room4/diag/couch_repaint/sheet_couch_repaint.jpg`: both repaints turn the streaky
+  mass into a clean brown sectional with the box, the cushions, the desk and both monitors recognisable at stops 1, 3, 5 and at the
+  couch view; the repaint of F keeps a dark object at the right of the couch view where the repaint of G shows a flat grey wall; a white
+  glare patch and glassy streaks survive at the right edge in both. Neither input is clearly better: the design's choice (G's plain
+  picture, which the viewer has without overlays) stands. No photo exists from these positions: clean is not the same as correct.
+- **G1 in the real viewer (13:07):** `owner_room4_guess` (693,416 pieces) loads beside `owner_room4_all3` in the main viewer at
+  commit 60a6293: couch view r = 0, 69 % of the view marked, 50 fps; on the filmed path r = 1 and no composite; 12 spacings off
+  r = 0.84, under 1 % marked; the default link without `guess=` has no guess API and 58 fps. Screenshots LOOKED AT
+  (`runs/guess/owner_room4/shots_real_g1/sheet_real_g1.jpg`): at the couch view the guess model is as smeared as the faithful one.
+- **G2 flag (c), K-S1 (13:11 EST, queue job 20261114-181034-fcef5f, service at commit cf449a9):** the same 1024 x 576 picture through the
+  batch tool and through the service: largest difference 0/255, 0 differing pixels; 1,263 ms for the repaint with the desktop's
+  other GPU program running. So a file arm made with the batch tool IS what the viewer's service returns for the same input.
+
+## G3 (pilot). Route distillation: teach the guess model the walk to the couch view, step by step (written 2026-11-14 about 13:12 EST, before any G3 file exists; an earlier stamp here read 13:16, ahead of the clock)
+- **Why:** the repaint is clean per picture (G2 diagnostic) but only at rest and through a service; G1 stayed smeared because its virtual
+  cameras never reached such views (kappa at most 0.2, same look-at point). Difix3D+'s own recipe moves the cameras step by step from
+  filmed views toward the target views, so each next render is already nearly clean and the repaints stay consistent.
+- **Pilot:** the couch walk of `couch_compare.py` (filmed camera frame_00605 to the owner's saved view, aimed at the couch) cut into
+  about 30 poses, three rounds advancing along it (each round: render from the model of the round before, repaint without a reference,
+  fine-tune on the real photos plus all repaints so far), starting from the all3 guess model of G1. Pictures only: no photo exists there.
+- **Prediction:** the model's OWN picture at stops 1 to 5 and at the couch view shows a recognisable couch without the streaky mass:
+  cleaner than G1, softer than the per-frame repaint; poses between the trained ones look like their neighbours (no popping); the
+  filmed-path picture is unchanged to the eye. Proxy number (no truth exists): the mean change a fresh repaint makes to the model's
+  picture at in-between poses that were never trained ("repaint delta", of 255) falls to under half of G1's.
+- **Flag:** if the couch view is not visibly cleaner than G1's or the repaint delta does not fall by a third, route distillation is
+  dropped as the next step and repaint-on-rest stays the only strong form.
+- **Cost cap:** 12 GPU-minutes. **Result:** (pending)
+- **Incident (13:13 to 13:24 EST):** while the service fix was written, its new test was first run against the OLD wrapper, whose plain
+  `start` launched the REAL server: two real repaint servers (PIDs 1641063, 1642812; 5.4 GiB of GPU memory each) were left running from
+  pytest temp folders, against the "no GPU" rule of the package. Found from the fixer's own note; stopped by PID after checking their
+  command lines (SIGTERM, both gone, card back to 7.1 GiB used). They made no repaint. In the fixed wrapper (66f0930) a plain `start`
+  only submits a queue job, and the tests were re-run with the GPU hidden: nothing left behind. The pilot job waited about a minute.
+- **G3 result (2026-11-14 13:30 EST; queue job 20261114-182312-02593f, 379 GPU-seconds; pictures and a proxy, no truth exists there):**
+  31 trained poses along the couch walk in three rounds (10 / 20 / 31 repaints), 10 held-back poses never trained.
+  - Repaint delta at the held-back poses (mean change a fresh repaint makes, of 255): faithful 8.38, G1 7.67, route model 4.75
+    (ratio to G1 0.62; flat along the walk at 4.6 to 4.9, where faithful and G1 climb from about 6 to about 10).
+  - Filmed cameras, route model against G1's own picture: 39.6 / 28.7 / 39.9 / 37.1 dB; against the photo, route minus G1:
+    +0.14 / -2.26 / +0.06 / -0.13 dB (frames 00605 / 00401 / 01000 / 01500). One of four filmed cameras lost 2.26 dB.
+  - LOOKED AT `runs/guess/owner_room4/g3_route/sheet_route.jpg` and `sheet_between.jpg`: at held-back poses 7 / 17 / 27 / 37 / 45
+    degrees off and at the saved couch view the route model's OWN picture shows a clean brown sectional where faithful and G1 show the
+    streaky mass; trained and held-back neighbours look alike (no popping); a glare patch remains at the lower right mid-walk and a
+    dark soft patch at the right of the couch view.
+  - In the real viewer (bundle `owner_room4_guess_route`, exported with the lineage check; 713,474 pieces): couch view r = 0, 90 % of
+    the view marked, 56 fps; LOOKED AT `runs/guess/owner_room4/shots_real_route/sheet_real_route.jpg`: the couch reads as a couch
+    (three back cushions, seat, the box on the side table); streaks remain at the bottom and right edge, outside what the 60-degree
+    training poses covered; the filmed-path stop is untouched (r = 1, no composite).
+  - Against the prediction: clean couch in the model's own picture HIT; no popping HIT; "filmed path unchanged" PARTLY MISSED (one
+    camera -2.26 dB, not looked at yet); repaint delta "under half of G1's" MISSED (0.62); the drop flag (a fall under a third) did
+    not trigger (fall 38 %). Reading: route distillation works where the route goes; it is one walk, and its side effect on the
+    filmed path needs a check over all filmed cameras before it replaces G1.
+
+## G4. Route distillation measured against held-out photos, fold leave4 (written 2026-11-14 13:44 EST, before any G4 file exists; design `DESIGN_G4.md`)
+- **Known when written:** G3's pictures and proxy on the couch walk (no truth there); G1's scores on this fold (off the path: colour-fitted
+  +0.36 dB, LPIPS -0.008 against `cur@s0`); yesterday's per-frame repaint on the old build (LPIPS -0.04, PSNR +0.2 to +0.4 dB).
+- **Hypothesis:** where its routes end, the route model is perceptually closer to the held-out photo than the plain model and than G1;
+  a little closer next to the routes; no closer far from them.
+- **Prediction against `cur@s0` (frozen evaluator, observed pixels):**
+  - TARGET views: LPIPS lower by 0.03 to 0.10; PSNR colour-fitted +0.3 to +1.5 dB; raw -0.3 to +1.0 dB.
+  - NEIGHBOUR views: within 30 % of the TARGET figures.
+  - FAR views: LPIPS -0.03 to +0.005; PSNR colour-fitted -0.3 to +0.5 dB (about G1's level).
+  - gap views: within +-0.3 dB; on-path views of the route model alone (never shown): -0.1 to -1.0 dB raw.
+- **Flags:** (a) TARGET LPIPS not lower by at least 0.02: "looks clean, is not closer to the photo": said so in the report and the owner
+  is told route models are cosmetic. (b) FAR views more than 0.5 dB (colour-fitted) below `cur@s0`: routes damage what they do not
+  cover: a route model does not become the default guess bundle. (c) on-path worse than -1.0 dB raw: same consequence as (b).
+- **Label:** "plausible, unverified; pose-leaky". **Result:** (pending)
+- **G2 reviews (14:04 EST):** viewer hook 9913925 = MERGE (K-V1 to K-V7 re-run by the reviewer, also against the real server in
+  fake identity mode: P against G largest difference 0); two should-fix items (a HUD wording; the capture is posted at the full buffer
+  size: 11 MB and a 161 to 166 ms hitch at pixel ratio 2). Scoring scripts 8b29538 = FIX FIRST (stored J2 scores reused without a
+  checkpoint check; SKIP / DONE checks ignore the upstream job's commit; p3 estimate 28 min, total about 37 of 40). Service: fixed
+  earlier in 66f0930, not yet independently verified. Fixes + one verifier per package dispatched (wf_8911b42d-60d). Nothing merged.
+- **G4 additions fixed at 14:19 EST, after the independent review (verdict RUN, `steps/REVIEW_G4.md`) and BEFORE any G4 repaint, model or score
+  exists (the chain job 20261114-191912-6923fd was queued at 14:19 and scores nothing):**
+  - Split as built: TARGET 38, NEIGHBOUR 72, FAR 90 (six time blocks), gap 112, on-path 86; 114 route poses from 25 anchors; anchor to
+    target median 0.44 units and 54 degrees.
+  - **New row FAR-interior:** the FAR views whose camera is farther than 0.10 scene units from every route pose (69 of 90 by the
+    reviewer's count; 9 of the 90 lie within 0.05 units of a route pose at a block edge). Flag (b) is read on FAR and on FAR-interior;
+    the prediction for FAR applies to FAR-interior unchanged.
+  - **New flag (r):** the new scoring root must reproduce J2's stored `cur@s0` and `stock` per-view scores within 0.01 dB and 0.001
+    LPIPS; otherwise no reading is taken from it.
+  - **Scoring cost cap raised from 30 to 36 GPU-minutes** (four arms; J2's three took 25.3 minutes), job timeout 3600 s. Chain cap unchanged (12).
+- **G4 result (14:34 EST; chain job 20261114-191912-6923fd 219 s, scoring job 20261114-192312-0846bf 572 s = 9.5 min; frozen evaluator
+  `bb660df`, new root `runs/guess/owner_room4/eval_leave4_g4`; label "plausible, unverified; pose-leaky"; one seed, three time blocks
+  per off-path group: descriptive).** Flag (r) held: stock and `cur@s0` reproduce J2 exactly (largest difference 0.0).
+
+  | group (views) | route - cur: PSNR raw | colour-fitted | LPIPS (colour-fitted) | G1 - cur: colour-fitted | route - G1: colour-fitted |
+  |---|---|---|---|---|---|
+  | TARGET (38) | -0.235 | +1.071 | -0.0414 | +0.407 | +0.664 |
+  | NEIGHBOUR (72) | -0.214 | +1.059 | -0.0409 | +0.417 | +0.642 |
+  | FAR (90) | -0.300 | +0.856 | -0.0329 | +0.300 | +0.556 |
+  | FAR-interior (69) | -0.326 | +0.879 | -0.0341 | +0.293 | +0.586 |
+  | gap (112) | +0.138 | +0.098 | +0.0003 | +0.239 | -0.141 |
+  | on-path (86; never shown) | -0.097 | -0.073 | +0.0020 | -0.086 | +0.013 |
+
+  - **Against the prediction:** TARGET all three HIT (LPIPS -0.0414 in -0.03..-0.10; colour-fitted +1.071 in +0.3..+1.5; raw -0.235 in
+    -0.3..+1.0, at its low end). NEIGHBOUR within 30 % of TARGET: HIT. FAR: MISSED on the good side (LPIPS -0.0329 against a predicted
+    -0.03..+0.005; colour-fitted +0.856 against -0.3..+0.5): views no route was aimed at gained almost as much as the targets. gap HIT.
+    on-path -0.097 raw, just outside the predicted -0.1..-1.0 on the good side. No flag raised: (a) LPIPS is lower by more than 0.02;
+    (b) FAR and FAR-interior are above, not below, the plain model; (c) on-path is not worse than -1.0 dB.
+  - **What the two PSNRs say together:** after a per-picture colour fit the route model is about 0.9 to 1.1 dB closer and perceptually
+    closer (LPIPS -0.033 to -0.041, the size of yesterday's per-frame repaint and about five times G1's -0.008); in raw pixel values it is
+    0.2 to 0.3 dB FARTHER (seed noise on this room 0.13 to 0.29 dB). The structure is closer, the colours are not.
+  - **Sheet chosen by rule before scores, LOOKED AT (`runs/guess/owner_room4/g4_route/report/sheet.jpg`):** at the first target
+    (19.56 dB / 0.417 against 16.88 / 0.461 plain), the middle neighbour (19.97 / 0.460 against 17.66 / 0.519) and the middle views of
+    FAR blocks 1 and 3 the route model shows clean walls, windows, the rack and the table in place where the plain model and G1 show
+    smear and a black void; the table is purple where the photo's is dark; **the wall clock is erased** in three of the five rows (the
+    repaint takes its numerals for noise). The near-path row (FAR block 5) is the same in all four columns. Numbers and pictures agree.
+  - **Reading:** route distillation is not cosmetic: it is measurably closer to the real photo in structure, also at views nobody aimed
+    at. It is not truer in colour, and it deletes small real things. The leak is real but did not decide the result: FAR-interior
+    views (no route pose within 0.10 units) gained +0.88 dB colour-fitted. Still one room, one seed, a guess.
+
+## G5. Generic routes, no held-out pose (written 2026-11-14 14:38 EST, before any G5 file exists; design `DESIGN_G5.md`)
+- **Known when written:** G4's table above (targeted routes: LPIPS -0.033 to -0.041, colour-fitted +0.86 to +1.07 dB, raw -0.2 to -0.3 dB,
+  far views gaining almost as much as targets); G1 on the same fold (kappa at most 0.2, same look-at point: LPIPS -0.008, +0.36 dB).
+- **Hypothesis:** the gain comes from virtual cameras that turn and move far enough, not from knowing the test poses; with the same
+  number of repaints spread over the whole filmed path it is smaller, and it grows with the number of repaints.
+- **Prediction against `cur@s0`, pooled 200 off-path views:**
+  - `genB` (about 516 repaints): LPIPS -0.015 to -0.035; PSNR colour-fitted +0.4 to +0.9 dB; raw -0.4 to +0.2 dB.
+  - `genA` (about 114 repaints): LPIPS -0.005 to -0.020; colour-fitted +0.2 to +0.6 dB; raw -0.3 to +0.2 dB.
+  - both: gap views within +-0.3 dB; on-path (never shown) -0.05 to -0.6 dB raw.
+- **Flags:** (a) `genB` LPIPS gain under a third of G4's FAR figure (not below -0.011): blanket coverage at this budget does not carry
+  the route gain; the next step is routes toward where the viewer actually goes (poses logged by the viewer), not more blanket poses.
+  (b) on-path worse than -1.0 dB raw for either arm: generic poses damage the filmed path; no blanket model becomes a default bundle.
+  (c) `genB` not better than `genA` in LPIPS by at least 0.005: the gain does not scale with repaints in this range.
+- **Label:** "plausible, unverified". **Result:** (pending)
+
+## G2 live check: repaint on rest in the real viewer with the REAL service (2026-11-14 14:46 to 14:49 EST; label "plausible, unverified")
+- **Merged first:** `guess-repaint-view` (4ad49b1 + merge 46b1bc2) after VERIFY_PV = MERGE; on the merged branch 151 guess tests passed (GPU hidden),
+  `npx tsc --noEmit` exit 0; main = 46b1bc2 (service 613f072, scoring scripts 90f71d9, viewer hook 46b1bc2).
+- **Run:** `bash tools/guess_repaint.sh start --max-seconds 900` (queue job 20261114-194646-0908ce, 164 s of queue time), then
+  `node steps/real_shots.mjs runs/guess/owner_room4/shots_real_repaint http://localhost:5391 1 owner_room4_guess_route`, then `stop` (pid 1836788, checked by the wrapper).
+- **Readings (`real_shots.json`):** couch view r 0.00, kappa 0.697: repaint shown, 818 ms from rest to picture (707 ms in the service), 93 % of the view
+  marked, 56.9 fps; 12 spacings off the path r 0.84: shown, 837 ms, 1 % marked, 54.4 fps; 3 spacings off the path and the filmed camera: r 1.00,
+  "nothing to repaint here", no request; the default link: no guess API, 58.5 fps, 0 requests. 4 requests in all, no error, no failed response.
+- **Looked at (`shots_real_repaint/sheet_real_repaint.jpg`):** couch view faithful = smear; repaint = a clean sectional couch, striped magenta over
+  almost the whole view with marking on; at r 0.84 the three pictures are the same kitchen counter. The picture is generated, not filmed.
+- **Seen, not fixed:** at one stop the same picture was posted twice (same sha256 14:48:19 and 14:48:22) when only the marking was toggled; a wasted
+  0.7 s request, no wrong picture. **Not done:** the P scores p1..p4 (about 37 GPU-min).
+
+### G5 additions, written 2026-11-14 14:55 EST: tool and job exist, NO G5 pose, render or score exists yet
+- **Points the design left open, fixed in the tool's header (`runs/guess/owner_room4/g5_generic/tools/g5.py`):** anchors = training-list indices
+  0, N, 2N, ...; one draw = five numbers in a fixed order (length, direction, vertical, yaw, pitch) from the arm's RandomState; horizontal
+  basis from the world x axis made perpendicular to up; rotation = pitch about the camera's right axis after the yaw about up; route = straight
+  line + slerp at f = 1/3, 2/3, 1; free space = each of the three poses rendered from the parent F as depth at 256 x 144 and passed to the
+  chain's `free_space_ok` with the anchor's depth; "at most 5 times" = 5 redraws (6 draws), then the anchor is skipped.
+- **Declared soft leak:** the move range 0.2 to 0.7 units was written by me knowing that leave4's held-out cameras sit 0.09 / 0.30 / 0.75 units
+  (min / median / max) from the nearest training camera (the plan's fold table). A viewer would set this range from how far it lets the user go.
+- **Declared confound:** genB trains 4.5 times the pseudo views in the same 2,000 steps per round, so each of its repaints is seen about a
+  quarter as often as genA's. Flag (c) reads "more repaints at the same training cost", not "more repaints, each learnt equally well".
+- **Descriptive rows added before data (not readings):** per arm, the number of the 200 off-path views with a generic pose within 0.05 / 0.10 /
+  0.20 units, and the arm's difference against `cur@s0` on "covered" (a pose within 0.10 units) and "uncovered" views. Evaluation side only.
+- **Known answer built into the report:** G4's `route` rows read from G4's root must give G4's own table again (max abs difference under 1e-9),
+  and the `cur@s0` rows of the two roots must agree within 0.01 dB / 0.001 LPIPS, else no reading.
+- **Order:** poses job (under 1 GPU-min) -> independent review of the tool, the job and the poses (leaks first) -> chain -> score -> report.
+
+### G5 independent review and fixes (written 2026-11-14 15:13 EST; still NO G5 render, repaint, model or score; only the poses exist)
+- **Review (`steps/REVIEW_G5.md`, an agent that wrote none of the code, CPU only): FIX FIRST, one blocker, in the report only.** Leak audit clean:
+  no held-out pose, name or photo is used before the models exist; all 62 + 255 draws were replayed from the seeds with independent code and the
+  615 poses agree to 4e-15. Standing leaks of the parent F only (start points from the joint solve; F rendered held-out views for its own
+  end-of-run test PSNR; F's depth decides free space).
+- **Fixed, all four, none touching poses, renders or training:** (1, blocker) the report merged G4's rows and then asked the new root's
+  scores.json for them, so it would have refused after the GPU work: now each root is checked on its own labels before the merge; (2) the job
+  erased MODELS_DONE when the sheet render started: it now stays; (3) a genA round step removed genB's poses marker: no longer; and the job
+  refuses to run a round on poses other than the reviewed ones (sha256, first 16: genA d46868d26dec611e, genB 33377ee1b94ae6d5); (4) the known
+  answer is now computed on G4's root alone. `g5.py` lines 1 to 400 (poses, renders, pseudo file) are byte-identical to the reviewed copy
+  (`steps/review_G5_scratch/g5.py.reviewed_2f3a25da`). The fixes were checked by me, not re-reviewed: marker simulation in a scratch folder, and
+  a rehearsal of the whole report on G4's existing scores with the arms renamed (`steps/g5_report_dryrun/`): it returned J2's pooled G1 row
+  (+0.046 / +0.362 / -0.0077) and G4's table (TARGET -0.235 / +1.071 / -0.0414) exactly, known answer 0.0.
+- **Readings that existed only in code, now written before data (review finding 5):** "LPIPS" = the colour-fitted LPIPS (`lpips_colour`), as in
+  G4; "gap within +-0.3 dB" is checked on raw AND colour-fitted PSNR; flag (a) is NOT raised at exactly -0.011 (raised when genB's pooled
+  LPIPS difference is above -0.011); flag (c) is raised unless genB's LPIPS difference is at least 0.005 below genA's.
+- **Coverage numbers I have now seen (the reviewer's evaluation-side audit; the pose rule was NOT changed after seeing them):** off-path views
+  with a pose within 0.10 units: training cameras 7, genA 5, genB 8 of 200; within 0.20: 41 / 11 / 98; median distance to the nearest pose
+  0.302 / 0.329 / 0.210. The same rule WITHOUT the free-space test gives a median of 10 (genA) and 39 (genB) within 0.10 over 100 seeds: genB's
+  8 is below the 5th percentile (17). The free-space test (the parent's depth) steers generic poses AWAY from where the left-out clip stood.
+- **Declared before data (review finding 7):** (a) the "covered" rows rest on 5 and 8 views: printed, not readable. (b) The row to lay beside
+  G4 is G4's FAR-interior, 69 views where G4 had no route pose within 0.10 units: G4's route there read -0.326 raw / +0.879 colour-fitted /
+  -0.0341 LPIPS; G5's arms are read on the same 69 views (descriptive, 3 time blocks, no threshold added). (c) A null result here would not
+  separate "the gain needed to know the test poses" from "the free-space test keeps generic poses out of the region the left-out clip looks
+  at": it would say blanket poses placed by this rule do not carry the gain, nothing more.
+
+## G2 result: repaint on rest measured on fold leave4 (filled 2026-11-14 15:31 EST; label "plausible, unverified"; the tool's own gate printed NO READING, see first bullet)
+- **The report refused a reading by its own rule and I did not change the rule:** known answer `G1file` (the guess model's picture saved as an 8-bit
+  file and scored through the file route must equal the live arm) passed on PSNR (mean absolute difference 0.006 / 0.007 dB against 0.01, largest
+  0.03 against 0.1) and FAILED on LPIPS: mean absolute per-view difference 0.0022 (raw) / 0.0026 (colour-fitted) against a tolerance of 0.002.
+  The signed mean shift of the file route on the 200 off-path views is +0.0001 / +0.0004 LPIPS and -0.0006 / -0.0008 dB. Every number below is
+  therefore "descriptive, file route not within its LPIPS tolerance"; the tolerance was written by the package's author before data.
+- **Other known answers passed:** nulls bit-identical to J2's (floor, N0: 0.0); the guess model re-scored live = J2's `guess` exactly (0.0); resize
+  null (to 1024 x 576 and back) against the file arm: +0.0003 dB off the path; the service returns the batch tool's picture (0/255); 404 repaints, 0 problems.
+- **Repaint of the guess picture against the plain model `cur@s0`, 200 off-path views, observed pixels:** PSNR raw +0.115 dB [-0.080, +0.289];
+  colour-fitted +0.781 dB [+0.431, +1.122]; LPIPS colour-fitted -0.0136, raw -0.0243. Primary-metric rows of the same run: raw +0.479 [+0.315, +0.636],
+  colour-fitted +0.969 [+0.666, +1.277], LPIPS -0.0175 (colour-fitted) / -0.0315 (raw).
+- **Against the guess model G1 itself:** raw +0.069 [-0.178, +0.261], colour-fitted +0.418 [+0.140, +0.684], LPIPS -0.0059 / -0.0150.
+- **Where it hurts:** gap views (holes in the filmed path, plain model about 30 dB): raw -1.95 dB [-2.96, -1.35], colour-fitted -1.72, LPIPS +0.024;
+  on the filmed path (never shown): raw -4.92 dB [-5.45, -4.42].
+- **Predictions (12:53):** colour-fitted +0.2 to +1.0: inside (+0.781). Raw -0.3 to +0.6: inside (+0.115). LPIPS lower by 0.02 to 0.06: OUTSIDE on the
+  coded metric (colour-fitted LPIPS -0.0136; the raw LPIPS -0.0243 would be inside). On-path -1.5 to -4.5 dB: OUTSIDE, worse (-4.92). Share of the
+  view marked at off-path views 70 to 95 %: inside (73.9 % above 5/255; mean share 71.3 %; G1 alone 50.7 %).
+- **Flags:** (a) "LPIPS not lower by at least 0.015": RAISED on the coded metric (-0.0136; short by 0.0014, and the file route's shift is +0.0004), so by
+  the line fixed before data the switch "stays an experiment"; the colour-fitted PSNR half of (a) is not raised (+0.78 dB). (b) nothing repainted on
+  the filmed path: ok (0 of 86 on-path views have reliability below 1). (c) service = batch tool: ok (0/255). (d) switch off = no request: ok (K-V5, live check).
+- **Seen in the share table, not fixed:** 72 of the 112 gap views have reliability below 1 (mean marked share 18 %), so the viewer would blend some repaint
+  in at views where the repaint alone is about 2 dB WORSE than the plain model. The blended picture itself was not scored.
+- **Sheet looked at (`runs/guess/owner_room4/jobs/repaint_report/report/sheet.jpg`, six views: photo | faithful | guess | repaint of guess | repaint of
+  faithful | marked):** at the four far views the repaint turns smear and the black void into a clean kitchen / dining room with cabinets, windows and
+  the island where the photo has them; the wall clock and the wall decals are gone; the table is purple; at two views the repaint of the FAITHFUL
+  picture invents a dark hood-like object at the top left; glassy diagonal streaks survive in one view. At the two near-path views all columns match the photo.
+  Number and picture agree: closer in layout and tone, small real things erased, some things invented.
+- **Cost:** 82 + 276 + 631 = 989 GPU-seconds (cap 45 min).
+
+## G5 result: generic routes, no held-out pose (filled 2026-11-14 15:40 EST; fold leave4, one room, one seed; label "plausible, unverified")
+- **Chain:** genA 37 routes / 111 repaints (2 anchors skipped), genB 168 routes / 504 repaints (4 skipped); 691 s of queue time (cap 14 min); poses equal
+  the reviewed ones; MODELS_DONE 15:28:54 before the sheet render. **Scoring:** 551 s (cap 14 min), frozen evaluator bb660df, root
+  `runs/guess/owner_room4/eval_leave4_g5`. Flag (r) ok (stock and `cur@s0` reproduce J2: 0.0); `cur@s0` rows equal across the two roots (0.0);
+  G4's table recomputed from G4's root: difference 0.0.
+- **Pooled 200 off-path views against `cur@s0` (PSNR raw [interval] | colour-fitted [interval] | LPIPS colour-fitted):**
+  - `genA`: -0.319 [-0.503, -0.181] | +0.333 [+0.061, +0.534] | -0.0099
+  - `genB`: -0.289 [-0.473, -0.070] | +0.245 [+0.109, +0.339] | -0.0109
+  - for comparison, same views: G1 +0.046 [-0.056, +0.157] | +0.362 [+0.192, +0.463] | -0.0077; G4 route (pose-leaky, pools its targets)
+    -0.257 [-0.619, +0.072] | +0.970 [+0.474, +1.366] | -0.0374
+  - `genB - genA`: +0.030 [-0.100, +0.195] | -0.088 [-0.232, +0.091] | -0.0010. `genB - route`: -0.032 | -0.725 [-1.124, -0.225] | +0.0265.
+- **On G4's FAR-interior views (69 views, the row named before data; G4's route there -0.326 / +0.879 / -0.0341):** genA -0.585 / +0.244 / -0.0118;
+  genB -0.501 / +0.162 / -0.0119. Gap views: genA +0.206 / +0.198, genB +0.257 / +0.206. On the path: -0.259 and -0.261 dB raw.
+- **Predictions (14:38):** genA: LPIPS inside (-0.0099 in -0.005..-0.020), colour-fitted inside (+0.333 in +0.2..+0.6), raw OUTSIDE (-0.319, below -0.3);
+  genB: LPIPS OUTSIDE (-0.0109, predicted -0.015..-0.035), colour-fitted OUTSIDE (+0.245, predicted +0.4..+0.9), raw inside (-0.289); gap and
+  on-path inside for both. The hypothesis "the gain comes from cameras that turn and move far enough, and grows with the number of repaints" is NOT supported.
+- **Flags:** (a) RAISED: genB's LPIPS difference -0.0109 is not below -0.011 (by 0.0001; a third of G4's FAR figure): blanket coverage at this budget
+  does not carry the route gain. (b) not raised (on-path -0.26 dB raw). (c) RAISED: genB against genA -0.0010 LPIPS: 4.5 times the repaints at the same
+  training cost bought nothing.
+- **Coverage rows (printed, not readable: 5 and 8 views):** genA covered -0.339 dB colour-fitted, uncovered +0.350; genB covered -0.279, uncovered +0.267.
+- **Sheet looked at (`runs/guess/owner_room4/g5_generic/report/sheet.jpg`, G4's five views: photo | cur | G4 route | genA | genB):** at the three far
+  views both generic models look like the plain model with the black void filled grey and the haze a little smoother; no clean wall, window or table
+  appears. G4's pose-aimed model on the same rows shows the clean structure. The near-path row is the same in every column. Number and picture agree.
+- **Reading:** a guess model taught along blind walks from the filmed cameras is no closer to the photos than G1 (colour-fitted +0.25 to +0.33 dB
+  against G1's +0.36; LPIPS -0.010 to -0.011 against -0.008) and is 0.3 dB WORSE in raw colour, with the interval clear of zero. G4's gain needed
+  virtual cameras at or beside the views that were then looked at. By the caveat written before data, this does not say whether blind poses fail
+  because they are blind or because the free-space test keeps them out of the unfilmed region; it says this rule at this budget does not work.
+- **Decision:** blanket generic route models are abandoned (no whole-room "blind" bundle is built). What the two measurements support is a guess made
+  FOR the view being looked at: the repaint on rest (G2: +0.78 dB colour-fitted, no pose known in advance) and routes to visited views (G4's reading).
