@@ -51,6 +51,15 @@ Allowed: download, run locally, look at the output, for research / evaluation. N
 (NVIDIA License 3.3); using outputs to create or improve a foundational generative model (Stability licence, `LICENSE.txt:55`).
 Consequence: Difix output must not be baked into a scene bundle or fed back into training of anything that ships. It is a look-only comparator.
 
+**Addendum, 2026-11-14 (owner instruction, verbatim: "add a guess layer and point out where its ai gen").** The owner asked for a labelled
+guess layer built from Difix repairs (run `.pq/pq-20261114-guess/`). Reading of the same terms for that use (the orchestrator's reading,
+not legal advice): a splat model fine-tuned on Difix output is a derivative work under NVIDIA License 3.3, so it may be used "for research
+or evaluation purposes" only. What this project does with it, and no more: a SEPARATE guess bundle (`runs/guess/owner_room4/...`,
+`scene.json` with `kind: "guess"`, label "plausible, unverified" and a licence line in its provenance), opened locally by the owner to
+evaluate the approach, with every AI-changed pixel marked in the viewer. It is never distributed, never deployed, never used commercially,
+and never part of the faithful bundle, the faithful scores or anything that ships. A guess layer in a shipped product needs a repair
+model whose licence allows that. The sentence above stays true for the faithful bundle and for everything that ships.
+
 ## 2. Code
 Repository `https://github.com/nv-tlabs/Difix3D`, ONE `git clone` on 2026-11-13 into `third_party/difix3d` (git-ignored), commit
 **c76edc595586e16732c91ddee82f3a6d83a8a9cc** (2025-06-27T21:30:47-04:00, "fix: resize after difix"; 4 commits in the history). No later pull, no file of the clone edited
