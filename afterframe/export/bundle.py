@@ -55,6 +55,13 @@ def read_range(path):
     return {k: r[k] for k in ("band_deg", "source", "note")}
 
 
+def raster_mode(cfg: dict) -> str:
+    """How the run's splats were drawn in training, which is how a viewer must draw them: "classic" (0.3 px^2 added to every
+    footprint, opacity untouched: the stock trainer and train_a2 without --aa) or "antialiased" (train_a2 --aa: the same blur
+    with the opacity cut that keeps a splat's total light). A viewer that assumes the other one draws the scene too dim or too fat."""
+    return cfg.get("rasterize_mode") or ("antialiased" if cfg.get("aa") else "classic")
+
+
 def main(argv=None):
     import argparse
     from afterframe.export import support as S
@@ -64,7 +71,9 @@ def main(argv=None):
     ap.add_argument("--run", default="runs/g0_garden")
     ap.add_argument("--out", default="runs/bundle_garden")
     ap.add_argument("--max-splats", type=int, default=1_500_000)
-    ap.add_argument("--order", choices=("volume", "opacity", "random"), default="volume", help="which splats to keep (default volume)")
+    ap.add_argument("--order", choices=("volume", "opacity", "random", "contribution"), default="volume",
+                    help="which splats to keep (default volume; contribution = what the training photos actually drew, see export.support)")
+    ap.add_argument("--min-contribution", type=float, default=None, help="--order contribution only: floor in pixels (default: export.support's)")
     ap.add_argument("--order-seed", type=int, default=0, help="seed of --order random")
     ap.add_argument("--rebuild-splats", action="store_true")
     ap.add_argument("--min-weight", type=float, default=None)
@@ -72,11 +81,14 @@ def main(argv=None):
     ap.add_argument("--range", dest="range_file", default=None, help="JSON {band_deg, source, note} copied into scene.json 'range'")
     ap.add_argument("--min-views", type=int, default=3, help="honest rule: fewest views that count a splat as filmed")
     ap.add_argument("--min-spread-deg", type=float, default=5.0, help="honest rule: least angular spread of those views")
+    ap.add_argument("--no-evidence", action="store_true", help="skip evidence.bin (export.evidence: how much the training cameras drew each splat)")
     a = ap.parse_args(argv)
     run, out = Path(a.run), Path(a.out)
     have = all((out / f).exists() for f in ("scene.ply", "scene.spz", "support.bin", "scene.json"))
     if a.rebuild_splats or not have:
         extra = [] if a.order == "volume" else ["--order", a.order, "--order-seed", str(a.order_seed)]
+        if a.order == "contribution" and a.min_contribution is not None:
+            extra += ["--min-contribution", str(a.min_contribution)]
         S.main(["--run", str(run), "--out", str(out), "--max-splats", str(a.max_splats)] + extra)
     meta = json.loads((out / "scene.json").read_text())
     cfg = json.loads((run / "config.json").read_text())
@@ -85,9 +97,13 @@ def main(argv=None):
     names = [c["name"] for c in meta["cameras"]]
     n, total = export_frames(Path(cfg["scene"]) / cfg["images"], names, cfg["train_names"], out / "frames", max_side=a.frame_max_side)
     meta["honest"] = honest_block(a.min_views, a.min_spread_deg)
+    meta["raster"] = raster_mode(cfg)
     meta["range"] = read_range(a.range_file)
     meta["frames"] = {"dir": "frames/", "n": n, "bytes": total, "max_side": a.frame_max_side, "quality": 85, "pattern": "NNNN.jpg, order of cameras"}
     (out / "scene.json").write_text(json.dumps(meta))
+    if not a.no_evidence:   # last: it reads the bundle's own splats and cameras back, and adds `evidence` to scene.json
+        from afterframe.export.evidence import add_to_bundle
+        meta["evidence"] = add_to_bundle(out, scene.image_dir)
     print(json.dumps({k: v for k, v in meta.items() if k != "cameras"}, indent=1))
     print("bundle bytes:", {p.name: p.stat().st_size for p in out.iterdir() if p.is_file()}, "frames_total", total)
 

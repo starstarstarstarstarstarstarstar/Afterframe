@@ -18,3 +18,10 @@ def test_range_default_null_and_copy(tmp_path):
 def test_honest_thresholds_defaults_stay_3_and_5():
     assert honest_block() == {"min_views": 3, "min_spread_deg": 5.0}
     assert honest_block(4, 7) == {"min_views": 4, "min_spread_deg": 7.0}
+
+
+def test_raster_mode_follows_the_training_switch():
+    from afterframe.export.bundle import raster_mode
+    assert raster_mode({}) == "classic"                        # the stock trainer writes no such key
+    assert raster_mode({"aa": False}) == "classic" and raster_mode({"aa": True}) == "antialiased"
+    assert raster_mode({"rasterize_mode": "antialiased"}) == "antialiased"   # the trainer's own record wins
