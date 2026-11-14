@@ -1049,3 +1049,12 @@ twice the seed noise is 0.51 dB.
   Next idea, from reading (4): a rule in SPACE instead of more photo visits. A guess may add matter only where no filmed camera saw
   empty space: remove the guess model's pieces that lie in front of the faithful model's surface as seen from the filmed cameras
   (no training), then measure the same things.
+- **Added 17:36, a lookup of results that already existed (no new render): what do REAL photos beside the path say?** Fold leave4 has
+  112 held-out views in the gaps of the filmed path, the zone where the viewer blends a guess in (`runs/guess/owner_room4/g4_route/report/report.md`,
+  frozen evaluator). Against the plain model there: the route guess model +0.138 dB raw (+0.098 colour-fitted), the first guess model
+  +0.309 dB raw (+0.239); route against first guess -0.171 dB. On the 86 held-out on-path views: -0.097 and -0.188 dB (never shown:
+  the viewer shows the faithful picture there). So where photos exist beside the path, a guess model is NOT worse than the plain model,
+  and teaching routes cost 0.17 dB there, inside this room's seed noise (0.13 to 0.29 dB). The haze in the screenshots is real to
+  the eye; its size against photos is small. For scale, the repaint on rest is -1.955 dB [-2.961, -1.353] at the same 112 views.
+- **Order of the next steps changed by that lookup:** first the repaint on rest at gap views (a measured 2 dB hazard in a merged
+  switch), then the rule in space (G8), whose expected size against photos is under 0.2 dB.

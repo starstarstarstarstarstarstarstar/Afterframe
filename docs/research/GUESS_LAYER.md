@@ -361,8 +361,14 @@ and the taught views stay.
   not noise). This model forgets a camera it is not shown, 3.4 dB in one round. The repaints must stay in training or the couch
   comes apart. And photo steps repair the trained POSE, not the space: +3 dB at the pose, +0.5 dB three frame steps to the side,
   +0.1 dB where the viewer shows the guess.
-- **Decision:** photo-focus repair is abandoned; no sampler switch is built; the taught bundle is unchanged. The next idea is a rule
-  in space, not more photo visits: a guess may add matter only where no filmed camera saw empty space.
+- **Checked afterwards against REAL photos beside the path** (fold leave4, the 112 held-out views in the gaps of the filmed path, the
+  zone where the viewer blends a guess in; `runs/guess/owner_room4/g4_route/report/report.md`): against the plain model the route
+  guess model is +0.138 dB raw and the first guess model +0.309 dB; route against first guess -0.171 dB. Where photos exist beside
+  the path a guess model is not worse than the plain model, and teaching routes cost 0.17 dB there, inside this room's seed noise
+  (0.13 to 0.29 dB). The haze in the screenshots is real to the eye; its size against photos is small.
+- **Decision:** photo-focus repair is abandoned; no sampler switch is built; the taught bundle is unchanged. A rule in space (a guess
+  may add matter only where no filmed camera saw empty space) is kept as an option of small expected size. The larger measured
+  hazard beside the path is the repaint on rest: -1.955 dB at the same 112 views (section 4).
 
 ## 6. What is not claimed
 
