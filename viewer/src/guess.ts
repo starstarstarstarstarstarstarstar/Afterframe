@@ -28,7 +28,8 @@
 // switch stays an experiment), G is
 // drawn once more without the path line, read back (a buffer larger than the service's work size is first area-averaged down to that
 // size on the GPU: REVIEW_PV, a 3840 x 2160 buffer was posted as an 11 MB PNG), sent as a PNG to the local repaint service (POST /repaint) and its answer P
-// replaces G in the composite: shown = r F + (1 - r) P, marked exactly like G (the path line keeps F's own pixels). Any pose change
+// replaces G in the composite: shown = r F + (1 - r) P, marked exactly like G (the path line keeps F's own pixels). Since G2c P is
+// SHOWN only if it changes the posted picture by at least REPAINT_MIN_CHANGE (below); otherwise G stays and the readout says so. Any pose change
 // drops P at once, aborts a request in flight and ignores its late answer; one picture is held, nothing is cached or stored.
 import * as THREE from "three";
 import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
@@ -47,6 +48,22 @@ export const SHARE_D = 0.02;
 export const REPAINT_REST_MS = 400, REPAINT_HEALTH_MS = 5000;
 export const REPAINT_URL = "http://127.0.0.1:5392";
 export const REPAINT_LONG = 1024;   // the service's work long side when its /health does not say (work_long_side)
+// G2c (2026-11-14): where r = 0 the repaint is SHOWN only if it changes the posted picture by at least this much: the mean of |P - G|
+// over RGB, in 1/255. A repaint that changes little lies over a picture that was already clean, and there it only redraws edges.
+// Fold leave4, 199 held-out views with r = 0, threshold fitted out of sample by time block (6.79 in 7 of 9 blocks): against showing
+// every repaint +0.245 dB raw PSNR [+0.051, +0.640], colour-fitted PSNR and LPIPS unchanged; against never repainting +0.340 dB
+// colour-fitted [+0.076, +0.595]. The solid part is the 24 near-path views (all withheld; the repaint there is 1.5 dB worse than G);
+// on the 175 off-path views alone the gain is +0.075 dB [-0.002, +0.229] with -0.074 dB colour-fitted. One room, one fold, the first
+// guess model: the number is carried over to other guess models untested. ?repaint_min=0 shows every repaint (the rule before G2c),
+// ?repaint_min=X sets another line, ?repaint=band never uses the gate.
+export const REPAINT_MIN_CHANGE = 6.79;
+/** The mean of |a - b| over RGB in 1/255; a and b are RGBA bytes of two pictures on the same grid (NaN if they are not). */
+export function meanChange(a: ArrayLike<number>, b: ArrayLike<number>): number {
+  if (a.length !== b.length || a.length === 0) return NaN;
+  let s = 0;
+  for (let i = 0; i < a.length; i += 4) s += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+  return s / (a.length / 4 * 3);
+}
 /** The repaint service's work size, the rule of work_size in tools/guess_repaint_server.py: long side `long`, the other side
  *  max(64, 8 * round(long * short / long_side_of_input / 8)) with Python's round (half to even). */
 export function workSize(w: number, h: number, long = REPAINT_LONG): [number, number] {
@@ -65,11 +82,12 @@ export function loopbackUrl(u: string): URL | null {
   } catch { return null; }
 }
 export interface RepaintState {
-  on: boolean; available: boolean | null; phase: "off" | "moving" | "resting" | "requesting" | "shown" | "unavailable" | "error";
+  on: boolean; available: boolean | null; phase: "off" | "moving" | "resting" | "requesting" | "shown" | "withheld" | "unavailable" | "error";
   ms: number | null; posts: number; shown: boolean; error: string | null; ignored: number; loading: boolean; checking: boolean;
   serverMs: number | null; workSize: string | null; answerSize: number[] | null; model: string | null;
   fake: boolean; fakeMode: string | null; workLong: number; postSize: number[] | null; url: string; refused: boolean; pose: string | null; key: string | null;
   band: boolean;   // ?repaint=band: the first rule (repaint wherever r < 1); false = only where r = 0
+  change: number | null; minChange: number; withheld: number;   // G2c: mean |P - G| of the last answer (1/255), the line it must reach (0 = no gate), answers withheld
 }
 
 export const smoothstep = (e0: number, e1: number, x: number) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
@@ -226,9 +244,12 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
   // ---- the AI repaint on rest (DESIGN_P section 2): R stays null, and nothing below does anything, without ?repaint=1 ----
   const rpText = o.q.get("repaint_url") ?? REPAINT_URL;
   const rpArg = o.q.get("repaint");
+  const rmText = o.q.get("repaint_min"), rmNum = rmText === null || rmText.trim() === "" ? NaN : Number(rmText);
+  const rpMin = rpArg === "band" ? 0 : Number.isFinite(rmNum) && rmNum >= 0 ? rmNum : REPAINT_MIN_CHANGE;
   const R: RepaintState | null = (rpArg === "1" || rpArg === "band") && S.parentOk ? {
     on: true, available: null, phase: "unavailable", ms: null, posts: 0, shown: false, error: null, ignored: 0, loading: false, checking: false,
-    serverMs: null, workSize: null, answerSize: null, model: null, fake: false, fakeMode: null, workLong: REPAINT_LONG, postSize: null, url: rpText, refused: false, pose: null, key: null, band: rpArg === "band" } : null;
+    serverMs: null, workSize: null, answerSize: null, model: null, fake: false, fakeMode: null, workLong: REPAINT_LONG, postSize: null, url: rpText, refused: false, pose: null, key: null, band: rpArg === "band",
+    change: null, minChange: rpMin, withheld: 0 } : null;
   let rpBase = "";
   if (R) {
     const u = loopbackUrl(rpText);
@@ -256,7 +277,7 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
   }
   let held: { key: string; tex: THREE.DataTexture } | null = null;          // the one picture held, and the pose it was made at
   let inflight: { gen: number; ac: AbortController } | null = null;
-  let gen = 0, lastKey: string | null = null, restSince = 0, nowFlag = false, wantKey: string | null = null, errKey: string | null = null, lastHealth = -1e9;
+  let gen = 0, lastKey: string | null = null, restSince = 0, nowFlag = false, wantKey: string | null = null, errKey: string | null = null, skipKey: string | null = null, lastHealth = -1e9;
   /** The pose a repaint belongs to: position, rotation, fov, aspect and drawing-buffer size, exactly. */
   const poseKey = (c: THREE.PerspectiveCamera) => {
     renderer.getDrawingBufferSize(keySize);
@@ -311,11 +332,27 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
       const cx = new OffscreenCanvas(bmp.width, bmp.height).getContext("2d", { willReadFrequently: true })!;
       cx.drawImage(bmp, 0, 0); bmp.close();
       const im = cx.getImageData(0, 0, cx.canvas.width, cx.canvas.height);
+      // G2c gate: P against the picture that was posted, on P's own grid (the posted picture is resampled to it when the sizes differ)
+      let g: ArrayLike<number> = rgba;
+      if (im.width !== w || im.height !== h) {
+        const src = new OffscreenCanvas(w, h);
+        src.getContext("2d")!.putImageData(new ImageData(rgba, w, h), 0, 0);
+        const dst = new OffscreenCanvas(im.width, im.height).getContext("2d", { willReadFrequently: true })!;
+        dst.imageSmoothingEnabled = true; dst.imageSmoothingQuality = "high"; dst.drawImage(src, 0, 0, im.width, im.height);
+        g = dst.getImageData(0, 0, im.width, im.height).data;
+      }
+      const change = meanChange(im.data, g);
+      const got = { ms: Math.round(performance.now() - t), serverMs: Number(res.headers.get("X-Repaint-Ms")) || null, workSize: res.headers.get("X-Repaint-Work-Size"),
+        model: res.headers.get("X-Repaint-Model") ?? R!.model, answerSize: [im.width, im.height], change, error: null };
+      if (R!.minChange > 0 && !(change >= R!.minChange)) {   // withheld: G stays on screen; this pose is not asked again
+        inflight = null; skipKey = key; R!.withheld++;
+        Object.assign(R!, got, { shown: false, pose: null, phase: "withheld" });
+        return;
+      }
       const tex = new THREE.DataTexture(new Uint8Array(im.data.buffer, im.data.byteOffset, im.data.byteLength), im.width, im.height, THREE.RGBAFormat, THREE.UnsignedByteType);
       tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = false; tex.flipY = false; tex.colorSpace = THREE.NoColorSpace; tex.needsUpdate = true;
       inflight = null; held = { key, tex }; fresh = true;
-      Object.assign(R!, { ms: Math.round(performance.now() - t), serverMs: Number(res.headers.get("X-Repaint-Ms")) || null, workSize: res.headers.get("X-Repaint-Work-Size"),
-        model: res.headers.get("X-Repaint-Model") ?? R!.model, answerSize: [im.width, im.height], shown: true, pose: key, phase: "shown", error: null });
+      Object.assign(R!, got, { shown: true, pose: key, phase: "shown" });
     } catch (e) {
       if (!live()) return;
       inflight = null;
@@ -331,12 +368,13 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
     if (held && held.key !== key) dropP();
     if (!Rs.on) { lastKey = key; nowFlag = false; Rs.phase = "off"; return; }
     if (nowFlag) lastKey = key;
-    if (key !== lastKey) { lastKey = key; restSince = now; dropP(); errKey = null; if (Rs.phase === "error") Rs.error = null; Rs.phase = "moving"; return; }
+    if (key !== lastKey) { lastKey = key; restSince = now; dropP(); errKey = null; skipKey = null; if (Rs.phase === "error") Rs.error = null; Rs.phase = "moving"; return; }
     if (!drawn) { dropP(); nowFlag = false; Rs.phase = Rs.available === false ? "unavailable" : "resting"; return; }
     if (held) { Rs.phase = "shown"; return; }
     if (inflight) { Rs.phase = "requesting"; return; }
     if (Rs.available !== true) { Rs.phase = "unavailable"; if (now - lastHealth >= REPAINT_HEALTH_MS) health(); return; }
     if (errKey === key) { Rs.phase = "error"; return; }
+    if (skipKey === key) { Rs.phase = "withheld"; return; }   // G2c: the answer for this pose changed too little to be shown
     if (!nowFlag && now - restSince < REPAINT_REST_MS) { Rs.phase = "resting"; return; }
     nowFlag = false; wantKey = key; Rs.phase = "requesting";
   };
@@ -444,6 +482,7 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
     if (R.available === null) return "\nAI repaint: checking the service at " + rpBase;
     if (R.phase === "requesting") return "\nAI repaint: working (showing the guess model)";
     if (R.phase === "error") return `\nAI repaint failed (${R.error}); move the view to try again (showing the guess model)`;
+    if (R.phase === "withheld") return `\nAI repaint not shown: it would change this picture by only ${(R.change ?? NaN).toFixed(1)} of 255 (shown from ${R.minChange} up; showing the guess model)`;
     if (S.on && S.r < 1) return "\nAI repaint: on, rest the view to repaint it (showing the guess model)";
     return "\nAI repaint: on, nothing to repaint here";
   };
@@ -499,7 +538,7 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
       /** Ask for the current pose at the next frame without waiting the 400 ms rest. */
       now: () => { if (armed) nowFlag = true; return { ...R }; },
       /** Drop the held picture (and abort a request in flight); the rest timer starts again. */
-      drop: () => { dropP(); restSince = performance.now(); return { ...R }; },
+      drop: () => { dropP(); skipKey = null; restSince = performance.now(); return { ...R }; },
     } } : {}),
   };
   // the guess keys on their own HUD line (REVIEW_2: appended to the long help line they were cut off at 1280 px)
