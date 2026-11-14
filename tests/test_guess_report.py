@@ -24,6 +24,8 @@ MAIN = Path("/home/star/Projects/Afterframe")
 REC4 = MAIN / "runs/rvv/rec4"
 AA = REC4 / "aa_s1_s2.json"
 HELPER = MAIN / ".pq/pq-20261114-guess/bin/submit_guess.sh"
+HELPER2 = MAIN / ".pq/pq-20261114-guess/bin/submit_guess2.sh"
+SHOTS = MAIN / ".pq/pq-20261114-guess/steps/V_shots/result.json"      # written by tools/shot_guess.mjs (package V)
 
 
 def _load(name):
@@ -115,10 +117,15 @@ def test_main_writes_labelled_report_and_reads_nothing_it_changes(tmp_path, fold
     sp = tmp_path / "share.json"
     sp.write_text(json.dumps(sh))
     out = tmp_path / "rep"
+    extra = ["--filmed-check", str(SHOTS)] if SHOTS.is_file() else []
     rc = report.main(["--root", str(REC4), "--fold", "leave4", "--cand", "cur@s1", "--base", "cur@s0",
-                      "--share", str(sp), "--out", str(out), "--no-sheet"])
+                      "--share", str(sp), "--out", str(out), "--no-sheet"] + extra)
     assert rc == 0
     doc = json.loads((out / "report.json").read_text())
+    if extra:
+        rj = json.loads((out / "readings.json").read_text())
+        assert rj["c"]["status"] == "passed" and doc["filmed_check"]["identical"] is True
+        assert "NOT CHECKED" not in (out / "report.md").read_text()
     assert doc["label"] == "plausible, unverified"
     assert doc["observed"]["off"]["psnr_colour"]["n_views"] == 200
     assert doc["viewer_proxy"]["on"]["n_r_lt1"] == 0 and doc["viewer_proxy"]["off"]["n_r0"] == 200
@@ -250,7 +257,96 @@ def test_pick_sheet_views_one_per_block_median():
 
 
 def test_helper_script_parses():
-    if not HELPER.is_file():
-        pytest.skip("helper not present")
-    r = subprocess.run(["bash", "-n", str(HELPER)], capture_output=True, text=True)
-    assert r.returncode == 0, r.stderr
+    for h in (HELPER, HELPER2):
+        if not h.is_file():
+            continue
+        r = subprocess.run(["bash", "-n", str(h)], capture_output=True, text=True)
+        assert r.returncode == 0, (h, r.stderr)
+
+
+# ------------------------------------------------------------------------------------------------ review 3 fixes
+def _shots(tmp_path, mutate=None):
+    d = json.loads(SHOTS.read_text())
+    if mutate:
+        mutate(d)
+    p = tmp_path / "shots.json"
+    p.write_text(json.dumps(d))
+    return p
+
+
+@pytest.mark.skipif(not SHOTS.is_file(), reason="viewer check of package V not on this disk")
+def test_filmed_check_reads_shot_guess_json(tmp_path):
+    ok = report.read_filmed_check(_shots(tmp_path))
+    assert ok["identical"] is True and ok["n"] == 5 and ok["bad_cams"] == []
+    for key, val in (("r", 0.97), ("exact", 0.99), ("maxDiff", 2)):
+        def m(d, key=key, val=val):
+            d["checks"]["onPath"][2][key] = val
+        bad = report.read_filmed_check(_shots(tmp_path, m))
+        assert bad["identical"] is False and bad["bad_cams"] == [600], key
+    for m in (lambda d: d["checks"].update(onPath=[]), lambda d: d["checks"].pop("onPath"),
+              lambda d: d["checks"]["onPath"][0].pop("maxDiff")):
+        with pytest.raises(report.ReportError):
+            report.read_filmed_check(_shots(tmp_path, m))
+
+
+def test_readings_c_not_checked_is_said():
+    for kw, why in (({"on_r_lt1": None, "filmed_differs": False}, "--share"),
+                    ({"on_r_lt1": 0, "filmed_differs": None}, "--filmed-check")):
+        rs = report.readings(off_colour_gain=0.2, off_raw_lo=-1, off_raw_hi=1, off_lpips_diff=-0.03, **kw)
+        assert rs[0]["code"] == "c" and rs[0]["status"] == "not_checked" and rs[0]["blocks_merge"] is True
+        assert rs[0]["line"].startswith("(c) NOT CHECKED") and why in rs[0]["line"]
+    rs = report.readings(off_colour_gain=0.2, off_raw_lo=-1, off_raw_hi=1, off_lpips_diff=-0.03)   # defaults: nothing checked
+    assert rs[0]["status"] == "not_checked" and "--share" in rs[0]["line"] and "--filmed-check" in rs[0]["line"]
+    # a failure found by one check outranks the other check being absent
+    rs = report.readings(off_colour_gain=0.2, off_raw_lo=-1, off_raw_hi=1, off_lpips_diff=-0.03, on_r_lt1=3, filmed_differs=None)
+    assert rs[0]["status"] == "failed" and "NOT CHECKED" in rs[0]["line"] and "--filmed-check" in rs[0]["line"]
+
+
+def _obs(n):
+    return {k: {key: {"n_views": n.get(k, report.EXPECTED_VIEWS[k])} for key in report.KEYS} for k in report.KINDS}
+
+
+def test_coverage_counts_and_missing():
+    cov = report.coverage(_obs({}))
+    assert cov == {"off": {"used": 200, "of": 200}, "gap": {"used": 112, "of": 112}, "on": {"used": 86, "of": 86}}
+    assert report.missing_views(cov) == []
+    cov = report.coverage(_obs({"gap": 111}))
+    assert cov["gap"] == {"used": 111, "of": 112}
+    assert report.missing_views(cov) == ["gap 111 of 112"]
+
+
+@need_rec4
+def test_main_without_c_inputs_says_not_checked(tmp_path):
+    out = tmp_path / "rep"
+    rc = report.main(["--root", str(REC4), "--fold", "leave4", "--cand", "cur@s1", "--base", "cur@s0", "--out", str(out), "--no-sheet"])
+    assert rc == 0
+    rj = json.loads((out / "readings.json").read_text())
+    assert rj["c"]["status"] == "not_checked"
+    assert any(x["line"].startswith("(c) NOT CHECKED") for x in rj["readings"])
+    md = (out / "report.md").read_text()
+    assert "(c) NOT CHECKED" in md and "--share" in md and "--filmed-check" in md
+    assert rj["views_used"]["off"] == {"used": 200, "of": 200} and "off 200 of 200" in md
+    assert "rvv.json" in md and "not a result" in md                  # the control arm's RVV block of the --table step
+
+
+@need_rec4
+def test_main_refuses_reading_when_views_missing(tmp_path, monkeypatch):
+    real = report.observed
+
+    def short(F, cl, bl, *a, **k):
+        o = real(F, cl, bl, *a, **k)
+        o["on"]["psnr_raw"]["n_views"] = 85
+        return o
+    monkeypatch.setattr(report, "observed", short)
+    out = tmp_path / "rep"
+    rc = report.main(["--root", str(REC4), "--fold", "leave4", "--cand", "cur@s1", "--base", "cur@s0", "--out", str(out), "--no-sheet"])
+    assert rc == 3
+    rj = json.loads((out / "readings.json").read_text())
+    assert rj["readings"] is None and "on 85 of 86" in rj["no_reading"]
+    md = (out / "report.md").read_text()
+    assert "NO READING" in md and "on 85 of 86" in md and "(a)" not in md and "(d)" not in md
+
+
+def test_docstring_names_the_real_commit():
+    assert "8934928" in report.__doc__ and "bb660df" in report.__doc__
+    assert "holdout_verdict" in report.__doc__ and "not in" in report.__doc__.lower()
