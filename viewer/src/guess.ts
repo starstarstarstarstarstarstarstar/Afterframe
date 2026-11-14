@@ -23,8 +23,9 @@
 // (G2b, 2026-11-14: only where the filmed picture has no say; ?repaint=band keeps the first rule, any r < 1, for comparison, and with
 // it the composite below is r F + (1 - r) P. The evidence is narrow and mixed, one room, one fold: against held-out photos, at the 73
 // views with 0 < r < 1, leaving the repaint out is +0.35 dB raw PSNR [+0.014, +0.963], median -0.01 dB, better at 31 of 73 views; the
-// gain is at the 48 gap views (+0.60 dB), the 25 off-path views go the other way (-0.13 dB, LPIPS worse by 0.018). Nothing was shown
-// for r = 0 itself: at the 24 gap views with r = 0 the repaint is 1.5 dB WORSE than the guess model. The switch stays an experiment), G is
+// gain is at the 48 gap views (+0.60 dB), the 25 off-path views go the other way (-0.13 dB, LPIPS worse by 0.018). No rule was tested
+// for r = 0 itself, where the repaint is still shown: at the 24 gap views with r = 0 it measures 1.5 dB WORSE than the guess model. The
+// switch stays an experiment), G is
 // drawn once more without the path line, read back (a buffer larger than the service's work size is first area-averaged down to that
 // size on the GPU: REVIEW_PV, a 3840 x 2160 buffer was posted as an 11 MB PNG), sent as a PNG to the local repaint service (POST /repaint) and its answer P
 // replaces G in the composite: shown = r F + (1 - r) P, marked exactly like G (the path line keeps F's own pixels). Any pose change
