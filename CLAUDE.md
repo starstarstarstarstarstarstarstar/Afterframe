@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-13 20:55 — run pq-20261113-rvv in progress (off-path causes → Reliable View Volume → best faithful fix); resume from `.pq/pq-20261113-rvv/HANDOFF.md`.
+**Last updated:** 2026-11-14 05:25 — run pq-20261113-rvv CLOSED: causes measured, RVV tracked, two candidates judged independently and neither passed; start at `docs/research/OFFPATH_CAUSES.md` section 0.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -360,6 +360,36 @@ instead of inventing it, and a benchmark ("OffPath") plus a written report of wh
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
 
+## Current state (2026-11-14 05:25 — RUN pq-20261113-rvv CLOSED: off-path causes measured, Reliable View Volume frozen and tracked, two candidates judged independently and NEITHER passed; START HERE: `docs/research/OFFPATH_CAUSES.md` section 0)
+- **Read first:** `docs/research/OFFPATH_CAUSES.md` (summary · causes · the official table in section 4 · failures · top three · both verdicts · next hypothesis) ·
+  `PROGRAM.md` (benchmark, commands, leader, next experiments) · `BASELINE.md` (generated tables) · `LOG.md` (every experiment with the prediction written
+  before its data). Run ledger: `.pq/pq-20261113-rvv/` (`HANDOFF.md` newest first). Everything below is official (frozen evaluator `bb660df`) and "one room: descriptive".
+- **The finding:** on the filmed path about 35 dB, on a left-out clip 19 to 21 dB. The reliable volume is a thin tube: kappa* 0.023 to 0.028 (move about 2 to 3 %
+  of the distance to what you look at), RVV 0.033 units^3 for stock and 0.052 for the current recipe, 0.16 to 0.26 % of what the footage could cover. No software
+  arm at fixed footage moved the off-path score by more than 0.81 dB on one seed (0.33 dB on three); the left-out clip's own photos are worth +13.2 / +18.7 dB
+  (lane pointer). Footage is the lever.
+- **Judged by an independent agent under rules fixed before the scores, both NOT adopted:** (0) a working opacity reset (found: gsplat 1.5.3 never fires its
+  own, `strategy/default.py:195`): +0.291 dB [+0.133, +0.465] on three seeds, `underpowered: no difference`, `RVV NOT LARGER`; branch `rvv-imp-reset` (d9ca802)
+  unmerged (it does give 19-24 % fewer pieces and 8-15 % faster training). (2) per-photo exposure (`--exposure`): pilot +0.811 dB on seed 0, then +0.326 dB
+  [+0.109, +0.544] on three seeds, seeds 1 and 2 alone +0.084 dB, leave2 -0.386 dB; `no difference`, `RVV NOT LARGER`. Pictures of both were looked at by the
+  judge and by me: tone and one black void change, no content is recovered.
+- **Our recipe against stock (binding run, three seeds each):** off the path -0.017 dB [-0.201, +0.196] = no difference; ON the path 0.63 to 0.74 dB WORSE on
+  every fold; `RVV NOT LARGER`. Owner decision open: go back to stock, or keep thin / needle / depth guidance for a stated reason.
+- **Also cut by official numbers (leave4, seed 0):** MCMC -0.78 dB · constant depth weight +0.25 dB at -0.50 dB on-path · a depth target even at oracle level
+  +0.82 dB colour-fitted / +0.25 raw (under the 1 dB bar). Leak control (all-points start + joint depth maps): +0.41 colour-fitted / -0.01 raw.
+- **Power of this benchmark:** seed noise SD 0.13 to 0.29 dB; two seeds of ONE recipe differ by 0.435 dB [+0.196, +0.626]; leave4's off-path views are 6 time
+  blocks, so "better" cannot print on this room and a pass can only come through "RVV LARGER". Raw and colour-fitted scores disagree in sign for four of nine arms.
+- **Merged this run (main = ff58e0b + the close-out docs commit):** the evaluator `afterframe/eval/{holdout,rvv,bench,holdout_verdict}.py`, `tools/rvv_baseline.sh`,
+  `docs/RVV_PREREG.md` (frozen at df06373), `docs/research/`. **Not merged:** `rvv-imp-reset` (d9ca802) · `rvv-eval-fast` (14cdba9: lossless scoring fast path;
+  independent review = FIX FIRST, reused do-nothing scores are accepted after the cameras moved; six fixes in `.pq/pq-20261113-rvv/steps/FAST.review.handback.md`).
+- **Not done:** the stereo-depth adequacy check (prepared in `runs/investigate/8-mvs/`, cancelled unstarted: 9.65 h of the 10 h GPU cap were used) · the full-size
+  confirmation pair and the public-scene check (no candidate passed) · a mask control that passes. Worktree `.pq/wt/pin-eval` is dirty (the card-trim hook edited
+  its CLAUDE.md): harmless, never score from it (`pin-eval-b` scores, `pin-eval2` runs the verdict driver, `pin-recipe` trains).
+- **Viewer:** unchanged; checked 04:16 (`owner_room4_all3` loads at 58 fps, H toggles raw / honest; `.pq/pq-20261113-rvv/steps/viewer_check/`).
+- **Next (take 1):** (1) the owner films one free "scribble" clip that is never trained, plus the couch arc; rebuild; RVV before and after (measures the volume
+  directly and the footage lever per minute). (2) Stereo adequacy check (about 35 GPU-min by the plan's estimate), which gates real-pixel hybrid rendering.
+  (3) The recipe-against-stock decision. (4) The six fast-path fixes, re-review, merge. (5) A second room; three seeds per arm as the default.
+
 ## Current state (2026-11-13 20:55 — RUN pq-20261113-rvv IN PROGRESS: why the picture breaks off the path → a tracked Reliable View Volume → the best faithful fix; START HERE: `.pq/pq-20261113-rvv/HANDOFF.md`)
 - **Owner brief (about 19:40) + approved plan:** run ledger `.pq/pq-20261113-rvv/` (`PLAN.md`, `HANDOFF.md` newest first, `LOG_DRAFT.md` = predictions written
   before data). T0 19:51; deadline 07:51 on 2026-11-14; GPU cap 10 h. **Owner at 20:38: "be efficient with token use and update custom skills accordingly"**
@@ -424,29 +454,6 @@ only tester · static places first (moving scenes = measurement-only lane).
 - **Next:** the owner films the couch arc (17:05 block) and we rebuild: today's result says repainting recovers about 2 % of the off-path gap, footage is the lever with evidence. Not worth doing now:
   NVIDIA Fixer (Docker, the owner's install) unless a cheap sign appears that a repair model can pass the training-camera condition. Nothing committed.
 
-## Current state (2026-11-13 17:50 — DIFIX3D+ run on the couch view (research-only comparator): looks like a couch WITH a reference photo, invents per reference; START HERE in a FRESH session, then 17:05)
-- **Owner, 17:20: "would a diffusion model help us?" then "run difix3d+ on the couch view".** Done by a fresh agent; its hand-back is the
-  source for everything here except the couch sheet, which I LOOKED AT myself. Full record: `docs/PINS_DIFIX.md` + `docs/requirements.difix.lock.txt` (untracked).
-- **Installed:** clone `third_party/difix3d` @ `c76edc595586e16732c91ddee82f3a6d83a8a9cc`; env `third_party/envs/difix` (Python 3.11.15, torch 2.14.1+cu130,
-  diffusers 0.25.1, transformers 4.38.0, peft 0.9.0); weights `nvidia/difix` @ `2b0c6fb` and `nvidia/difix_ref` @ `d483055`, 10.33 GB in
-  `third_party/cache/hf/hub/`; `.venv` untouched. **Licence: NVIDIA License 3.3, non-commercial; model cards "research and development /
-  non-commercial use only": comparator only, never in a bundle or the viewer.** No remote code run (pipeline built from the clone's classes;
-  VAE weights load strict). Scripts `owner_tools/difix_env.sh`, `difix_fetch.py`, `difix_run.py`, `difix_sheet.py`.
-- **Known answer:** the repo's bundled example gives a sane picture; the repo ships no expected output to compare with.
-- **Runs:** prompt "remove degradation", 1 step, timestep 199, at 1280 x 720; 1.26 to 1.79 s per picture, peak 10.1 to 10.7 GiB allocated.
-  Inputs: the owner's couch view (`_noise/probe/direct_all.png`), walk stop 5, walk stop 0 (control); arms: no reference, references
-  frame 605 / 515 / 622. Outputs and sheets in `runs/make/owner_compare/_difix/` (`sheet_couch.jpg`, `sheet_controls.jpg`, `res576/sheet_all.jpg`).
-- **Couch sheet, LOOKED AT (mine):** no reference: the streaks go but the couch becomes a flat brown surface with straight seams, not a couch.
-  With any reference photo: a recognisable brown sectional with cushions, the room reads as real; desk, monitors and plant stay in place.
-  **The three references give three different couches / rooms** (grey cloth on the seat with 605 and 622, a clean seat and a red flat thing
-  with 515; the pink box turns into crumpled wrappers; the bright blob is kept as a glowing light). No photo exists from this viewpoint, so
-  "right couch or not" cannot be said. Agent only (not looked at by me): `sheet_controls.jpg`, `res576/` (at 1024 x 576 the invention differs again).
-- **Control (walk stop 0, a filmed position):** the model changes the picture by 6.91 (no reference) / 7.61 / 8.08 / 8.06 of 255
-  (run-to-run floor 0.006 to 0.012); the good top half alone 5.47 to 7.18, brightened by about +1.6 to +4. It does not leave a good render alone.
-- **Next (the honest test):** run it on the leave-one-clip-out builds (`owner_room4/leave4`, `leave2`), where real held-out photos exist, and
-  score closer / not closer to the photo beside the plain render (PSNR and LPIPS, good pixels and bad pixels apart). Then decide whether
-  NVIDIA Fixer (the model card names it as the commercially usable successor; needs Docker, the owner's install) is worth it. Nothing committed.
-
 ## Run it
 ```bash
 cd ~/Projects/Afterframe
@@ -497,9 +504,20 @@ Rebuild steps and every version: `docs/PINS.md`.
   (4,488,140,217 bytes, HEAD-checked 2026-11-11; `docs/LANDSCAPE.md` lists `flowers` + `treehill` inside).
   **Those two are sealed-TEST-pool scenes: never download, list or open that zip before the freeze.**
 - Run Python that reads downloaded data with `-I`; keep our scripts out of `data/`.
+- **Call Python as `/home/star/Projects/Afterframe/.venv/bin/python` from every worktree** (added 2026-11-14). A worktree's own `.venv` link spelling makes
+  gsplat rebuild its kernels at each switch (about 87 s; four rebuilds cost the 13 November run several minutes before this was found).
+- **Seed noise on the owner's room is 0.13 to 0.29 dB** (added 2026-11-14): never read a one-seed difference under about 0.5 dB as an effect. The exposure
+  pilot read +0.81 dB on seed 0 and +0.08 dB on seeds 1 and 2. Three seeds per arm before any "better".
+- **Scoring a new arm set on a fold that was scored before:** copy `refdepth/`, `masks/` and `geometry/<fold>/` (with their `.ok_` files) from `runs/rvv/rec2`
+  into the new root; the frozen `tools/rvv_baseline.sh` skips them by signature and only the score stage runs (`.pq/pq-20261113-rvv/bin/submit_cand2.sh`, part `seed`).
+- **Queue limits:** `--priority high` jobs are killed at 900 s; `--small` jobs are killed above 3000 MiB; `gpuq.py` has `status`, no `list`; `cancel` only on pending jobs.
+- **The Read tool on a file under a pinned worktree (`.pq/wt/*`) injects that worktree's whole CLAUDE.md:** use Bash or `git -C` there.
+- **Viewer screenshots:** the chrome-devtools MCP cannot launch here (no Chrome stable). Use node + playwright-core: `.pq/pq-20261113-rvv/steps/viewer_check/shot.mjs`.
 
 ## Go deeper
 - `docs/PLAN.md` — the approved plan: metric, evidence rules, stages, gates, the user test.
+- `docs/research/OFFPATH_CAUSES.md` · `PROGRAM.md` · `BASELINE.md` · `LOG.md` — the off-path program: causes, benchmark and commands, tables, every experiment.
+- `docs/RVV_PREREG.md` — the frozen definition of the Reliable View Volume and its comparison rule.
 - `docs/PINS.md` — environment rebuild, versions, dataset checksums, third-party commits.
 - `docs/requirements.lock.txt` — exact package list.
 - Wiki: `~/Documents/OBI/Hermes/WIKI/projects/afterframe.md`.

@@ -2,6 +2,32 @@
 
 Old state blocks moved out of `CLAUDE.md` verbatim, newest batch first. Not loaded into context; grep it.
 
+<!-- archived 2026-11-14 01:52Z by card-trim.py -->
+
+## Current state (2026-11-13 17:50 — DIFIX3D+ run on the couch view (research-only comparator): looks like a couch WITH a reference photo, invents per reference; START HERE in a FRESH session, then 17:05)
+- **Owner, 17:20: "would a diffusion model help us?" then "run difix3d+ on the couch view".** Done by a fresh agent; its hand-back is the
+  source for everything here except the couch sheet, which I LOOKED AT myself. Full record: `docs/PINS_DIFIX.md` + `docs/requirements.difix.lock.txt` (untracked).
+- **Installed:** clone `third_party/difix3d` @ `c76edc595586e16732c91ddee82f3a6d83a8a9cc`; env `third_party/envs/difix` (Python 3.11.15, torch 2.14.1+cu130,
+  diffusers 0.25.1, transformers 4.38.0, peft 0.9.0); weights `nvidia/difix` @ `2b0c6fb` and `nvidia/difix_ref` @ `d483055`, 10.33 GB in
+  `third_party/cache/hf/hub/`; `.venv` untouched. **Licence: NVIDIA License 3.3, non-commercial; model cards "research and development /
+  non-commercial use only": comparator only, never in a bundle or the viewer.** No remote code run (pipeline built from the clone's classes;
+  VAE weights load strict). Scripts `owner_tools/difix_env.sh`, `difix_fetch.py`, `difix_run.py`, `difix_sheet.py`.
+- **Known answer:** the repo's bundled example gives a sane picture; the repo ships no expected output to compare with.
+- **Runs:** prompt "remove degradation", 1 step, timestep 199, at 1280 x 720; 1.26 to 1.79 s per picture, peak 10.1 to 10.7 GiB allocated.
+  Inputs: the owner's couch view (`_noise/probe/direct_all.png`), walk stop 5, walk stop 0 (control); arms: no reference, references
+  frame 605 / 515 / 622. Outputs and sheets in `runs/make/owner_compare/_difix/` (`sheet_couch.jpg`, `sheet_controls.jpg`, `res576/sheet_all.jpg`).
+- **Couch sheet, LOOKED AT (mine):** no reference: the streaks go but the couch becomes a flat brown surface with straight seams, not a couch.
+  With any reference photo: a recognisable brown sectional with cushions, the room reads as real; desk, monitors and plant stay in place.
+  **The three references give three different couches / rooms** (grey cloth on the seat with 605 and 622, a clean seat and a red flat thing
+  with 515; the pink box turns into crumpled wrappers; the bright blob is kept as a glowing light). No photo exists from this viewpoint, so
+  "right couch or not" cannot be said. Agent only (not looked at by me): `sheet_controls.jpg`, `res576/` (at 1024 x 576 the invention differs again).
+- **Control (walk stop 0, a filmed position):** the model changes the picture by 6.91 (no reference) / 7.61 / 8.08 / 8.06 of 255
+  (run-to-run floor 0.006 to 0.012); the good top half alone 5.47 to 7.18, brightened by about +1.6 to +4. It does not leave a good render alone.
+- **Next (the honest test):** run it on the leave-one-clip-out builds (`owner_room4/leave4`, `leave2`), where real held-out photos exist, and
+  score closer / not closer to the photo beside the plain render (PSNR and LPIPS, good pixels and bad pixels apart). Then decide whether
+  NVIDIA Fixer (the model card names it as the commercially usable successor; needs Docker, the owner's install) is worth it. Nothing committed.
+
+
 <!-- archived 2026-11-13 23:53Z by card-trim.py -->
 
 ## Current state (2026-11-13 17:05 — CAMERA WALK done: the couch seat holds; what breaks is narrow-fan pieces seen 56 deg off; START HERE in a FRESH session, then 16:40)
