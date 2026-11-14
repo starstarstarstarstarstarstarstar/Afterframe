@@ -20,7 +20,8 @@
 // AI repaint on rest (DESIGN_P section 2), armed only by ?repaint=1 together with a valid ?guess (and a repaint_url on this machine):
 // without it none of the code below runs, no request is made, the R key does nothing and every frame is the one above. Armed: when
 // the pose (position, rotation, fov, aspect, drawing-buffer size) has not changed for 400 ms and the layer is drawn (r < 1), G is
-// drawn once more without the path line, read back, sent as a PNG to the local repaint service (POST /repaint) and its answer P
+// drawn once more without the path line, read back (a buffer larger than the service's work size is first area-averaged down to that
+// size on the GPU: REVIEW_PV, a 3840 x 2160 buffer was posted as an 11 MB PNG), sent as a PNG to the local repaint service (POST /repaint) and its answer P
 // replaces G in the composite: shown = r F + (1 - r) P, marked exactly like G (the path line keeps F's own pixels). Any pose change
 // drops P at once, aborts a request in flight and ignores its late answer; one picture is held, nothing is cached or stored.
 import * as THREE from "three";
@@ -39,6 +40,17 @@ export const SHARE_D = 0.02;
 // ---- DESIGN_P section 2: the AI repaint on rest ----
 export const REPAINT_REST_MS = 400, REPAINT_HEALTH_MS = 5000;
 export const REPAINT_URL = "http://127.0.0.1:5392";
+export const REPAINT_LONG = 1024;   // the service's work long side when its /health does not say (work_long_side)
+/** The repaint service's work size, the rule of work_size in tools/guess_repaint_server.py: long side `long`, the other side
+ *  max(64, 8 * round(long * short / long_side_of_input / 8)) with Python's round (half to even). */
+export function workSize(w: number, h: number, long = REPAINT_LONG): [number, number] {
+  const L = Math.max(w, h), s = Math.min(w, h), x = long * s / L / 8, f = Math.floor(x), d = x - f;
+  const other = Math.max(64, 8 * (d > 0.5 ? f + 1 : d < 0.5 ? f : f % 2 === 0 ? f : f + 1));
+  return w >= h ? [long, other] : [other, long];
+}
+/** The size the capture is posted at: the work size when the buffer's long side is over `long` (area-averaged down on the GPU),
+ *  otherwise the buffer exactly as it is (no resample; the service resizes it, as before). */
+export const captureSize = (w: number, h: number, long = REPAINT_LONG): [number, number] => (Math.max(w, h) > long ? workSize(w, h, long) : [w, h]);
 /** The repaint service must be on this machine: http(s) on 127.0.0.1, localhost or [::1], no user info. Otherwise null. */
 export function loopbackUrl(u: string): URL | null {
   try {
@@ -49,8 +61,8 @@ export function loopbackUrl(u: string): URL | null {
 export interface RepaintState {
   on: boolean; available: boolean | null; phase: "off" | "moving" | "resting" | "requesting" | "shown" | "unavailable" | "error";
   ms: number | null; posts: number; shown: boolean; error: string | null; ignored: number; loading: boolean; checking: boolean;
-  serverMs: number | null; workSize: string | null; answerSize: number[] | null; model: string | null; fake: string | null;
-  url: string; refused: boolean; pose: string | null; key: string | null;
+  serverMs: number | null; workSize: string | null; answerSize: number[] | null; model: string | null;
+  fake: boolean; fakeMode: string | null; workLong: number; postSize: number[] | null; url: string; refused: boolean; pose: string | null; key: string | null;
 }
 
 export const smoothstep = (e0: number, e1: number, x: number) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
@@ -108,6 +120,27 @@ const fragP = () => {
     "  vec3 g = texture(tP, vec2((float(p.x) + 0.5) / fs.x, 1.0 - (float(p.y) + 0.5) / fs.y)).rgb;\n" +
     "  if (lineOn > 0.5 && texelFetch(tLine, p, 0).r > 0.001) g = f;");
 };
+
+// The capture's area average (REVIEW_PV should-fix 2): each target pixel is the coverage-weighted mean of the source pixels under its
+// footprint (ratio = source pixels per target pixel, per axis), read with texelFetch from the canvas copy, written as it is (no colour
+// conversion: a ShaderMaterial that includes no colour chunk, into an RGBA8 target). Rows stay bottom-up, as the canvas's.
+const FRAG_DOWN = `
+precision highp float; precision highp int;
+uniform sampler2D tSrc; uniform vec2 ratio;
+out vec4 fragColor;
+void main() {
+  vec2 a = floor(gl_FragCoord.xy) * ratio, b = a + ratio;
+  ivec2 lo = ivec2(floor(a)), hi = min(ivec2(ceil(b)), textureSize(tSrc, 0));
+  vec3 s = vec3(0.0); float ws = 0.0;
+  for (int y = lo.y; y < hi.y; y++) {
+    float wy = min(float(y + 1), b.y) - max(float(y), a.y);
+    for (int x = lo.x; x < hi.x; x++) {
+      float w = (min(float(x + 1), b.x) - max(float(x), a.x)) * wy;
+      s += texelFetch(tSrc, ivec2(x, y), 0).rgb * w; ws += w;
+    }
+  }
+  fragColor = vec4(s / ws, 1.0);
+}`;
 
 // The share readout's small target: only 0 / 1 per pixel is written there, so its colour handling does not matter.
 const makeTarget = (w: number, h: number) => new THREE.WebGLRenderTarget(w, h, {
@@ -187,7 +220,7 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
   const rpText = o.q.get("repaint_url") ?? REPAINT_URL;
   const R: RepaintState | null = o.q.get("repaint") === "1" && S.parentOk ? {
     on: true, available: null, phase: "unavailable", ms: null, posts: 0, shown: false, error: null, ignored: 0, loading: false, checking: false,
-    serverMs: null, workSize: null, answerSize: null, model: null, fake: null, url: rpText, refused: false, pose: null, key: null } : null;
+    serverMs: null, workSize: null, answerSize: null, model: null, fake: false, fakeMode: null, workLong: REPAINT_LONG, postSize: null, url: rpText, refused: false, pose: null, key: null } : null;
   let rpBase = "";
   if (R) {
     const u = loopbackUrl(rpText);
@@ -197,6 +230,8 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
   }
   const armed = R !== null && !R.refused;
   let matP: THREE.ShaderMaterial | null = null, tLine: THREE.FramebufferTexture | null = null;
+  let matDown: THREE.ShaderMaterial | null = null, tCap: THREE.WebGLRenderTarget | null = null;   // the capture's area average (made on first use)
+  const downScene = new THREE.Scene();
   const lineScene = new THREE.Scene(), keySize = new THREE.Vector2(), clear = new THREE.Color();
   if (armed) {
     tLine = makeCopy(size.x, size.y);
@@ -205,6 +240,9 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
       uniforms: { tF: { value: tF as THREE.Texture }, tP: { value: null }, tLine: { value: tLine as THREE.Texture }, lineOn: { value: 0 }, r: { value: 1 }, markOn: { value: 1 }, maskMode: { value: 0 }, scale: { value: new THREE.Vector2(1, 1) } },
     });
     lineScene.add(new THREE.Line(o.line.geometry, new THREE.LineBasicMaterial({ color: 0xffffff })));   // the path line alone, white on black
+    matDown = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG_DOWN, depthTest: false, depthWrite: false,
+      uniforms: { tSrc: { value: null }, ratio: { value: new THREE.Vector2(1, 1) } } });
+    const dq = new THREE.Mesh(quad.geometry, matDown); dq.frustumCulled = false; downScene.add(dq);
   }
   let held: { key: string; tex: THREE.DataTexture } | null = null;          // the one picture held, and the pose it was made at
   let inflight: { gen: number; ac: AbortController } | null = null;
@@ -226,7 +264,11 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
     R!.checking = true; lastHealth = performance.now();
     fetch(rpBase + "/health", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
-      .then((j: any) => { R!.available = !!j?.ok && !j?.loading; R!.loading = !!j?.loading; R!.model = j?.model ?? null; R!.fake = j?.fake ? String(j.fake) : null; })
+      .then((j: any) => {
+        R!.available = !!j?.ok && !j?.loading; R!.loading = !!j?.loading; R!.model = j?.model ?? null;
+        R!.fake = !!j?.fake; R!.fakeMode = typeof j?.fake === "string" && j.fake ? j.fake.slice(0, 40) : null;   // S sends true, the viewer's fake its mode
+        const wl = Number(j?.work_long_side); R!.workLong = Number.isInteger(wl) && wl >= 64 && wl <= 4096 ? wl : REPAINT_LONG;
+      })
       .catch(() => { R!.available = false; R!.loading = false; })
       .finally(() => { R!.checking = false; lastHealth = performance.now(); });
   };
@@ -320,11 +362,19 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
     try {
       gSpark!.preBlurAmount = spark.preBlurAmount; gSpark!.blurAmount = spark.blurAmount; gLine.visible = o.line.visible;
       if (wantKey !== null) {   // the repaint's input: G plain, without the path line, after today's clear; read back once, rows top-down
-        const key = wantKey, w = size.x, h = size.y, gl = renderer.getContext();
+        const key = wantKey, [w, h] = captureSize(size.x, size.y, R!.workLong), gl = renderer.getContext();
         wantKey = null;
         gLine.visible = false; renderer.render(gScene, camera); gLine.visible = o.line.visible;
         const px = new Uint8Array(w * h * 4), top = new Uint8ClampedArray(w * h * 4);
-        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        if (w === size.x && h === size.y) gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);   // not larger than the work size: as it is
+        else {   // larger: the area average at the work size, on the GPU, from a copy of the canvas (tG is drawn again below before it is used)
+          renderer.copyFramebufferToTexture(tG);
+          if (!tCap || tCap.width !== w || tCap.height !== h) { tCap?.dispose(); tCap = makeTarget(w, h); }
+          matDown!.uniforms.tSrc.value = tG; matDown!.uniforms.ratio.value.set(size.x / w, size.y / h);
+          renderer.setRenderTarget(tCap); renderer.render(downScene, quadCam);
+          renderer.readRenderTargetPixels(tCap, 0, 0, w, h, px); renderer.setRenderTarget(null);
+        }
+        R!.postSize = [w, h];
         for (let y = 0; y < h; y++) top.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
         for (let i = 3; i < top.length; i += 4) top[i] = 255;
         void post(key, w, h, top);
@@ -392,7 +442,7 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
     if (S.r >= 1) return "AI guess: none here (on the filmed path)" + tag + rpStatus();
     const pct = pctText(S.share);
     if (held && R) {   // P on screen in G's place: the same marking, the same share, the repaint named
-      const ft = R.fake ? `   [FAKE repaint service: ${R.fake}]` : "";
+      const ft = R.fake ? `   [FAKE repaint service${R.fakeMode ? ": " + R.fakeMode : ""}]` : "";
       const offP = S.share > 0 ? `AI repaint shown, marking OFF (X): ${pct} % of view is AI-generated`
                                : `AI repaint shown, marking OFF (X): mixed in at ${((1 - S.r) * 100).toFixed(0)} %, no pixel changed by more than 5/255`;
       return (S.mark ? `AI repaint of this resting view (Difix, research-only, not filmed): ${pct} % of view marked magenta   r ${S.r.toFixed(2)}` : offP) + ft + tag +

@@ -13,7 +13,9 @@
 // file = the PNG named by --file; quad = a fixed 1024 x 576 picture of four quarters (top-left red, top-right green, bottom-left
 // blue, bottom-right yellow: the orientation check). --delay-ms holds every answer that long (a slow model).
 // Fake-only endpoints for the checks: GET /_fake/stats (counts, the last posted picture's size and type),
-// GET /_fake/set?mode=&delay_ms=&file=&loading=0|1 (change at run time), GET /_fake/reset (zero the counts).
+// GET /_fake/set?mode=&delay_ms=&file=&loading=0|1&health_fake=mode|bool&work_long=N (change at run time; work_long = /health's work_long_side), GET /_fake/reset (zero the counts),
+// GET /_fake/last (the last posted body, byte for byte). health_fake: /health's "fake" is the mode string (mode, the default) or
+// the boolean true (bool: as package S's server answers in its --fake mode).
 // One repaint at a time, as in the real service.
 import http from "node:http";
 import fs from "node:fs";
@@ -26,12 +28,12 @@ const isMain = !!process.argv[1] && import.meta.url === pathToFileURL(fs.realpat
 const arg = (k, d) => { const i = process.argv.indexOf(k); return isMain && i > 0 ? process.argv[i + 1] : d; };
 const HOST = arg("--host", "127.0.0.1"), PORT = Number(arg("--port", "5392"));
 if (isMain && !["127.0.0.1", "localhost", "::1"].includes(HOST)) { console.error(`refused: --host ${HOST} is not loopback`); process.exit(2); }
-const cfg = { mode: arg("--mode", "echo"), file: arg("--file", null), delayMs: Number(arg("--delay-ms", "0")), loading: false };
+const cfg = { mode: arg("--mode", "echo"), file: arg("--file", null), delayMs: Number(arg("--delay-ms", "0")), loading: false, healthFake: "mode", workLong: 1024 };
 if (isMain && !["echo", "invert", "file", "quad"].includes(cfg.mode)) { console.error("--mode echo|invert|file|quad"); process.exit(2); }
 const MAX_BODY = 16 * 1024 * 1024;
 const LABEL = "plausible, unverified", MODEL = "FAKE (no model)";
 const zero = () => ({ health: 0, repaint: 0, options: 0, forbidden: 0, notFound: 0, tooLarge: 0, badPicture: 0, aborted: 0, answered: 0, busyMax: 0, lastPost: null });
-let stats = zero(), busy = 0;
+let stats = zero(), busy = 0, lastBody = null;
 
 // ---- minimal PNG codec (8-bit, non-interlaced; enough for what a browser canvas writes) ----
 const CRC = new Int32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c; });
@@ -89,11 +91,14 @@ const server = http.createServer((req, res) => {
   if (url.pathname.startsWith("/_fake/")) {   // fake-only control, never from a page
     if (req.headers.origin !== undefined) return send(res, 403, {}, "");
     if (url.pathname === "/_fake/stats") return send(res, 200, { "Content-Type": "application/json" }, JSON.stringify({ ...stats, busy, cfg }));
-    if (url.pathname === "/_fake/reset") { stats = zero(); return send(res, 200, { "Content-Type": "application/json" }, "{}"); }
+    if (url.pathname === "/_fake/reset") { stats = zero(); lastBody = null; return send(res, 200, { "Content-Type": "application/json" }, "{}"); }
+    if (url.pathname === "/_fake/last") return lastBody ? send(res, 200, { "Content-Type": "application/octet-stream" }, lastBody) : send(res, 404, {}, "");
     if (url.pathname === "/_fake/set") {
       const p = url.searchParams;
       if (p.has("mode")) cfg.mode = p.get("mode"); if (p.has("delay_ms")) cfg.delayMs = Number(p.get("delay_ms"));
       if (p.has("file")) cfg.file = p.get("file"); if (p.has("loading")) cfg.loading = p.get("loading") === "1";
+      if (p.has("health_fake")) cfg.healthFake = p.get("health_fake") === "bool" ? "bool" : "mode";
+      if (p.has("work_long")) cfg.workLong = Number(p.get("work_long"));
       return send(res, 200, { "Content-Type": "application/json" }, JSON.stringify(cfg));
     }
   }
@@ -102,7 +107,7 @@ const server = http.createServer((req, res) => {
     return send(res, 204, { ...c.h, "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "600" }, ""); }
   if (req.method === "GET" && url.pathname === "/health") { stats.health++;
     return send(res, 200, { ...c.h, "Content-Type": "application/json", "Cache-Control": "no-store" },
-      JSON.stringify({ ok: true, loading: cfg.loading, mode: "noref", model: MODEL, work_long_side: 1024, fake: cfg.mode, served: stats.answered, busy: busy > 0, label: LABEL })); }
+      JSON.stringify({ ok: true, loading: cfg.loading, mode: "noref", model: MODEL, work_long_side: cfg.workLong, fake: cfg.healthFake === "bool" ? true : cfg.mode, served: stats.answered, busy: busy > 0, label: LABEL })); }
   if (req.method === "POST" && url.pathname === "/repaint") {
     stats.repaint++;
     const parts = []; let n = 0, over = false;
@@ -114,6 +119,7 @@ const server = http.createServer((req, res) => {
       const body = Buffer.concat(parts), hd = pngHeader(body), jpeg = body.length > 3 && body[0] === 0xff && body[1] === 0xd8 && body[2] === 0xff;
       if (!hd && !jpeg) { stats.badPicture++; return send(res, 400, { ...c.h, "Content-Type": "text/plain" }, "not a picture"); }
       stats.lastPost = { bytes: body.length, sha256: crypto.createHash("sha256").update(body).digest("hex"), kind: hd ? "png" : "jpeg", ...(hd ?? {}), contentType: req.headers["content-type"] ?? null };
+      lastBody = body;
       chain = chain.then(async () => {   // one repaint at a time
         busy++; stats.busyMax = Math.max(stats.busyMax, busy); const t0 = Date.now();
         try {

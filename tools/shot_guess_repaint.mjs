@@ -1,4 +1,8 @@
-// The viewer's "AI repaint on rest" (run pq-20261114-guess, DESIGN_P section 2): known answers K-V1..K-V7 and the screenshot mode.
+// The viewer's "AI repaint on rest" (run pq-20261114-guess, DESIGN_P section 2): known answers K-V1..K-V8, the fake tag, and the screenshot mode.
+// REVIEW_PV fixes: fakeTag = /health's "fake" sent as the boolean true (package S's server) gives "[FAKE repaint service]" with no mode,
+// a mode string gives "[FAKE repaint service: <mode>]" (K-V2, invert); K-V8 = window 1920 x 1080 at pr 2 (a 3840 x 2160 buffer): the
+// capture is posted at the service's work size (1024 x 576 PNG under 2.5 MB, equal to the area average of G within 1/255), shown the
+// right way up, and the hitch of one rest is measured (paused frame cost and the running loop's longest frame gap).
 // Called through tools/shot_guess.mjs:
 //
 //   node tools/shot_guess.mjs --repaint-known OUT NEW FAKE OLD538 OLD79
@@ -14,6 +18,7 @@
 //     with the repaint shown in 3 and 4.
 import { createRequire } from "node:module";
 import fs from "node:fs";
+import { decodePng } from "./guess_repaint_fake.mjs";
 const require = createRequire("/tmp/claude-1000/pw/package.json");
 const { chromium } = require("playwright-core");
 const exe = process.env.HOME + "/.cache/ms-playwright/chromium-1243/chrome-linux64/chrome";
@@ -36,6 +41,21 @@ const PAGE = `
     hud() { return document.getElementById("hud").textContent; },
     async until(f, ms) { const t = performance.now(); while (!f()) { if (performance.now() - t > ms) return false; await new Promise((r) => setTimeout(r, 25)); } return true; },
     raf() { return new Promise((r) => requestAnimationFrame(() => r())); },
+    // one frame through the loop's own guess path only, finished by a 1-pixel read: its cost in ms
+    tframe() { const api = window.__afterframeApi, gl = document.querySelector("canvas").getContext("webgl2"), one = new Uint8Array(4);
+               const t = performance.now(); api.guess.drawNow(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, one); return performance.now() - t; },
+    flip(a) { const w = a.w, h = a.h, o = new Uint8Array(a.length); for (let y = 0; y < h; y++) o.set(a.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4); o.w = w; o.h = h; return o; },
+    // mean and max over the pixels of the largest RGB channel difference, in 1/255
+    dstat(a, b) { let s = 0, mx = 0; for (let i = 0; i < a.length; i += 4) { const d = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])); s += d; if (d > mx) mx = d; }
+      return { mean: +(s / (a.length / 4)).toFixed(3), max: mx }; },
+    // area average: each target pixel = the coverage-weighted mean of the source pixels under it (RGB, alpha 255), rows kept in their order
+    area(a, W, H, w, h) { const o = new Uint8Array(w * h * 4), sx = W / w, sy = H / h;
+      for (let j = 0; j < h; j++) { const y0 = j * sy, y1 = y0 + sy, ya = Math.floor(y0), yb = Math.min(H, Math.ceil(y1));
+        for (let i = 0; i < w; i++) { const x0 = i * sx, x1 = x0 + sx, xa = Math.floor(x0), xb = Math.min(W, Math.ceil(x1)); let r = 0, g = 0, b = 0, ws = 0;
+          for (let y = ya; y < yb; y++) { const wy = Math.min(y + 1, y1) - Math.max(y, y0);
+            for (let x = xa; x < xb; x++) { const wt = (Math.min(x + 1, x1) - Math.max(x, x0)) * wy, k = (y * W + x) * 4; r += a[k] * wt; g += a[k + 1] * wt; b += a[k + 2] * wt; ws += wt; } }
+          const q = (j * w + i) * 4; o[q] = Math.round(r / ws); o[q + 1] = Math.round(g / ws); o[q + 2] = Math.round(b / ws); o[q + 3] = 255; } }
+      o.w = w; o.h = h; return o; },
   };`;
 
 function nodeDiff(a, b) {
@@ -102,7 +122,7 @@ async function known([out, NEW, FAKE, OLD538, OLD79]) {
     return p;
   };
   try {
-    await fakeSet("mode=echo&delay_ms=0&loading=0"); await fakeReset();
+    await fakeSet("mode=echo&delay_ms=0&loading=0&health_fake=mode"); await fakeReset();
 
     // ---------------- K-V5: the default path is today's ----------------
     await block("K-V5", async () => {
@@ -191,7 +211,8 @@ async function known([out, NEW, FAKE, OLD538, OLD79]) {
       await p.screenshot({ path: out + "/repaint_unmarked.png" });
       await p.evaluate(() => window.__afterframeApi.guess.set(true, true));
       res.checks.KV2 = r2;
-      if (!r2.shown || !(r2.r === 0) || !(r2.share >= 0.95) || !r2.hud.includes(LINE_SHOWN) || !/% of view marked magenta/.test(r2.hud) || r2.loopPhase !== "shown")
+      if (!r2.shown || !(r2.r === 0) || !(r2.share >= 0.95) || !r2.hud.includes(LINE_SHOWN) || !/% of view marked magenta/.test(r2.hud) || r2.loopPhase !== "shown" ||
+          !r2.hud.includes("[FAKE repaint service: invert]"))
         fail(`K-V2: shown ${r2.shown} r ${r2.r} marked share ${r2.share} loop phase ${r2.loopPhase} HUD "${r2.hud}"`);
       if (!/AI repaint shown, marking OFF \(X\)/.test(r2.hudMarkOff)) fail(`K-V2: marking-off HUD does not name the repaint: "${r2.hudMarkOff}"`);
 
@@ -337,11 +358,124 @@ async function known([out, NEW, FAKE, OLD538, OLD79]) {
       noErr("KV67");
       await p.close();
     });
+
+    // ---------------- fake tag (REVIEW_PV should-fix 1): /health's "fake" = true, as package S's server sends it in its --fake mode ----------------
+    await block("fakeTag", async () => {
+      // also: /health's work_long_side 512 -> the 1024 x 576 buffer is area-averaged to 512 x 288 before it is posted (the viewer follows S's work size)
+      await fakeSet("mode=echo&delay_ms=0&loading=0&health_fake=bool&work_long=512"); await fakeReset();
+      const h = await fake("/health");
+      const p = await openRp(c576, withRp, "fakeTag"); noErr("fakeTag");
+      await p.waitForFunction(() => window.__afterframe.guess?.repaint?.available === true, null, { timeout: 15000 }).catch(() => {});
+      const sp = await p.evaluate(() => { const api = window.__afterframeApi; api.setModeMove("fly"); api.setPathLine(false); api.setMode("raw"); api.guess.repaint.setOn(false); return api.info().spacing; });
+      await settle(p, `api.offPath(${OFF_CAM}, ${8 * sp})`, 2500);
+      const t = await p.evaluate(async () => { const G = window.__afterframeApi.guess, rv = window.__rv;
+        G.repaint.setOn(true); G.repaint.now(); rv.frame(); const ok = await rv.until(() => rv.rp().shown, 10000); return { shown: ok }; });
+      await p.evaluate(() => window.__afterframeApi.pause(false)); await sleep(1200);
+      t.hud = (await p.evaluate(() => window.__rv.hud())).split("\n").find((x) => x.startsWith(LINE_SHOWN.slice(0, 31))) ?? null;
+      t.healthFake = h.fake; t.healthWorkLong = h.work_long_side;
+      const lp = (await fakeStats()).lastPost; t.posted = lp ? [lp.w, lp.h] : null;
+      res.checks.fakeTag = t;
+      noErr("fakeTag");
+      await p.close();
+      await fakeSet("health_fake=mode&work_long=1024");
+      if (h.fake !== true || !t.shown || !t.hud || !t.hud.includes("[FAKE repaint service]") || /FAKE repaint service:/.test(t.hud)) fail(`fakeTag (health "fake": true): ${JSON.stringify(t)}`);
+      if (h.work_long_side !== 512 || !t.posted || t.posted[0] !== 512 || t.posted[1] !== 288) fail(`fakeTag (work_long_side 512): posted ${JSON.stringify(t.posted)} (want 512 x 288)`);
+    });
+
+    // ---------------- K-V8 (REVIEW_PV should-fix 2): window 1920 x 1080 at pr 2 = a 3840 x 2160 buffer, echo fake ----------------
+    // r = 0 (8 spacings), marking off, path line off. The POST body must be a 1024 x 576 PNG under 2.5 MB that equals the area average
+    // of the G frame within 1/255 (the average computed here on the CPU); P must be shown the right way up (P vs G small, P vs G
+    // flipped upside down at least 3 times larger); the hitch is measured twice: the paused frame cost (5 plain frames, then the capture
+    // frame, each finished by a 1-pixel read) and the running loop's frame gaps over 3 s after a move, repaint off (control) and on.
+    await block("K-V8", async () => {
+      await fakeSet("mode=echo&delay_ms=0&loading=0&health_fake=mode&work_long=1024"); await fakeReset();
+      const c1080 = await b.newContext({ viewport: { width: 1920, height: 1080 } });
+      const p = await openRp(c1080, { ...withRp, pr: "2" }, "KV8"); noErr("KV8");
+      await p.waitForFunction(() => window.__afterframe.guess?.repaint?.available === true, null, { timeout: 15000 }).catch(() => {});
+      const sp = await p.evaluate(() => { const api = window.__afterframeApi; api.setModeMove("fly"); api.setPathLine(false); api.setMode("raw"); api.guess.repaint.setOn(false); api.guess.set(true, false); return api.info().spacing; });
+      await settle(p, `api.offPath(${OFF_CAM}, ${8 * sp})`, 2500);
+      const r = await p.evaluate(async () => {
+        const G = window.__afterframeApi.guess, rv = window.__rv;
+        rv.frame(); rv.tframe(); rv.tframe();                                         // the repaint is still off here: no rest timer runs
+        const plain = []; for (let i = 0; i < 5; i++) plain.push(rv.tframe());
+        G.repaint.setOn(true); G.repaint.now(); const capture = rv.tframe();         // the capture + POST happen in this frame
+        const ok = await rv.until(() => rv.rp().shown || rv.rp().phase === "error", 20000); const s = rv.rp();
+        const P = rv.frame(); const g1 = G.state();
+        G.repaint.drop(); G.repaint.setOn(false);
+        const Gf = rv.frame();
+        const small = s.answerSize && s.answerSize[0] * s.answerSize[1] <= 1024 * 1024;
+        const ref = small ? rv.area(rv.flip(Gf), Gf.w, Gf.h, s.answerSize[0], s.answerSize[1]) : null;   // rows top-down, as the PNG's
+        const pl = [...plain].sort((a, b) => a - b);
+        return { buffer: [Gf.w, Gf.h], shown: ok, phase: s.phase, error: s.error, r: +g1.r.toFixed(4), answerSize: s.answerSize, workSize: s.workSize, answerMs: s.ms,
+          plainFrameMs: plain.map((x) => +x.toFixed(1)), plainMedianMs: +pl[2].toFixed(1), captureFrameMs: +capture.toFixed(1), captureExtraMs: +(capture - pl[2]).toFixed(1),
+          PvsG: rv.dstat(P, Gf), PvsGflipped: rv.dstat(P, rv.flip(Gf)), ref: ref ? { w: ref.w, h: ref.h, b64: rv.b64(ref) } : null };
+      });
+      const st = await fakeStats();
+      r.posted = st.lastPost ? { kind: st.lastPost.kind, w: st.lastPost.w, h: st.lastPost.h, colourType: st.lastPost.colourType, contentType: st.lastPost.contentType, bytes: st.lastPost.bytes } : null;
+      const last = Buffer.from(await (await fetch(FAKE + "/_fake/last")).arrayBuffer());
+      if (r.posted && r.posted.bytes <= 4 << 20) fs.writeFileSync(out + "/kv8_posted.png", last);   // the capture as posted (to be LOOKED AT)
+      try {
+        const dp = decodePng(last);
+        if (r.ref && dp.w === r.ref.w && dp.h === r.ref.h) {
+          const R = Buffer.from(r.ref.b64, "base64"); let mx = 0, n = 0, s = 0;
+          for (let i = 0, j = 0; i < R.length; i += 4, j += dp.ch) { let d = 0; for (let k = 0; k < 3; k++) d = Math.max(d, Math.abs(R[i + k] - dp.px[j + (dp.ch >= 3 ? k : 0)])); if (d) n++; if (d > mx) mx = d; s += d; }
+          r.postedVsAreaAverage = { maxDiff: mx, diffShare: +(n / (R.length / 4)).toFixed(5), mean: +(s / (R.length / 4)).toFixed(4) };
+        } else r.postedVsAreaAverage = { decoded: [dp.w, dp.h, dp.ch], ref: r.ref ? [r.ref.w, r.ref.h] : null };
+      } catch (e) { r.postedVsAreaAverage = { error: String(e?.message ?? e).slice(0, 200) }; }
+      delete r.ref;
+      // the running loop: frame gaps over 3 s after a move from 8 to 7 spacings, the repaint off (control) and on (one rest: capture + answer)
+      const loopRun = (on) => p.evaluate(async ([sp, on]) => {
+        const api = window.__afterframeApi, G = api.guess, rv = window.__rv;
+        api.offPath(600, 8 * sp); G.repaint.setOn(on); api.pause(false);
+        await new Promise((r) => setTimeout(r, 1500));
+        const p0 = rv.rp().posts; let reqT = null, postT = null, shownT = null;
+        api.offPath(600, 7 * sp);
+        const t0 = performance.now(); let last = t0; const gaps = [];
+        while (performance.now() - t0 < 3000) { await rv.raf(); const t = performance.now(); gaps.push([t - t0, t - last]); last = t; const s = rv.rp();
+          if (reqT === null && s.phase === "requesting") reqT = t - t0; if (postT === null && s.posts > p0) postT = t - t0; if (shownT === null && s.shown) shownT = t - t0; }
+        const g = gaps.map((x) => x[1]).sort((a, b) => a - b), mx = gaps.reduce((m, x) => (x[1] > m[1] ? x : m), [0, 0]);
+        const win = (a, z) => { const v = gaps.filter((x) => x[0] >= a && x[0] <= z).map((x) => x[1]); return v.length ? +Math.max(...v).toFixed(1) : null; };
+        return { on, frames: gaps.length, medianGapMs: +g[g.length >> 1].toFixed(1), maxGapMs: +mx[1].toFixed(1), maxGapAtMs: Math.round(mx[0]), top3GapsMs: g.slice(-3).map((x) => +x.toFixed(1)),
+          gapAtCaptureMs: reqT === null ? null : win(reqT, reqT + 150), gapAtShownMs: shownT === null ? null : win(shownT - 50, shownT + 50), maxGapAfter1sMs: win(1000, 3000),
+          requestingAtMs: reqT === null ? null : Math.round(reqT), postedAtMs: postT === null ? null : Math.round(postT), shownAtMs: shownT === null ? null : Math.round(shownT), posts: rv.rp().posts - p0 };
+      }, [sp, on]);
+      r.loopRepaintOff = await loopRun(false);
+      r.loopRepaintOn = await loopRun(true);
+      r.hitchMs = { pausedCaptureExtra: r.captureExtraMs, loopGapAtCapture: r.loopRepaintOn.gapAtCaptureMs, loopGapAtShown: r.loopRepaintOn.gapAtShownMs,
+        encodeMs: r.loopRepaintOn.postedAtMs === null || r.loopRepaintOn.requestingAtMs === null ? null : r.loopRepaintOn.postedAtMs - r.loopRepaintOn.requestingAtMs,
+        loopMaxGapOn: r.loopRepaintOn.maxGapMs, loopMaxGapOff: r.loopRepaintOff.maxGapMs, controlMaxGapAfter1s: r.loopRepaintOff.maxGapAfter1sMs, loopMedianGap: r.loopRepaintOn.medianGapMs };
+      await p.evaluate(() => window.__afterframeApi.guess.set(true, true)); await sleep(1500);
+      r.screenshotState = await p.evaluate(() => ({ phase: window.__rv.rp().phase, shown: window.__rv.rp().shown, hud: window.__rv.hud().split("\n").find((x) => x.startsWith("AI repaint")) ?? null }));
+      await p.screenshot({ path: out + "/repaint_hidpi_marked.png" });
+      // the work-size rule in the shipped module against package S's work_size (values printed by its Python function, half-even rounding:
+      // 2048 x 1032 gives 64.5 -> 64 -> 512) and the posted size rule (the buffer as it is when its long side is not over 1024)
+      const WS = [[3840, 2160, 1024, 576], [1920, 1080, 1024, 576], [2560, 1440, 1024, 576], [2048, 1032, 1024, 512], [2048, 1048, 1024, 528], [1080, 1920, 576, 1024],
+        [4000, 40, 1024, 64], [1025, 577, 1024, 576], [1200, 1200, 1024, 1024], [5000, 2000, 1024, 408], [3000, 1999, 1024, 680], [2880, 1800, 1024, 640], [3456, 2234, 1024, 664]];
+      const CS = [[1024, 576, 1024, 576], [957, 537, 957, 537], [1024, 600, 1024, 600], [1280, 720, 1024, 576], [3840, 2160, 1024, 576], [1080, 1920, 576, 1024]];
+      r.sizeRules = await p.evaluate(async ([WS, CS]) => { const m = await import("/src/guess.ts");
+        if (typeof m.workSize !== "function" || typeof m.captureSize !== "function") return { missing: true };
+        const bad = [...WS.map(([w, h, a, b]) => ["workSize", w, h, a, b, m.workSize(w, h)]), ...CS.map(([w, h, a, b]) => ["captureSize", w, h, a, b, m.captureSize(w, h)])]
+          .filter(([, , , a, b, g]) => g[0] !== a || g[1] !== b);
+        return { n: WS.length + CS.length, bad };
+      }, [WS, CS]);
+      if (r.sizeRules.missing || r.sizeRules.bad.length) fail(`K-V8 size rules: ${JSON.stringify(r.sizeRules)}`);
+      res.checks.KV8 = r;
+      noErr("KV8");
+      await p.close(); await c1080.close();
+      const pa = r.posted, av = r.postedVsAreaAverage;
+      if (!(r.buffer[0] === 3840 && r.buffer[1] === 2160)) fail(`K-V8: drawing buffer ${r.buffer} (want 3840 x 2160)`);
+      if (!r.shown || r.phase !== "shown") fail(`K-V8: repaint not shown (phase ${r.phase}, error ${r.error})`);
+      if (!pa || pa.kind !== "png" || pa.w !== 1024 || pa.h !== 576 || pa.contentType !== "image/png" || !(pa.bytes < 2500000)) fail(`K-V8: posted ${JSON.stringify(pa)} (want a 1024 x 576 image/png under 2,500,000 bytes)`);
+      if (!r.answerSize || r.answerSize[0] !== 1024 || r.answerSize[1] !== 576) fail(`K-V8: answer ${r.answerSize} (want 1024 x 576)`);
+      if (!av || !(av.maxDiff <= 1)) fail(`K-V8: posted picture vs the area average of G: ${JSON.stringify(av)} (want max 1/255)`);
+      if (!(r.PvsG.mean <= 6) || !(r.PvsGflipped.mean >= 3 * r.PvsG.mean)) fail(`K-V8: orientation / likeness: P vs G ${JSON.stringify(r.PvsG)}, vs G flipped ${JSON.stringify(r.PvsGflipped)}`);
+      if (r.loopRepaintOn.posts !== 1 || r.loopRepaintOn.shownAtMs === null || r.loopRepaintOff.posts !== 0) fail(`K-V8 loop: ${JSON.stringify({ on: r.loopRepaintOn, off: r.loopRepaintOff })}`);
+    });
   } catch (e) { fail("driver: " + String(e?.stack ?? e).slice(0, 400)); }
   await b.close();
   for (const l of Object.values(res.logs)) { delete l.t0; l.repaintReq = l.repaintReq.length; }
   res.pass = res.fails.length === 0;
-  res.pictures = ["repaint_marked.png", "repaint_unmarked.png", "repaint_working.png", "repaint_absent.png"].filter((f) => fs.existsSync(out + "/" + f)).map((f) => out + "/" + f);
+  res.pictures = ["repaint_marked.png", "repaint_unmarked.png", "repaint_working.png", "repaint_absent.png", "repaint_hidpi_marked.png", "kv8_posted.png"].filter((f) => fs.existsSync(out + "/" + f)).map((f) => out + "/" + f);
   console.log(JSON.stringify(res, null, 1));
   return res.pass ? 0 : 1;
 }
