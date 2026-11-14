@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { SparkRenderer, SplatMesh, dyno } from "@sparkjsdev/spark";
+import { initGuess, refusal } from "./guess";   // the AI guess layer: does nothing without ?guess=NAME
 
 // ---- honest-mode thresholds: PLACEHOLDERS, not calibrated (Stage 3 chooses them on VAL, docs/PLAN.md "Honesty-layer validity check").
 // They live in scene.json `honest: {min_views, min_spread_deg}`; a bundle without the field gets these defaults. ----
@@ -66,6 +67,7 @@ async function main() {
   const sceneRes = await fetch(dir + "scene.json");
   if (STUDY && !sceneRes.ok) throw new Error("scene.json: HTTP " + sceneRes.status);
   const scene = await sceneRes.json();
+  if (scene.kind === "guess") throw new Error(refusal(scene));   // a guess bundle never opens as the faithful picture
   let minViews: number = scene.honest?.min_views ?? DEFAULT_MIN_VIEWS;
   let minSpread: number = scene.honest?.min_spread_deg ?? DEFAULT_MIN_SPREAD_DEG;
   A.minViews = minViews; A.minSpread = minSpread;
@@ -679,6 +681,7 @@ async function main() {
   };
   addEventListener("keydown", (e) => { if (e.code === "KeyT" && !STUDY) { tidyOn = !tidyOn; A.tidyOn = tidyOn; } });
   A.tidyOn = tidyOn;
+  const guess = await initGuess({ q, scene, renderer, threeScene, spark, camPos, line, A, api: (window as any).__afterframeApi });
   const t0 = performance.now(); let last = t0; const stamps: number[] = [];
   renderer.setAnimationLoop((now) => {
     const wall = Math.min(0.5, (now - last) / 1000), dt = Math.min(0.1, wall); last = now;
@@ -686,7 +689,7 @@ async function main() {
     const pa = photoForce ?? photoAlpha;
     photo.style.opacity = String(pa); photo.style.display = pa > 0.001 ? "block" : "none";
     syncTidy();
-    if (!A.paused) renderer.render(threeScene, camera);
+    if (!A.paused) { if (guess?.active(camera)) guess.draw(camera); else renderer.render(threeScene, camera); }
     if (q.get("sync") === "1") renderer.getContext().finish(); // block until the GPU is done, so fps is not just rAF rate
     stamps.push(now); while (stamps.length > 1 && now - stamps[0] > 2000) stamps.shift();
     A.fps = stamps.length > 1 ? ((stamps.length - 1) * 1000) / (now - stamps[0]) : 0;
@@ -695,7 +698,7 @@ async function main() {
       (showing ? `   real photo ${String(snapIdx).padStart(4, "0")}` : "") + `\n`;
     hud.textContent = (STUDY ? "" : readout) + (scene.range ? `range: ${scene.range.band_deg} deg off the filmed path (${scene.range.source})` : "range: not measured yet") +
       `\nH raw/honest · ` + (STUDY ? "" : "C clean · ") + `M walk/fly · F snap to real photo · [ ] prev/next filmed frame · drag look · WASD move · shift fast` + (moveMode === "fly" ? " · QE down/up" : "") +
-      (STUDY ? "" : " · T tidy · P save this view") + (baseMesh ? ` · B measured base layer (${A.baseOn ? "on" : "off"})` : "") + (now < poseNoteUntil ? "\n" + poseNote : "");
+      (STUDY ? "" : " · T tidy · P save this view") + (baseMesh ? ` · B measured base layer (${A.baseOn ? "on" : "off"})` : "") + (guess ? guess.help() + "\n" + guess.hud() : "") + (now < poseNoteUntil ? "\n" + poseNote : "");
     if (STUDY && !studyPosted.ready && !studyPosted.error && !A.paused && A.splats > 0) { studyPosted.ready = true; studyPost({ type: "ready" }); }
   });
   if (q.get("mode") === "honest") setMode("honest");
