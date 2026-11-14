@@ -7,6 +7,7 @@ labelled guess layer. The filmed cameras are the faithful model F's config `trai
 (afterframe.guess.render_views.train_cameras): no held-out photo or pose is read. No truth exists at a saved view, so what is checked
 is a proxy (how much a fresh repaint changes the model's own picture), pictures, and the damage against the photos at the filmed cameras.
 
+    python -m afterframe.guess.teach check-views --views FILE                              (every line parses; no model needed)  [CPU]
     python -m afterframe.guess.teach start   --model F --start START --out TDIR/start_model.json                             [CPU]
     python -m afterframe.guess.teach plan    --model F --cam-depth F_CAM_DEPTH.json --bundle F_BUNDLE --views FILE --out TDIR/plan.json  [GPU]
     python -m afterframe.guess.teach cams    --plan TDIR/plan.json --round K --parent PARENT --out TDIR/round_K/cams.json    [CPU]
@@ -21,13 +22,19 @@ Rule (fixed in DESIGN_G6.md section 2 before any picture existed):
     the viewer's world is the COLMAP world). A view with reliability r >= R_SKIP is not taught: the viewer shows the filmed picture there.
   * subject point T = position + look * D, D = median expected depth of F at the saved view over pixels with alpha >= 0.5 (256 x 144);
     under MIN_SUBJECT_ALPHA of such pixels: D = median D_i of the filmed cameras (flagged).
-  * anchor = the filmed camera nearest to the saved position among those whose viewing direction is within MAX_ANGLE_DEG of the saved
-    view's and that have T inside their picture; if none, the direction test alone; if none, the nearest. The rule used is recorded.
+  * anchor = the filmed camera nearest to the saved position among those that have T inside their picture, in front, as long as it
+    is at most ANCHOR_FAR times as far as the nearest filmed camera; otherwise the nearest filmed camera. The rule used is recorded.
+    (No test on the anchor's own viewing direction: every station is aimed at T, so that direction enters no station; the distance
+    bound keeps a misplaced T from sending the route across the room. DESIGN_G6.md amendment 1.)
   * route = straight segment anchor -> saved position; trained stations at f = j / (ROUNDS m), each aimed at T with no roll, the last
     one IS the saved view; m = clip(ceil(d / (ROUNDS * PER_SPACING * s)), M_LO, M_HI), s = median distance between consecutive
     filmed cameras; station j belongs to round ceil(j / m).
   * never trained, for checking: N_HELD route midpoints, and four "around" poses (AROUND_SIDE * D to each side aimed at T; turned
-    AROUND_TURN_DEG left and right at the saved position).
+    AROUND_TURN_DEG in yaw, about the scene's up, left and right at the saved position).
+  * a views file: one saved view per line; a comment line directly above a view is kept as that view's note (who saved it, or which
+    rule made it) and is printed in the plan and the report.
+The tool is meant for a model trained on every filmed camera (config test_names empty): it never reads a held-out pose, but it would
+not notice a saved view typed in at one.
 """
 from __future__ import annotations
 
@@ -50,7 +57,7 @@ from afterframe.guess.virtual_cams import free_space_ok
 
 LABEL = "plausible, unverified"
 ROUNDS = 3
-MAX_ANGLE_DEG = 60.0
+ANCHOR_FAR = 2.0
 PER_SPACING = 4.5
 M_LO, M_HI = 2, 10
 N_HELD = 5
@@ -58,8 +65,11 @@ AROUND_SIDE = 0.05
 AROUND_TURN_DEG = 15.0
 R_SKIP = 0.9
 MIN_SUBJECT_ALPHA = 0.20
-RULE = {"rounds": ROUNDS, "max_angle_deg": MAX_ANGLE_DEG, "per_spacing": PER_SPACING, "m_lo": M_LO, "m_hi": M_HI, "n_held": N_HELD,
-        "around_side_of_depth": AROUND_SIDE, "around_turn_deg": AROUND_TURN_DEG, "r_skip": R_SKIP,
+RULE = {"rounds": ROUNDS, "anchor": "the nearest filmed camera with the subject inside its picture, in front, if it is at most "
+                                   "anchor_far times as far as the nearest filmed camera; else the nearest filmed camera",
+        "anchor_far": ANCHOR_FAR,
+        "per_spacing": PER_SPACING, "m_lo": M_LO, "m_hi": M_HI, "n_held": N_HELD,
+        "around_side_of_depth": AROUND_SIDE, "around_turn_yaw_deg": AROUND_TURN_DEG, "r_skip": R_SKIP,
         "min_subject_alpha_share": MIN_SUBJECT_ALPHA, "depth_size": list(DEPTH_SIZE), "alpha_min": ALPHA_MIN}
 
 
@@ -101,13 +111,31 @@ def pose_text(pos, yaw, pitch, mode="f"):
 
 
 def read_views_file(path):
-    """[(line number, text)] of a views file: one saved view per line; blank lines and lines starting with '#' are skipped."""
-    out = []
+    """[(line number, text, note)] of a views file: one saved view per line; blank lines and lines starting with '#' are skipped.
+    note = the comment line directly above the view (None when there is none): who saved it, or which rule made it."""
+    out, note = [], None
     for n, line in enumerate(Path(path).read_text().splitlines(), 1):
         s = line.strip()
-        if s and not s.startswith("#"):
-            out.append((n, s))
+        if not s:
+            note = None
+        elif s.startswith("#"):
+            note = s.lstrip("#").strip() or None
+        else:
+            out.append((n, s, note))
+            note = None
     return out
+
+
+def check_views(entries):
+    """Every entry parses as a saved view; raises ValueError naming the views-file line. Returns how many there are."""
+    if not entries:
+        raise ValueError("the views file holds no saved view")
+    for e in entries:
+        try:
+            parse_pose(e[1])
+        except ValueError as err:
+            raise ValueError(f"views file line {e[0]}: {err}") from None
+    return len(entries)
 
 
 def viewer_basis(up):
@@ -171,10 +199,15 @@ def spacing_of(c2w):
     return float(np.median(np.linalg.norm(np.diff(c, axis=0), axis=1)))
 
 
-def pick_anchor(pos, look, subject, c2w, K, wh, max_angle_deg=MAX_ANGLE_DEG):
-    """The route's start camera. c2w [N,4,4], K [N,3,3] for pictures of size wh. Returns {index, rule, distance, view_angle_deg,
-    n_direction, n_direction_subject}; rule = "direction+subject" | "direction" | "nearest" (the first that leaves a camera)."""
+def pick_anchor(pos, look, subject, c2w, K, wh):
+    """The route's start camera. Rule "subject": the filmed camera nearest to pos among those that have the subject inside their
+    picture, in front, when it is at most ANCHOR_FAR times as far as the nearest filmed camera. Otherwise the nearest filmed camera:
+    rule "nearest-subject-far" (a camera has the subject, but too far away) or "nearest-no-subject" (none has it).
+    c2w [N,4,4], K [N,3,3] for pictures of size wh. Returns {index, rule, distance, nearest_distance, subject_camera_distance,
+    view_angle_deg, n_subject}; view_angle_deg (the anchor's viewing direction against `look`) is recorded only."""
     c2w, K = np.asarray(c2w, float), np.asarray(K, float)
+    if c2w.ndim != 3 or len(c2w) == 0 or K.shape != (len(c2w), 3, 3):
+        raise ValueError(f"pick_anchor needs c2w [N,4,4] and K [N,3,3]; got {c2w.shape} and {K.shape}")
     pos, look, subject = np.asarray(pos, float), _unit(look), np.asarray(subject, float)
     cen, dirs = c2w[:, :3, 3], c2w[:, :3, 2]
     ang = np.degrees(np.arccos(np.clip(dirs @ look, -1.0, 1.0)))
@@ -185,14 +218,18 @@ def pick_anchor(pos, look, subject, c2w, K, wh, max_angle_deg=MAX_ANGLE_DEG):
         u = K[:, 0, 0] * pc[:, 0] / z + K[:, 0, 2]
         v = K[:, 1, 1] * pc[:, 1] / z + K[:, 1, 2]
     sees = (z > 0) & (u >= 0) & (u < wh[0]) & (v >= 0) & (v < wh[1])
-    a_ok = ang <= max_angle_deg
-    for rule, sel in (("direction+subject", a_ok & sees), ("direction", a_ok), ("nearest", np.ones(len(cen), bool))):
-        idx = np.flatnonzero(sel)
-        if idx.size:
-            i = int(idx[np.argmin(dist[idx])])
-            return {"index": i, "rule": rule, "distance": float(dist[i]), "view_angle_deg": float(ang[i]),
-                    "n_direction": int(a_ok.sum()), "n_direction_subject": int((a_ok & sees).sum())}
-    raise ValueError("no filmed camera")
+    i = i_near = int(np.argmin(dist))
+    idx = np.flatnonzero(sees)
+    rule, d_subject = "nearest-no-subject", None
+    if idx.size:
+        j = int(idx[np.argmin(dist[idx])])
+        d_subject = float(dist[j])
+        if dist[j] <= ANCHOR_FAR * dist[i_near] + 1e-12:
+            rule, i = "subject", j
+        else:
+            rule = "nearest-subject-far"
+    return {"index": i, "rule": rule, "distance": float(dist[i]), "nearest_distance": float(dist[i_near]),
+            "subject_camera_distance": d_subject, "view_angle_deg": float(ang[i]), "n_subject": int(sees.sum())}
 
 
 def stations_per_round(distance, spacing):
@@ -234,7 +271,7 @@ def route_cameras(vid, pos, look, subject, depth, anchor_centre, up, m):
 # ---------------------------------------------------------------- the plan
 
 def plan_doc(entries, names, c2w, K_photo, photo_wh, cam_depths, ed_fn, up=None, W=RENDER_SIZE[0], H=RENDER_SIZE[1], model=None):
-    """entries [(line, text)] -> the plan: every saved view (taught or not, with the reason) and every camera of the taught ones.
+    """entries [(line, text[, note])] -> the plan: every saved view (taught or not, with the reason) and every camera of the taught ones.
     names / c2w / K_photo: F's training cameras (K for pictures of photo_wh); cam_depths: their D_i;
     ed_fn(K[3,3], w2c[4,4], w, h) -> (depth[h,w], alpha[h,w]) of F."""
     names, c2w, K_photo = list(names), np.asarray(c2w, float), np.asarray(K_photo, float)
@@ -251,55 +288,59 @@ def plan_doc(entries, names, c2w, K_photo, photo_wh, cam_depths, ed_fn, up=None,
     dw, dh = DEPTH_SIZE
     usable = np.isfinite(D_i) & (D_i > 0)
     views, cams, seen = [], [], {}
-    for n_view, (line, text) in enumerate(entries, 1):
+    for n_view, entry in enumerate(entries, 1):
+        line, text, note = entry[0], entry[1], (entry[2] if len(entry) > 2 else None)
         vid = f"v{n_view}"
         try:
             p = parse_pose(text)
+            pos = np.array(p["position"], float)
+            look = look_dir(up, p["yaw"], p["pitch"])
+            w2c = look_w2c(pos, look, up)
+            dist = np.linalg.norm(cen - pos, axis=1)
+            i_n = int(np.argmin(dist))
+            kap = proxy.kappa(pos, cen, D_i)
+            r = proxy.reliability(kap)
+            v = {"id": vid, "line": int(line), "note": note, "text": p["text"], "position": pos.tolist(), "yaw": p["yaw"],
+                 "pitch": p["pitch"], "look": look.tolist(), "w2c": w2c.tolist(), "nearest_camera": names[i_n],
+                 "nearest_distance": float(dist[i_n]), "nearest_spacings": float(dist[i_n] / s), "kappa": kap, "r": r}
+            key = (tuple(np.round(pos, 4).tolist()), tuple(np.round(look, 4).tolist()))    # the camera itself: not the mode letter, not yaw + 2 pi
+            if key in seen:
+                v.update(taught=False, reason=f"the same view as {seen[key]}")
+            elif r >= R_SKIP:
+                v.update(taught=False, reason=f"r = {r:.2f} >= {R_SKIP}: the viewer shows the filmed picture here, nothing to teach")
+            else:
+                seen[key] = vid
+                d, a = ed_fn(scale_K(K_r[i_n], dw / W, dh / H), w2c, dw, dh)
+                d, a = np.asarray(d, float), np.asarray(a, float)
+                sel = (a >= ALPHA_MIN) & np.isfinite(d) & (d > 0)
+                share = float(sel.mean())
+                fallback = share < MIN_SUBJECT_ALPHA
+                D = float(np.median(D_i[usable])) if fallback else float(np.median(d[sel]))
+                T = pos + look * D
+                an = pick_anchor(pos, look, T, c2w, K_photo, photo_wh)
+                i_a = an["index"]
+                m = stations_per_round(an["distance"], s)
+                rc = route_cameras(vid, pos, look, T, D, cen[i_a], up, m)
+                Kd = scale_K(K_r[i_a], dw / W, dh / H)
+                n_ok = 0
+                for c in rc:
+                    c["K"] = K_r[i_a].tolist()
+                    c["anchor"] = names[i_a]
+                    if c["kind"] == "trained":   # a rough free-space reading against the ANCHOR's depth: recorded, never enforced, not a wall test
+                        dd, aa = ed_fn(Kd, np.asarray(c["w2c"], float), dw, dh)
+                        c["free_space_ok"] = bool(usable[i_a] and free_space_ok(dd, aa, D_i[i_a]))
+                        c["opaque_share"] = float((np.asarray(aa, float) >= ALPHA_MIN).mean())
+                        n_ok += c["free_space_ok"]
+                gap = an["distance"] / (ROUNDS * m)
+                v.update(taught=True, subject_depth=D, subject_alpha_share=share, subject_fallback=bool(fallback), subject=T.tolist(),
+                         anchor=names[i_a], anchor_rule=an["rule"], anchor_distance=an["distance"],
+                         anchor_view_angle_deg=an["view_angle_deg"], n_subject=an["n_subject"],
+                         subject_camera_distance=an["subject_camera_distance"], stations_per_round=m,
+                         n_trained=ROUNDS * m, station_gap=gap, station_gap_spacings=gap / s,
+                         n_free_space_ok=int(n_ok), n_check=sum(c["kind"] != "trained" for c in rc))
+                cams += rc
         except ValueError as e:
             raise ValueError(f"views file line {line}: {e}") from None
-        pos = np.array(p["position"], float)
-        look = look_dir(up, p["yaw"], p["pitch"])
-        w2c = look_w2c(pos, look, up)
-        dist = np.linalg.norm(cen - pos, axis=1)
-        i_n = int(np.argmin(dist))
-        kap = proxy.kappa(pos, cen, D_i)
-        r = proxy.reliability(kap)
-        v = {"id": vid, "line": int(line), "text": p["text"], "position": pos.tolist(), "yaw": p["yaw"], "pitch": p["pitch"],
-             "look": look.tolist(), "w2c": w2c.tolist(), "nearest_camera": names[i_n], "nearest_distance": float(dist[i_n]),
-             "nearest_spacings": float(dist[i_n] / s), "kappa": kap, "r": r}
-        if p["text"] in seen:
-            v.update(taught=False, reason=f"the same view as {seen[p['text']]}")
-        elif r >= R_SKIP:
-            v.update(taught=False, reason=f"r = {r:.2f} >= {R_SKIP}: the viewer shows the filmed picture here, nothing to teach")
-        else:
-            seen[p["text"]] = vid
-            d, a = ed_fn(scale_K(K_r[i_n], dw / W, dh / H), w2c, dw, dh)
-            d, a = np.asarray(d, float), np.asarray(a, float)
-            sel = (a >= ALPHA_MIN) & np.isfinite(d) & (d > 0)
-            share = float(sel.mean())
-            fallback = share < MIN_SUBJECT_ALPHA
-            D = float(np.median(D_i[usable])) if fallback else float(np.median(d[sel]))
-            T = pos + look * D
-            an = pick_anchor(pos, look, T, c2w, K_photo, photo_wh)
-            i_a = an["index"]
-            m = stations_per_round(an["distance"], s)
-            rc = route_cameras(vid, pos, look, T, D, cen[i_a], up, m)
-            Kd = scale_K(K_r[i_a], dw / W, dh / H)
-            n_ok = 0
-            for c in rc:
-                c["K"] = K_r[i_a].tolist()
-                c["anchor"] = names[i_a]
-                if c["kind"] == "trained":   # the free-space reading of each station: recorded, not enforced (the owner chose the spot)
-                    dd, aa = ed_fn(Kd, np.asarray(c["w2c"], float), dw, dh)
-                    c["free_space_ok"] = bool(usable[i_a] and free_space_ok(dd, aa, D_i[i_a]))
-                    c["opaque_share"] = float((np.asarray(aa, float) >= ALPHA_MIN).mean())
-                    n_ok += c["free_space_ok"]
-            v.update(taught=True, subject_depth=D, subject_alpha_share=share, subject_fallback=bool(fallback), subject=T.tolist(),
-                     anchor=names[i_a], anchor_rule=an["rule"], anchor_distance=an["distance"],
-                     anchor_view_angle_deg=an["view_angle_deg"], n_direction=an["n_direction"],
-                     n_direction_subject=an["n_direction_subject"], stations_per_round=m, n_trained=ROUNDS * m,
-                     n_free_space_ok=int(n_ok), n_check=sum(c["kind"] != "trained" for c in rc))
-            cams += rc
         views.append(v)
     if not any(v["taught"] for v in views):
         raise ValueError("no view to teach: " + "; ".join(f"{v['id']} ({v['reason']})" for v in views))
@@ -329,8 +370,8 @@ def start_doc(f_cfg, start_cfg, start_run, f_run, ckpt_sha256):
         raise ValueError(f"refusing: the start model's train_names ({len(b)}) differ from F's ({len(a)})")
     if "guess" not in start_cfg and str(Path(start_run).resolve()) != str(Path(f_run).resolve()):
         raise ValueError("refusing: the start model is neither F nor a guess model (its config has no `guess` key)")
-    return {"start_model": str(Path(start_run).resolve()), "start_ckpt_sha256": ckpt_sha256, "faithful": str(Path(f_run).resolve()),
-            "n_train": len(a)}
+    return {"label": LABEL, "start_model": str(Path(start_run).resolve()), "start_ckpt_sha256": ckpt_sha256,
+            "faithful": str(Path(f_run).resolve()), "n_train": len(a)}
 
 
 def lineage_rounds(run, parent_run):
@@ -498,7 +539,7 @@ def report(target_dir, faithful="faithful", start="start", taught="taught"):
     rows = []
     for v in plan["views"]:
         if not v["taught"]:
-            views.append({"id": v["id"], "text": v["text"], "taught": False, "reason": v["reason"], "r": v["r"]})
+            views.append({"id": v["id"], "note": v.get("note"), "text": v["text"], "taught": False, "reason": v["reason"], "r": v["r"]})
             continue
         mine = [c for c in cams if c["view"] == v["id"]]
         sv = next(c for c in mine if c.get("is_view"))
@@ -508,8 +549,10 @@ def report(target_dir, faithful="faithful", start="start", taught="taught"):
         def below(cs):
             return int(sum(prox[taught][c["name"]] < prox[start][c["name"]] for c in cs))
 
-        views.append({"id": v["id"], "text": v["text"], "taught": True, "r": v["r"], "nearest_spacings": v["nearest_spacings"],
-                      "anchor": v["anchor"], "anchor_rule": v["anchor_rule"], "stations": v["n_trained"],
+        views.append({"id": v["id"], "note": v.get("note"), "text": v["text"], "taught": True, "r": v["r"],
+                      "nearest_spacings": v["nearest_spacings"], "anchor": v["anchor"], "anchor_rule": v["anchor_rule"],
+                      "anchor_distance": v["anchor_distance"], "stations": v["n_trained"],
+                      "station_gap_spacings": v.get("station_gap_spacings"),
                       "n_free_space_ok": v["n_free_space_ok"],
                       "proxy_view": {lab: prox[lab][sv["name"]] for lab in labels},
                       "proxy_held_mean": {lab: float(np.mean([prox[lab][c["name"]] for c in held])) for lab in labels},
@@ -518,7 +561,7 @@ def report(target_dir, faithful="faithful", start="start", taught="taught"):
                       "around_taught_below_start": below(around), "n_around": len(around)})
         cells = [(f"{lab}  proxy {prox[lab][sv['name']]:.2f}", chk / lab / f"{sv['name']}.png") for lab in labels]
         cells.append((f"{taught}, repainted again", chk / "repaint" / taught / f"{sv['name']}.png"))
-        rows.append((f"{v['id']}  {v['text']}  (r {v['r']:.2f}, {v['nearest_spacings']:.0f} camera spacings off the path)", cells))
+        rows.append((f"{v['id']}  {v['text']}  (r {v['r']:.2f}, {v['nearest_spacings']:.0f} camera spacings off the path)  {(v.get('note') or '')[:90]}", cells))
         crow = [(f"{lab}: never-trained poses of {v['id']}",
                  [(f"{c['name'][len(v['id']) + 1:]} {prox[lab][c['name']]:.2f}", chk / lab / f"{c['name']}.png") for c in held + around])
                 for lab in (start, taught)]
@@ -536,7 +579,7 @@ def report(target_dir, faithful="faithful", start="start", taught="taught"):
     dj = chk / "damage.json"
     if dj.is_file():
         d = json.loads(dj.read_text())
-        doc["damage"] = {k: d[k] for k in ("n", "base", "every", "models", "vs_base", "note") if k in d}
+        doc["damage"] = {k: d[k] for k in ("label", "n", "base", "every", "models", "vs_base", "note") if k in d}
     st = td / "steps.tsv"
     if st.is_file():
         secs = [(f[0], float(f[1])) for f in (ln.split("\t") for ln in st.read_text().splitlines()) if len(f) >= 4]
@@ -582,6 +625,7 @@ def _bundle_up(bundle, names, c2w):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sp = ap.add_subparsers(dest="cmd", required=True)
+    p = sp.add_parser("check-views"); p.add_argument("--views", required=True)
     p = sp.add_parser("start")
     for a in ("--model", "--start", "--out"):
         p.add_argument(a, required=True)
@@ -604,7 +648,13 @@ def main(argv=None):
     p = sp.add_parser("report"); p.add_argument("--target-dir", required=True); p.add_argument("--out", required=True)
     a = ap.parse_args(argv)
 
-    if a.cmd == "start":
+    if a.cmd == "check-views":
+        try:
+            n = check_views(read_views_file(a.views))
+        except (ValueError, OSError) as e:
+            raise SystemExit(f"{a.views}: {e}")
+        print(f"views file {a.views}: {n} saved view(s), every line parses")
+    elif a.cmd == "start":
         from afterframe.guess.render_views import read_config, sha256_file
         try:
             doc = start_doc(read_config(a.model), read_config(a.start), a.start, a.model, sha256_file(Path(a.start) / "ckpt.pt"))
@@ -634,11 +684,12 @@ def main(argv=None):
             if v["taught"]:
                 print(f"  {v['id']} {v['text']}: r {v['r']:.2f}, {v['nearest_spacings']:.1f} spacings off the path; subject at {v['subject_depth']:.2f}"
                       f"{' (FALLBACK depth)' if v['subject_fallback'] else ''} ({v['subject_alpha_share']:.0%} opaque); anchor {v['anchor']} "
-                      f"[{v['anchor_rule']}] {v['anchor_distance']:.3f} away, {v['anchor_view_angle_deg']:.1f} deg; "
-                      f"{v['n_trained']} stations ({v['stations_per_round']} per round, {v['n_free_space_ok']} pass the free-space reading), "
-                      f"{v['n_check']} check poses")
+                      f"[{v['anchor_rule']}, {v['n_subject']} cameras have the subject in their picture] {v['anchor_distance']:.3f} away; "
+                      f"{v['n_trained']} stations ({v['stations_per_round']} per round, {v['station_gap_spacings']:.1f} camera spacings apart, "
+                      f"{v['n_free_space_ok']} pass the rough free-space reading), {v['n_check']} check poses"
+                      + (f"  [{v['note']}]" if v.get("note") else ""))
             else:
-                print(f"  {v['id']} {v['text']}: NOT taught ({v['reason']})")
+                print(f"  {v['id']} {v['text']}: NOT taught ({v['reason']})" + (f"  [{v['note']}]" if v.get("note") else ""))
     elif a.cmd == "cams":
         plan = json.loads(Path(a.plan).read_text())
         try:
@@ -684,7 +735,7 @@ def main(argv=None):
             doc = damage_summary(sub, psnr, a.base)
         except ValueError as e:
             raise SystemExit(str(e))
-        doc.update(every=a.every, names=sub, psnr=psnr, seconds=round(time.time() - t0, 1),
+        doc.update(label=LABEL, every=a.every, names=sub, psnr=psnr, seconds=round(time.time() - t0, 1),
                    note="PSNR against the photo at the FILMED (training) cameras, whole picture, the photo's own size: a damage check, "
                         "not a held-out score")
         write_json(a.out, doc, indent=1)
@@ -696,8 +747,8 @@ def main(argv=None):
     elif a.cmd == "report":
         try:
             doc = report(a.target_dir)
-        except ValueError as e:
-            raise SystemExit(str(e))
+        except (ValueError, OSError) as e:
+            raise SystemExit(f"report: {e}")
         write_json(a.out, doc, indent=1)
         for v in doc["views"]:
             if v["taught"]:

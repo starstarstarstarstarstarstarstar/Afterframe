@@ -16,7 +16,9 @@
 #
 # Environment (defaults = the owner's room): GUESS_F faithful model run · GUESS_START start guess model · GUESS_CAM_DEPTH F's
 # cam_depth.json · GUESS_F_BUNDLE the faithful viewer bundle the views were saved on · GUESS_F_NAME its name in the viewer ·
-# GUESS_OUT_ROOT · GUESS_STEPS (2000) · GUESS_DAMAGE_EVERY (1 = every filmed camera) · GUESS_PY · GUESS_DIFIX_ENV.
+# GUESS_OUT_ROOT (must lie under runs/guess/) · GUESS_STEPS (2000) · GUESS_DAMAGE_EVERY (1 = every filmed camera) · GUESS_PY ·
+# GUESS_DIFIX_ENV. A NAME belongs to ONE set of views and ONE set of settings: a rerun with other views or settings is refused
+# (exit 3), so a finished step is never reused for something else. Tests only: GUESS_ALLOW_ANY_OUT=1, GUESS_NVIDIA_SMI.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
@@ -38,6 +40,8 @@ STEPS=${GUESS_STEPS:-2000}
 EVERY=${GUESS_DAMAGE_EVERY:-1}
 PY=${GUESS_PY:-/home/star/Projects/Afterframe/.venv/bin/python}
 DIFIX_ENV=${GUESS_DIFIX_ENV:-runs/make/owner_tools/difix_env.sh}
+SMI=${GUESS_NVIDIA_SMI:-nvidia-smi}
+LABEL="plausible, unverified"
 ROUNDS=3
 PSEUDO_WEIGHT=0.5
 PSEUDO_EVERY=3
@@ -47,7 +51,21 @@ NEED_TRAIN=10240      # a fine-tune of the whole-room model peaked at 8.50 GiB
 NEED_RENDER=4096
 export CUDA_HOME=/usr/local/cuda PATH=/usr/local/cuda/bin:$PATH PYTHONDONTWRITEBYTECODE=1
 
+GUESS_ROOT=$(realpath -m runs/guess)
+case "$TD" in
+  "$GUESS_ROOT"/*) ;;
+  *) [[ ${GUESS_ALLOW_ANY_OUT:-0} == 1 ]] || { echo "refusing: the output folder $TD is not under $GUESS_ROOT" >&2; exit 2; } ;;
+esac
 for m in "$F" "$START"; do [[ -f $m/config.json ]] || { echo "model $m has no config.json" >&2; exit 1; }; done
+env CUDA_VISIBLE_DEVICES= "$PY" -m afterframe.guess.teach check-views --views "$VIEWS" || exit 2
+SETTINGS="faithful=$F
+start=$START
+cam_depth=$CAM_DEPTH
+faithful_bundle=$F_BUNDLE
+faithful_name=$F_NAME
+rounds=$ROUNDS steps=$STEPS pseudo_weight=$PSEUDO_WEIGHT pseudo_every=$PSEUDO_EVERY
+difix=$DIFIX_ARGS
+damage_every=$EVERY"
 INFO=$("$PY" -m afterframe.guess.render_views parent-info --model "$F") || { echo "cannot read $F/config.json" >&2; exit 1; }
 SCENE=${INFO%%$'\t'*}
 IMAGES=${INFO#*$'\t'}
@@ -61,6 +79,13 @@ if (( ! DRY )); then
   flock -n 9 || { echo "another run holds $TD/.lock" >&2; exit 3; }
   if [[ -f $TD/views.txt ]] && ! cmp -s "$VIEWS" "$TD/views.txt"; then
     echo "$TD was made from other views ($TD/views.txt differs from $VIEWS): use a new NAME" >&2; exit 3
+  fi
+  if [[ -f $TD/settings.txt ]]; then
+    if [[ "$(cat "$TD/settings.txt")" != "$SETTINGS" ]]; then
+      echo "$TD was made with other settings (see $TD/settings.txt): use a new NAME" >&2; exit 3
+    fi
+  else
+    printf '%s\n' "$SETTINGS" > "$TD/settings.txt"
   fi
 fi
 echo "guess teach: $NAME, views $VIEWS, faithful $F, start $START, $ROUNDS rounds of $STEPS steps, out $TD$( ((DRY)) && echo ' (dry run: nothing is written)')"
@@ -84,7 +109,7 @@ invalidate_after() {   # NAME: remove the markers of every step after NAME (and 
 gpu_wait() {   # NEED_MIB: wait up to 10 minutes for free memory (a read-only nvidia-smi query; nothing is killed or moved)
   local need=$1 free=0 i
   for i in $(seq 1 20); do
-    free=$(nvidia-smi --query-gpu=memory.total,memory.used --format=csv,noheader,nounits | awk -F', *' 'NR==1 {print $1 - $2}')
+    free=$("$SMI" --query-gpu=memory.total,memory.used --format=csv,noheader,nounits | awk -F', *' 'NR==1 {print $1 - $2}')
     if [[ ${free:-0} -ge $need ]]; then return 0; fi
     echo "  waiting for GPU memory: ${free:-?} MiB free, $need needed ($i/20)"; sleep 30
   done
@@ -174,5 +199,5 @@ run check_difix GPU $NEED_DIFIX "$DIFIX_SHOW --list $TD/check/difix_noref.tsv --
 run damage GPU $NEED_RENDER "" "${TE[@]}" damage --faithful "$F" "${MODELS[@]}" --base start --every "$EVERY" --out "$TD/check/damage.json"
 run report CPU 0 "" "${CPU[@]}" afterframe.guess.teach report --target-dir "$TD" --out "$TD/result.json"
 if (( DRY )); then echo "PLAN end: print the bundle folder and the viewer link"; exit 0; fi
-echo "guess teach $NAME: done -> $TD/result.json"
+echo "guess teach $NAME: done -> $TD/result.json   (everything in it is \"$LABEL\": AI-generated, not filmed)"
 echo "show it: ln -sfn $TD/bundle viewer/public/${F_NAME}_taught_$NAME   then open  ?bundle=$F_NAME&guess=${F_NAME}_taught_$NAME"
