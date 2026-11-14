@@ -1,0 +1,391 @@
+"""Package PE (run pq-20261114-guess, DESIGN_P section 3): tools/guess_repaint_eval.py, CPU only.
+
+The GPU parts (render, Difix, scoring) run in the jobs of .pq/pq-20261114-guess/bin/submit_repaint.sh; what is tested here is every
+rule those jobs rely on: 8-bit saving, the resample null, the Difix job list and its photo guard, the Difix log check, the share of the
+shown picture, the merge of two score calls of the frozen evaluator, the G2 readings, and the report end to end on stored scores.
+
+Known answers on stored data (skipped when the files are not on this disk):
+  * floor and N0 of separate score calls with the same masks are bit-identical (checked 2026-11-14 over runs/rvv/{rec2,rec4,base3,diag4}
+    against runs/guess/owner_room4/eval_leave4: max difference 0): the merge refuses any difference;
+  * the J2 root split in two and merged again gives the paired numbers of the unsplit root exactly.
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+REPO = Path(__file__).resolve().parents[1]
+MAIN = Path("/home/star/Projects/Afterframe")
+J2 = MAIN / "runs/guess/owner_room4/eval_leave4"
+J3 = MAIN / "runs/guess/owner_room4/jobs/guess_share_leave4/share"
+REC4 = MAIN / "runs/rvv/rec4"
+HELPER = MAIN / ".pq/pq-20261114-guess/bin/submit_repaint.sh"
+
+
+def _load(name):
+    sys.path.insert(0, str(REPO / "tools"))
+    spec = importlib.util.spec_from_file_location(name, REPO / "tools" / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+RE = _load("guess_repaint_eval")
+need_j2 = pytest.mark.skipif(not (J2 / "leave4/score/views.json").is_file(), reason="J2 scores not on this disk")
+need_j3 = pytest.mark.skipif(not (J3 / "share.json").is_file(), reason="J3 share.json not on this disk")
+
+
+def _sha(p):
+    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+
+
+def _png(path, arr):
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(np.asarray(arr, np.uint8)).save(path)
+    return path
+
+
+# ------------------------------------------------------------------------------------------------ pixels
+def test_to_u8_rounds_and_clips():
+    x = np.array([[[-0.1, 0.0, 0.6 / 255], [0.5, 1.0, 1.7]]])
+    assert RE.to_u8(x).dtype == np.uint8
+    assert RE.to_u8(x).tolist() == [[[0, 0, 1], [128, 255, 255]]]
+
+
+def test_resample_null_is_the_lanczos_round_trip():
+    rng = np.random.default_rng(0)
+    a = rng.integers(0, 256, (54, 96, 3), dtype=np.uint8)
+    got = RE.resample_null(a, size=(128, 72))
+    im = Image.fromarray(a).resize((128, 72), Image.LANCZOS).resize((96, 54), Image.LANCZOS)
+    assert got.shape == a.shape and got.dtype == np.uint8
+    assert np.array_equal(got, np.asarray(im))
+    assert not np.array_equal(got, a)                  # a resample is not the identity: that is why it is a control
+
+
+def test_shown_share_follows_the_viewer_rule():
+    F = np.zeros((36, 64, 3))
+    P = np.full((36, 64, 3), 0.5)
+    s1 = RE.shown_share(F, P, 1.0)
+    assert s1["share"] == 0.0 and s1["share_64x36"] == 0.0 and s1["mean_d"] == 0.0     # r = 1: shown IS F
+    s0 = RE.shown_share(F, P, 0.0)
+    assert s0["share"] == 1.0 and abs(s0["mean_d"] - 0.5) < 1e-12
+    # d = (1 - r) |P - F|: at r = 0.97 a difference of 0.5 gives 0.015, under the 0.02 threshold; at 0.95 it gives 0.025
+    assert RE.shown_share(F, P, 0.97)["share"] == 0.0
+    assert RE.shown_share(F, P, 0.95)["share"] == 1.0
+    P2 = P.copy()
+    P2[:18] = 0.0                                      # half the picture unchanged
+    assert abs(RE.shown_share(F, P2, 0.0)["share"] - 0.5) < 1e-12
+
+
+# ------------------------------------------------------------------------------------------------ Difix job list and checks
+def _renders(tmp_path, views=("frame_00001.jpg", "frame_00003.jpg", "frame_00005.jpg")):
+    r = tmp_path / "render"
+    files = {}
+    for i, v in enumerate(views):
+        st = Path(v).stem
+        for tag in ("G", "F"):
+            p = _png(r / tag / f"{st}.png", np.full((6, 8, 3), 10 * i + (tag == "F"), np.uint8))
+            files[f"{tag}/{st}.png"] = _sha(p)
+    return r, {"files": files, "views": list(views)}, list(views)
+
+
+def test_difix_lines_all_g_and_the_sheet_f(tmp_path):
+    r, man, views = _renders(tmp_path)
+    lines = RE.difix_lines(views, r, tmp_path / "difix", ["frame_00003.jpg"], man)
+    assert len(lines) == 4
+    ins = [l.split("\t")[0] for l in lines]
+    outs = [l.split("\t")[1] for l in lines]
+    assert ins[:3] == [str((r / "G" / f"{Path(v).stem}.png").resolve()) for v in views]
+    assert ins[3] == str((r / "F/frame_00003.png").resolve())
+    assert outs[:3] == [str((tmp_path / "difix/repaintG" / f"{Path(v).stem}.png").resolve()) for v in views]
+    assert outs[3] == str((tmp_path / "difix/repaintF/frame_00003.png").resolve())
+    assert all(l.count("\t") == 1 for l in lines)       # noref: IN<TAB>OUT, no reference picture
+
+
+def test_difix_lines_refuse_a_photo_a_changed_render_and_a_stray_view(tmp_path):
+    r, man, views = _renders(tmp_path)
+    with pytest.raises(RE.RepaintError, match="sha256"):
+        bad = copy.deepcopy(man)
+        bad["files"]["G/frame_00001.png"] = "0" * 64
+        RE.difix_lines(views, r, tmp_path / "d", [], bad)
+    with pytest.raises(RE.RepaintError, match="photo"):
+        RE.difix_lines(views, r, tmp_path / "d", [], man, photo_dirs=[r / "G"])
+    with pytest.raises(RE.RepaintError, match="not in the render manifest"):
+        RE.difix_lines(views + ["frame_00007.jpg"], r, tmp_path / "d", [], man)
+    with pytest.raises(RE.RepaintError, match="sheet view"):
+        RE.difix_lines(views, r, tmp_path / "d", ["frame_00009.jpg"], man)
+
+
+def _log(lines, in_size=(8, 6)):
+    jobs = [{"input": l.split("\t")[0], "ref": None, "out": l.split("\t")[1], "input_size": list(in_size), "model_ran_at": [1024, 576],
+             "resize_in": "LANCZOS to 1024x576 (this script)", "resize_back": "LANCZOS"} for l in lines]
+    return {"seed": 0, "size_arg": "1024x576", "call": "num_inference_steps=1, timesteps=[199], guidance_scale=0.0", "jobs": jobs}
+
+
+def test_check_difix_log(tmp_path):
+    r, man, views = _renders(tmp_path)
+    lines = RE.difix_lines(views, r, tmp_path / "difix", ["frame_00001.jpg"], man)
+    assert RE.check_difix_log(_log(lines), lines, (8, 6)) == []
+    lg = _log(lines)
+    lg["jobs"][1]["resize_back"] = "none (same size)"
+    lg["jobs"][2]["ref"] = "/x/photo.jpg"
+    lg["seed"] = 1
+    probs = RE.check_difix_log(lg, lines, (8, 6))
+    assert any("resize_back" in p for p in probs) and any("reference" in p for p in probs) and any("seed" in p for p in probs)
+    lg = _log(lines[:-1])
+    assert any("no log entry" in p for p in RE.check_difix_log(lg, lines, (8, 6)))
+    assert any("input_size" in p for p in RE.check_difix_log(_log(lines, (9, 6)), lines, (8, 6)))
+    # a resumed run (--skip-existing) writes a second log: the entries of both logs together must cover every line exactly once
+    a, b = _log(lines[:2]), _log(lines[2:])
+    assert RE.check_difix_log([a, b], lines, (8, 6)) == []
+    assert any("twice" in p for p in RE.check_difix_log([a, _log(lines)], lines, (8, 6)))
+
+
+def test_compare_dirs(tmp_path):
+    _png(tmp_path / "a/x.png", np.full((4, 4, 3), 100, np.uint8))
+    _png(tmp_path / "b/x.png", np.full((4, 4, 3), 101, np.uint8))
+    r = RE.compare_dirs(tmp_path / "a", tmp_path / "b")
+    assert r["n"] == 1 and r["max_diff_255"] == 1 and r["within_1_255"] is True
+    _png(tmp_path / "b/x.png", np.full((4, 4, 3), 103, np.uint8))
+    assert RE.compare_dirs(tmp_path / "a", tmp_path / "b")["within_1_255"] is False
+    with pytest.raises(RE.RepaintError, match="missing"):
+        RE.compare_dirs(tmp_path / "a", tmp_path / "c")
+
+
+def test_refuse_out_fences():
+    for bad in (MAIN / "runs/make/owner_room4/x", MAIN / "data/x", MAIN / "third_party/x"):
+        with pytest.raises(RE.RepaintError, match="never writes"):
+            RE.refuse_out(bad)
+    assert RE.refuse_out(MAIN / "runs/guess/owner_room4/jobs/x") == (MAIN / "runs/guess/owner_room4/jobs/x").resolve()
+
+
+# ------------------------------------------------------------------------------------------------ merging two score calls
+VIEWS = ("frame_a.jpg", "frame_b.jpg", "frame_c.jpg", "frame_d.jpg", "frame_e.jpg")
+KINDS = ("off", "off", "gap", "on", "on")
+BLOCKS = ("b0", "b1", "b2", "b3", "b3")
+HEAD = {"set": "DEV", "evaluator": {"commit": "bb660df"}, "scene": "/s", "list_sha256": {"train": "t"}, "reference_depth": {"kind": "x"}}
+
+
+def _F(labels, val=lambda lb, v: 20.0 + len(lb) + VIEWS.index(v)):
+    rows = {lb: {v: {"arm": lb, "view": v, "view_type": k, "block": b, "psnr_raw": val(lb, v), "psnr_colour": val(lb, v) + 1,
+                     "lpips_raw": 0.3, "lpips_colour": 0.3 - 0.001 * len(lb)} for v, k, b in zip(VIEWS, KINDS, BLOCKS)} for lb in labels}
+    recs = {v: {"image": v, "counted": ["primary", "band0"],
+                "methods": {lb: {var: {m: {"psnr": val(lb, v), "lpips": 0.3} for m in ("primary", "band0")}
+                                 for var in ("raw", "colour", "refined")} for lb in labels},
+                "unobserved": {lb: {} for lb in labels}, "whole_psnr": {lb: {} for lb in labels}} for v in VIEWS}
+    return {"fold": "leave4", "evaluator": HEAD["evaluator"], "nudge": False, "info": {lb: {} for lb in labels},
+            "labels": {(lb, 0): lb for lb in labels}, "seeds": {lb: [0] for lb in labels}, "rows": rows,
+            "vtype": dict(zip(VIEWS, KINDS)), "block": dict(zip(VIEWS, BLOCKS)), "recs": recs, "orphans": {},
+            "scores_path": Path("/new/scores.json"), "views_path": Path("/new/views.json")}
+
+
+def test_merge_takes_the_old_arms_and_keeps_the_new():
+    Fn, Fo = _F(["floor", "N0", "repaintG"]), _F(["floor", "N0", "cur@s0", "guess", "stock"])
+    M, ident = RE.merge_folds(Fn, Fo, ("cur@s0", "guess"), heads=(HEAD, HEAD))
+    assert set(M["rows"]) == {"floor", "N0", "repaintG", "cur@s0", "guess"}
+    assert M["rows"]["guess"] == Fo["rows"]["guess"] and M["rows"]["repaintG"] == Fn["rows"]["repaintG"]
+    assert set(M["recs"]["frame_a.jpg"]["methods"]) == {"floor", "N0", "repaintG", "cur@s0", "guess"}
+    assert ident["nulls_max_abs_diff"] == {"floor": 0.0, "N0": 0.0} and ident["pass"] is True
+    assert "stock" not in M["rows"]
+    assert Fn["rows"].keys() == {"floor", "N0", "repaintG"}         # the inputs are not changed
+
+
+@pytest.mark.parametrize("what", ["null", "counted", "block", "head", "clash", "views", "absent"])
+def test_merge_refusals(what):
+    Fn, Fo = _F(["floor", "N0", "repaintG"]), _F(["floor", "N0", "cur@s0", "guess"])
+    heads = (HEAD, HEAD)
+    take = ("cur@s0", "guess")
+    if what == "null":
+        Fo["recs"]["frame_c.jpg"]["methods"]["N0"]["raw"]["primary"]["psnr"] += 1e-6
+        Fo["rows"]["N0"]["frame_c.jpg"]["psnr_raw"] += 1e-6
+    elif what == "counted":
+        Fo["recs"]["frame_a.jpg"]["counted"] = ["band0"]
+    elif what == "block":
+        Fo["block"]["frame_e.jpg"] = "b4"
+    elif what == "head":
+        heads = (HEAD, dict(HEAD, evaluator={"commit": "other"}))
+    elif what == "clash":
+        Fn = _F(["floor", "N0", "repaintG", "guess"])
+    elif what == "views":
+        for d in (Fo["recs"], Fo["vtype"], Fo["block"]):
+            d.pop("frame_e.jpg")
+        for lb in Fo["rows"]:
+            Fo["rows"][lb].pop("frame_e.jpg")
+    elif what == "absent":
+        take = ("cur@s0", "guess", "stock")
+    with pytest.raises(RE.RepaintError):
+        RE.merge_folds(Fn, Fo, take, heads=heads)
+
+
+def test_file_vs_arm_known_answer():
+    F = _F(["G1file", "guess"], val=lambda lb, v: 20.0 + VIEWS.index(v) + (0.004 if lb == "G1file" else 0.0))
+    k = RE.file_vs_arm(F, "G1file", "guess")
+    assert k["pass"] is True and abs(k["psnr_raw"]["max_abs"] - 0.004) < 1e-9 and k["psnr_raw"]["n"] == 5
+    F = _F(["G1file", "guess"], val=lambda lb, v: 20.0 + (0.2 if lb == "G1file" and v == "frame_b.jpg" else 0.0))
+    assert RE.file_vs_arm(F, "G1file", "guess")["pass"] is False
+
+
+# ------------------------------------------------------------------------------------------------ readings (LOG_DRAFT G2 flags)
+def _rd(lp, col, on_marked=0, service=None):
+    return {x["code"]: x for x in RE.g2_readings(off_lpips_vs_base=lp, off_colour_vs_plain=col, on_marked=on_marked, on_n=86,
+                                                 service=service)}
+
+
+def test_g2_readings():
+    r = _rd(-0.014, +0.3)
+    assert r["a"]["status"] == "holds" and "does not help" in r["a"]["text"]          # not lower by at least 0.015
+    r = _rd(-0.016, -0.49)
+    assert r["a"]["status"] == "not triggered" and "not verified" in r["a"]["text"]
+    assert _rd(-0.05, -0.51)["a"]["status"] == "holds"                                # colour more than 0.5 dB below plain
+    assert r["b"]["status"] == "passed" and r["b"]["blocks_merge"] is False
+    rb = _rd(-0.05, 0.0, on_marked=2)
+    assert rb["b"]["status"] == "failed" and rb["b"]["blocks_merge"] is True
+    assert r["c"]["status"] == "not_checked" and r["c"]["blocks_merge"] is True and "NOT CHECKED" in r["c"]["text"]
+    assert r["d"]["status"] == "not_checked" and "NOT CHECKED" in r["d"]["text"]
+    ok = _rd(-0.05, 0.0, service={"n": 3, "max_diff_255": 1, "within_1_255": True, "path": "x"})
+    assert ok["c"]["status"] == "passed" and ok["c"]["blocks_merge"] is False
+    bad = _rd(-0.05, 0.0, service={"n": 3, "max_diff_255": 4, "within_1_255": False, "path": "x"})
+    assert bad["c"]["status"] == "failed" and bad["c"]["blocks_merge"] is True
+    for x in RE.g2_readings(off_lpips_vs_base=-0.05, off_colour_vs_plain=0.5, on_marked=0, on_n=86):
+        assert "better" not in x["line"].lower() and "truer" not in x["line"].lower()
+
+
+def test_prediction_check_ranges():
+    p = RE.prediction_check({"lpips_off": -0.03, "colour_off": 0.1, "raw_off": 0.0, "raw_on": -2.0, "share_off": 0.80})
+    got = {x["item"]: x["inside"] for x in p}
+    assert got == {"lpips_off": True, "colour_off": False, "raw_off": True, "raw_on": True, "share_off": True}
+
+
+# ------------------------------------------------------------------------------------------------ stored data
+@pytest.fixture(scope="module")
+def j2():
+    from afterframe.eval import holdout_verdict as HV
+    return HV.load_fold(J2, "leave4")
+
+
+def _subset(F, labels, path):
+    G = copy.deepcopy(F)
+    G["rows"] = {lb: G["rows"][lb] for lb in labels}
+    for rec in G["recs"].values():
+        for part in ("methods", "unobserved", "whole_psnr", "view"):
+            if part in rec:
+                rec[part] = {lb: rec[part][lb] for lb in labels if lb in rec[part]}
+    G["scores_path"] = path
+    return G
+
+
+@need_j2
+def test_merge_on_the_split_j2_root_gives_the_unsplit_numbers(j2):
+    GR = _load("guess_report")
+    head = {k: json.loads(Path(j2["scores_path"]).read_text())[k] for k in RE.HEAD_KEYS}
+    Fn = _subset(j2, ["floor", "N0", "guess"], "/n")
+    Fo = _subset(j2, ["floor", "N0", "N1", "cur@s0", "stock"], "/o")
+    M, ident = RE.merge_folds(Fn, Fo, ("cur@s0",), heads=(head, head))
+    assert ident["pass"] and ident["nulls_max_abs_diff"] == {"floor": 0.0, "N0": 0.0}
+    want, got = GR.observed(j2, ["guess"], ["cur@s0"], n=2000), GR.observed(M, ["guess"], ["cur@s0"], n=2000)
+    assert got == want
+    assert GR.official(M, ["guess"], ["cur@s0"], n=2000) == GR.official(j2, ["guess"], ["cur@s0"], n=2000)
+
+
+@need_j2
+def test_nulls_of_two_stored_score_calls_are_identical(j2):
+    from afterframe.eval import holdout_verdict as HV
+    if not (REC4 / "leave4/score/views.json").is_file():
+        pytest.skip("rec4 not on this disk")
+    other = HV.load_fold(REC4, "leave4")
+    ha = {k: json.loads(Path(j2["scores_path"]).read_text())[k] for k in RE.HEAD_KEYS}
+    hb = {k: json.loads(Path(other["scores_path"]).read_text())[k] for k in RE.HEAD_KEYS}
+    _, ident = RE.merge_folds(_subset(j2, ["floor", "N0", "guess"], "/n"), other, ("cur@s0",), heads=(ha, hb))
+    assert ident["pass"] and ident["nulls_max_abs_diff"] == {"floor": 0.0, "N0": 0.0}
+
+
+def _relabel_root(src, dst, mapping):
+    """A scoring root holding only the labels of `mapping` (old -> new label), from a stored root: the stand-in for p3's output."""
+    s = json.loads((src / "leave4/score/scores.json").read_text())
+    v = json.loads((src / "leave4/score/views.json").read_text())
+    for rec in s["images"]:
+        for part in ("methods", "unobserved", "whole_psnr", "view", "pose_info"):
+            if part in rec:
+                rec[part] = {new: copy.deepcopy(rec[part][old]) for new, old in mapping.items() if old in rec[part]}
+    v["rows"] = [dict(r, arm=new) for r in v["rows"] for new, old in mapping.items() if r["arm"] == old]
+    for doc in (s, v):
+        m = doc.get("meta") or {}
+        if "arms" in m:
+            m["arms"] = {new: m["arms"][old] for new, old in mapping.items() if old in m["arms"]}
+        if "methods" in m:
+            m["methods"] = list(mapping)
+    (dst / "leave4/score").mkdir(parents=True)
+    (dst / "leave4/score/scores.json").write_text(json.dumps(s))
+    (dst / "leave4/score/views.json").write_text(json.dumps(v))
+    return dst
+
+
+@need_j2
+@need_j3
+def test_report_end_to_end_on_a_stand_in_root(tmp_path):
+    """p3's output stood in by J2's own guess scores under the three file-arm labels; the report must run, merge, label, and read."""
+    new = _relabel_root(J2, tmp_path / "new", {"floor": "floor", "N0": "N0", "repaintG": "guess", "G1file": "guess", "G1rt": "guess"})
+    j3 = json.loads((J3 / "share.json").read_text())
+    sheet = j3["sheet_views"]
+    share = {"version": 1, "label": RE.LABEL, "views": [{"name": x["name"], "kind": x["kind"], "r": x["r"], "kappa": x["kappa"],
+                                                        "share": x["share"], "share_64x36": x["share_64x36"], "g1_share": x["share"]}
+                                                       for x in j3["views"]], "sheet_views": sheet, "known": {}}
+    sp = tmp_path / "share/share_repaint.json"
+    sp.parent.mkdir(parents=True)
+    sp.write_text(json.dumps(share))
+    render, difix = tmp_path / "render", tmp_path / "difix"
+    for v in sheet:
+        st = Path(v).stem
+        for d, k in ((render / "F", "F"), (render / "G", "G"), (difix / "repaintG", "G"), (difix / "repaintF", "F"), (sp.parent / "sheet", "tint")):
+            d.mkdir(parents=True, exist_ok=True)
+            (d / (f"{st}_marked.png" if k == "tint" else f"{st}.png")).write_bytes((J3 / "sheet" / f"{st}_{k}.png").read_bytes())
+    out = tmp_path / "report"
+    rc = RE.main(["report", "--new-root", str(new), "--old-root", str(J2), "--fold", "leave4", "--share-repaint", str(sp),
+                  "--render", str(render), "--difix", str(difix), "--out", str(out)])
+    assert rc == 0
+    doc = json.loads((out / "report.json").read_text())
+    md = (out / "report.md").read_text()
+    assert doc["label"] == RE.LABEL and RE.LABEL in md and "AI-generated" in md
+    assert doc["merge"]["pass"] and doc["merge"]["nulls_max_abs_diff"] == {"floor": 0.0, "N0": 0.0}
+    main = doc["comparisons"]["repaintG - cur@s0"]["observed"]["off"]["psnr_colour"]
+    assert main["n_views"] == 200 and abs(main["gain"] - 0.362) < 0.01            # the stand-in IS G1: report_leave4's +0.362
+    assert doc["comparisons"]["repaintG - guess"]["observed"]["off"]["psnr_raw"]["gain"] == 0.0
+    assert doc["known_answers"]["G1file"]["pass"] is True
+    codes = {x["code"]: x["status"] for x in doc["readings"]}
+    assert codes["a"] == "holds" and codes["b"] == "passed" and codes["c"] == "not_checked" and codes["d"] == "not_checked"
+    assert (out / "sheet.jpg").is_file() and Image.open(out / "sheet.jpg").width == 6 * 320
+    assert "better" not in md.lower().replace("never \"better\"", "")
+    assert not (J2 / "leave4/score/report.json").exists()
+
+
+@need_j2
+def test_report_refuses_a_root_scored_with_other_masks(tmp_path):
+    new = _relabel_root(J2, tmp_path / "new", {"floor": "floor", "N0": "N0", "repaintG": "guess"})
+    s = json.loads((new / "leave4/score/scores.json").read_text())
+    s["images"][0]["methods"]["floor"]["raw"][s["images"][0]["counted"][0]]["psnr"] += 0.01
+    (new / "leave4/score/scores.json").write_text(json.dumps(s))
+    sp = tmp_path / "s.json"
+    sp.write_text(json.dumps({"views": [], "sheet_views": []}))
+    rc = RE.main(["report", "--new-root", str(new), "--old-root", str(J2), "--fold", "leave4", "--share-repaint", str(sp),
+                  "--render", str(tmp_path), "--difix", str(tmp_path), "--out", str(tmp_path / "o"), "--no-sheet"])
+    assert rc == 2 and not (tmp_path / "o").exists()
+
+
+def test_helper_script_parses_and_dry_runs():
+    if not HELPER.is_file():
+        pytest.skip("helper not on this disk")
+    assert subprocess.run(["bash", "-n", str(HELPER)]).returncode == 0
+    r = subprocess.run(["bash", str(HELPER), "plan"], capture_output=True, text=True, env={"DRY": "1", "PATH": "/usr/bin:/bin"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    for part in ("p1", "p2", "p3i", "p3", "p4"):
+        assert part in r.stdout
