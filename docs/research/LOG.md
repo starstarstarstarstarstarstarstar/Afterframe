@@ -1280,3 +1280,56 @@ twice the seed noise is 0.51 dB.
   the line), written before the data: the taught bundle, window sizes not yet measured, the stations not used in part S; the gate's
   domain = kappa <= 0.373 and a drawing buffer at least 1.25 times the service's work size. Then merge with the line 7.77 and that
   domain, or drop the gate.
+
+## G2e. The gate's last step: a confirmation judged on decisions, then the merge (loop iteration after G2d; design `DESIGN_G2E.md` 19:12, before any reading; one real-service session 19:12 to 19:15; implemented, reviewed and merged by 19:25; recorded 19:27; MERGED with a stated domain; label "plausible, unverified")
+
+- **Question.** G2d left the gate unmerged: the conversion to the browser's units was tight (line 7.77), but the reading was 0.54 higher
+  in a 1024-wide window, outside a bound I had set by feel. Does the gate, with a stated domain, make the same DECISIONS at window
+  sizes not yet measured?
+- **Design and rule, before any reading** (`.pq/pq-20261114-guess/DESIGN_G2E.md`, 19:12:28; data 19:14:57; file times, not in git).
+  The gate as it would be merged: line 7.77; it may withhold only where **kappa <= 0.373** (the fold's tested range) AND the
+  **drawing buffer's long side is at least 1.25 times the service's work size** (1280 for 1024: the smallest size G2d found stable);
+  outside that domain the viewer keeps repainting and says nothing about a gate. Data: both bundles at the 18 stations kept out of
+  G2d's window check, at 1600 x 900 and 3840 x 2160 (17 stations have a reading: 34 readings per size); reference: the same at
+  1280 x 720 from G2d. Rule, on the side of the line: D1 every reading whose stored batch value is at or below 5.02 (the views the
+  gate exists for) is below it · D2 every reading whose stored value is 9.0 or more is at or above it · D3 at least 31 of 34 on
+  the same side as at 1280 wide. All three at both sizes -> implement and merge; any fails -> the gate is dropped.
+- **Result** (`runs/guess/owner_room4/g2e_confirm/verdict.txt`; one service job, 134 GPU-s).
+
+  | window | D1 | D2 | D3 | reading against 1280 wide (no rule) |
+  |---|---|---|---|---|
+  | 1600 x 900 | 15 of 15 | 6 of 6 | 34 of 34 | mean -0.029, mean \|difference\| 0.066 |
+  | 3840 x 2160 | 15 of 15 | 6 of 6 | 33 of 34 | mean +0.324, mean \|difference\| 0.399 |
+
+  **The rule holds at both sizes.** The one reading that changed side is the taught bundle at v1_turn_m (7.14 at 1280 wide, 9.38 at
+  3840): kappa 0.697, outside the gate's domain. Inside the domain all 26 readings fall on the same side at both sizes.
+- **What did not go as predicted:** 6 of 8 inside; both misses are the size of the drift at 3840 wide (mean +0.32 and mean |difference|
+  0.40 against at most 0.25; one reading moved by +2.24). "Stable from 1280 wide up" (G2d: 1920 and 2560) does not carry to
+  3840: the reading runs about 0.3 high there. The room that is left: the highest reading of a view the gate exists for is
+  6.38 at 1600 wide and 7.33 at 3840 wide (line 7.77; inside the domain 6.05 and 7.01). If such a view crossed the line on a
+  denser display, the gate would show a repaint it meant to withhold, which is what the viewer did before the gate.
+- **Pictures looked at.** `g2e_confirm/sheet_sizes.png`: what the browser posted at 1280, 1600 and 3840 wide, three stations: alike
+  to the eye. On the live viewer after the merge (`.pq/pq-20261114-guess/steps/G2E_scratch/live_near.png`): beside frame_00440 the
+  room is clear, and the readout says "AI repaint not shown: it would change this picture by only 0.0 of 255 (shown from 7.77 up;
+  showing the guess model)" (stand-in service); at the couch view the repaint is shown and nothing is said about a gate.
+- **Implemented by an executor that did not design it** (`viewer/src/guess.ts`, 64 lines added, 12 removed against the old main; commit
+  6ebc94b on top of 3cf703f): `REPAINT_MIN_CHANGE = 7.77`, `REPAINT_GATE_KAPPA = 0.373`, `REPAINT_GATE_BUFFER = 1.25`; the gate
+  withholds only inside the domain, both conditions read at the moment the picture is captured; `repaint.state().gate` says which
+  case the last answer was ("on", "off: far from the filmed path", "off: small window", "off: repaint_min=0", "off: band"); after
+  a withheld answer, keys R or G off and on ask the service again; `&repaint_min=X` still moves the line (0 = show every repaint).
+  Browser check `.pq/pq-20261114-guess/steps/G2E_scratch/t_g2e.mjs` (stand-in service): **10 of 21 before the change, 21 of 21
+  after**; tsc clean.
+- **Independent review** (`.pq/pq-20261114-guess/steps/REVIEW_G2E.md`): **MERGE.** D1 to D3 recomputed with its own code, identical;
+  the design's file time precedes the data's; the code matches the design (no path withholds outside the domain; a stale capture
+  cannot be judged; kappa that is not a number gives "off"); tsc 0 and the check 21 of 21 on its own run; its own probes: key G
+  off and on at a withheld pose asks again, the far pose ends "shown" on the branch and on main alike, a resize to 1024 x 576 gives
+  "off: small window". Minor, left as it is: `state().gate` keeps the last answer's label while the pose moves.
+- **Merged** by the merge protocol (main = 6ebc94b, fast-forward; tsc 0 on my own run; import and refusal smokes passed). The same
+  check against the owner's LIVE viewer after the merge: **21 of 21**.
+- **What must be said with it** (the reviewer's list, adopted): the line is a linear conversion (residual SD 0.50) of 6.79 from one
+  fold, one room and the first guess model, where the gate was worth +0.245 dB [+0.051, +0.640], mostly at 24 views in gaps of the
+  filmed path · it acts only inside its domain · it was read at 1280, 1600 and 3840 wide, pixel ratio 1, one aspect, and 3840 runs
+  about 0.3 high · the stations that fitted the line were used again here, and nothing was checked against photos on the taught
+  bundle. The kappa scope was added after G2c's couch observation: post hoc with respect to G2c.
+- **GPU:** 134 s; the run has used 8,922 of 10,800 s.
+- **Next:** the close-out of the guess run (what was built, what is merged, what failed, what was not done), in a fresh session.

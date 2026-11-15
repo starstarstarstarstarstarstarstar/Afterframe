@@ -56,6 +56,13 @@ more on average (0.7 near the filmed path, 1.6 far from it). In the browser's un
 fall on the same side as in the batch route. From a 1280-wide window up the reading does not depend on the window; at 1024 wide it
 is 0.54 higher, which broke a bound set in advance, so the gate stays out of the viewer for one more step.
 
+**G2e confirmed the line on decisions and the gate is in the viewer (section 4e).** At two window sizes not measured before
+(1600 and 3840 wide), every view the gate exists for stayed below the line and every clearly smeared view stayed above it (30 of
+30 and 12 of 12); 34 and 33 of 34 readings fell on the same side as at 1280 wide. Since 14 November the viewer shows a repaint of a resting
+view only if it changes the picture by at least 7.77 of 255, and only inside a stated domain: near the filmed path (kappa up to
+0.373, the range the fold tested) and in a window at least 1280 wide. Everywhere else it repaints as before. It is a small gain on
+one fold (+0.245 dB), and it was never tested against photos on a model taught on repaints.
+
 The marking is the same for every form: each pixel where the shown picture differs from the faithful one is tinted magenta with
 diagonal stripes, a readout gives the share of the view that is AI-generated, and on the filmed path nothing is generated.
 
@@ -78,9 +85,8 @@ pq-20261113-rvv found no truthful software lever above about 1 dB off the path. 
 - Repaint on rest (`&repaint=1`, section 4) is asked for and shown only where `r = 0` since 14 November (section 4b). In the band
   `0 < r < 1` the layer shows the guess model and the readout says "not used this close to the filmed path". `&repaint=band` keeps the
   first rule (any `r < 1`) for comparison.
-- Built and NOT on main (section 4c, branch `guess-repaint-gate`): a further rule that shows a repaint only if it changes the picture by
-  at least a set amount (`&repaint_min=X`). Its line was fitted in the batch route's units and the browser reads higher.
-  Section 4d converted the line (7.77 in the browser's units) and found the reading 0.54 higher in a 1024-wide window: still not merged.
+- Since section 4e a repaint is shown only if it changes the picture by at least 7.77 of 255, inside a stated domain (near the filmed path:
+  kappa up to 0.373; window at least 1280 wide). Outside it, and with `&repaint_min=0`, every repaint is shown. `&repaint_min=X` moves the line.
 - Link: `http://localhost:5391/?bundle=owner_room4_all3&guess=owner_room4_guess&tidy=0&fov=photo&pose=-0.1062%2C0.8852%2C-4.8479%2C-4.9059%2C-0.7182%2Cf`
   (the owner's couch view; add `&repaint=1` for G2).
 - Since G6 (section 5d) the bundle to open is the taught one, `guess=owner_room4_guess_taught`:
@@ -367,6 +373,40 @@ than the decision needs. It was set before the data and is not loosened after it
 **Next:** one confirmation on readings not yet taken, judged on decisions (the side of the line), then merge with the line 7.77 and
 a stated domain (kappa <= 0.373, a drawing buffer at least 1.25 times the service's work size), or drop the gate.
 
+## 4e. G2e: the confirmation on decisions, and the gate in the viewer (merged, main 6ebc94b)
+
+**Design and rule, before any reading** (`.pq/pq-20261114-guess/DESIGN_G2E.md`). The gate as merged: line 7.77; it may withhold a
+repaint only where kappa <= 0.373 AND the drawing buffer's long side is at least 1.25 times the service's work size (1280 for 1024);
+outside that domain the viewer repaints as before and says nothing about a gate. Confirmation: both bundles at the 17 stations with
+a reading that section 4d's window check had not used, at 1600 x 900 and 3840 x 2160, judged on the side of the line: D1 views the
+gate exists for (stored value at or below 5.02) stay below · D2 clearly smeared views (9.0 or more) stay at or above · D3 at least
+31 of 34 on the same side as at 1280 wide. Any failure would have dropped the gate.
+
+| window | D1 | D2 | D3 | reading against 1280 wide |
+|---|---|---|---|---|
+| 1600 x 900 | 15 of 15 | 6 of 6 | 34 of 34 | mean -0.029, mean \|difference\| 0.066 |
+| 3840 x 2160 | 15 of 15 | 6 of 6 | 33 of 34 | mean +0.324, mean \|difference\| 0.399 |
+
+- **The rule holds.** The one change of side lies outside the domain (the taught bundle at v1_turn_m, kappa 0.697); inside it all 26
+  readings keep their side at both sizes.
+- **3840 wide runs about 0.3 high** (predicted: at most 0.25 apart; one reading moved by +2.24). The highest reading of a view the gate
+  exists for is 7.33 there, 7.01 inside the domain (line 7.77). On a denser display such a view could cross the line; the viewer
+  would then show the repaint, as it did before the gate.
+- **In the viewer** (`viewer/src/guess.ts`): with `&repaint=1`, where the reliability is 0, the answer is shown only if it changes the
+  posted picture by at least 7.77; otherwise the guess model stays and the readout says "AI repaint not shown: it would change this
+  picture by only X of 255 (shown from 7.77 up; showing the guess model)". Outside the domain, with `&repaint_min=0` and with
+  `&repaint=band` there is no gate. `&repaint_min=X` moves the line.
+- **Checked:** the browser check with a stand-in service 10 of 21 before the change and 21 of 21 after, written by an executor
+  that did not design the rule; an independent review (MERGE: numbers recomputed with its own code, its own probes of the cases the
+  check left out); the merge protocol; the same check on the live viewer after the merge, 21 of 21; a screenshot of the live viewer
+  holding a repaint back beside the filmed path, looked at.
+
+**What must be said with this gate.** Its line is a linear conversion (residual SD 0.50) of a line fitted on one fold of one room
+with the first kind of guess model, where it was worth +0.245 dB [+0.051, +0.640], mostly at 24 views in gaps of the filmed path;
+on off-path views alone it was not better than repainting always. It acts only inside its domain. It was read at 1280, 1600 and
+3840 wide at pixel ratio 1 and one aspect. The stations that fitted the line were used again for the confirmation. Nothing was
+checked against photos on the taught bundle. The kappa scope was added after section 4c's couch observation.
+
 ## 5. G3: route distillation (pilot)
 
 **Idea** (Difix3D+'s own recipe, applied to one route): move the virtual cameras step by step from a filmed view toward the target view,
@@ -602,7 +642,7 @@ and the taught views stay.
 - Not truth at a taught view: G6's evidence is pictures and a proxy that is partly circular, and two runs of the same recipe (G3, G6) paint different things beside the couch.
 - Not truer: no arm here has a "better" verdict (G4's gain is perceptual and colour-fitted, its raw PSNR is lower); the labels above are the report tool's. Not a Reliable View Volume: none is computed for a guess.
 - Not consistent: two rests at nearby poses are repainted independently and differ in detail.
-- Not a switch that knows where the repaint helps: it helps where the plain picture is poor and hurts where it is good, and the reliability value cannot tell the two apart (30.3 dB at gap views and 22.7 dB at off-path views in the same band). At one far view the repaint scored higher than the smear while erasing the real wall clock (G2b). A quantity that can tell exists on the fold (how much the repaint changes the picture, section 4c): the gate built on it is not in the viewer, and on off-path views alone it is not better than repainting always.
+- Not a switch that knows where the repaint helps: it helps where the plain picture is poor and hurts where it is good, and the reliability value cannot tell the two apart (30.3 dB at gap views and 22.7 dB at off-path views in the same band). At one far view the repaint scored higher than the smear while erasing the real wall clock (G2b). A quantity that can tell exists on the fold (how much the repaint changes the picture, section 4c): the gate built on it is in the viewer since section 4e, inside a stated domain, and on off-path views alone it is not better than repainting always.
 - Not shippable: the generator's licence is research-only.
 
 ## 7. Commands
@@ -613,7 +653,7 @@ bash tools/guess_chain.sh all3
 # the repaint service (a job of the GPU queue; idle exit after 30 min)
 bash tools/guess_repaint.sh start | status | stop
 # in the viewer: &repaint=1 repaints the resting view only where the reliability is 0; &repaint=band = the first rule (any reliability below 1), comparison only
-# NOT on main (branch guess-repaint-gate, section 4c): &repaint_min=X shows a repaint only if it changes the picture by at least X of 255 (0 = always)
+# &repaint_min=X moves the gate's line (default 7.77 of 255; 0 = show every repaint); the gate acts only near the filmed path (kappa <= 0.373) and in a window at least 1280 wide (section 4e)
 # report of a scored guess arm
 python tools/guess_report.py --root ROOT --fold leave4 --cand guess --base cur@s0 --share SHARE.json --out OUT
 

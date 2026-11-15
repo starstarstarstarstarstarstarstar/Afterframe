@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-14 19:08 — run pq-20261114-guess: G2d measured (service = batch tool exactly; browser line 7.77; reading 0.54 higher in a 1024-wide window, outside the pre-set bound); gate still NOT merged; next: one confirmation judged on decisions, then merge with a stated domain or drop; start at `docs/research/GUESS_LAYER.md` section 4d.
+**Last updated:** 2026-11-14 19:27 — run pq-20261114-guess: G2e done, the repaint gate is MERGED with a stated domain (main 6ebc94b: line 7.77; near the filmed path; window at least 1280 wide); next: the close-out of the guess run in a fresh session; start at `docs/research/GUESS_LAYER.md` section 4e.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -360,6 +360,29 @@ instead of inventing it, and a benchmark ("OffPath") plus a written report of wh
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
 
+## Current state (2026-11-14 19:27 — RUN pq-20261114-guess: G2e is DONE and the repaint gate is MERGED with a stated domain (main 6ebc94b + the docs / card commit): with `&repaint=1` a repaint of a resting view is shown only if it changes the picture by at least 7.77 of 255, and the gate acts only near the filmed path (kappa <= 0.373) in a window at least 1280 wide; NEXT = the close-out of the guess run, in a FRESH session; START HERE: `docs/research/GUESS_LAYER.md` section 4e and section 0)
+- **Loop** (owner, 13:40: "i want you to /loop on what you will do next"; 15:46: "do g6 and dont stop"): one step per iteration, each to a number plus
+  pictures looked at. Everything generated is a SEPARATE, LABELLED layer ("plausible, unverified"); never in the faithful bundle, tables, verdict or RVV.
+- **G2e (19:12 to 19:27).** Design and rule 19:12, before any reading: the gate's domain (kappa <= 0.373 AND drawing buffer at least 1.25 times the
+  service's work size) and a confirmation judged on DECISIONS at window sizes not measured before. One service session, 134 GPU-s, both bundles, 17
+  stations: 1600 wide D1 15 of 15, D2 6 of 6, D3 34 of 34; 3840 wide 15 of 15, 6 of 6, 33 of 34 (the one change of side lies outside the domain).
+  Rule held -> implemented by a Sonnet executor (browser check 10 of 21 before, 21 of 21 after), independent review MERGE
+  (`.pq/pq-20261114-guess/steps/REVIEW_G2E.md`), merge protocol, **21 of 21 on the live viewer**, screenshot looked at
+  (`.pq/pq-20261114-guess/steps/G2E_scratch/live_near.png`).
+- **Limits to say with the gate:** a small gain on one fold (+0.245 dB [+0.051, +0.640], mostly 24 views in gaps of the filmed path); the line is a
+  conversion with residual SD 0.50; 3840 wide reads about 0.3 high (highest reading of a view the gate exists for: 7.33, line 7.77); never tested
+  against photos on a model taught on repaints; the kappa scope is post hoc with respect to G2c.
+- **Viewer switches:** `&repaint=1` (gate on inside its domain) · `&repaint_min=X` moves the line, 0 = every repaint shown · `&repaint=band` = the first
+  rule, no gate. `repaint.state().gate` says which case the last answer was.
+- **GPU:** 8,922 s of the run's 10,800 used. Queue idle, repaint service stopped, my test servers stopped by PID, owner's viewer on port 5391 (checked 19:26).
+- **Link (couch view, taught guess; add `&repaint=1` and `bash tools/guess_repaint.sh start` for repaint on rest; the couch view lies outside the gate's domain, so its repaint is shown):**
+  `http://localhost:5391/?bundle=owner_room4_all3&guess=owner_room4_guess_taught&tidy=0&fov=photo&pose=-0.1062%2C0.8852%2C-4.8479%2C-4.9059%2C-0.7182%2Cf`
+- **Not merged:** `rvv-imp-reset` d9ca802 · `rvv-eval-fast` 14cdba9. Worktree `.pq/wt/guess-repaint-gate` remains (its branch is merged).
+- **Next (take 1):** (1) Close-out of the guess run, in a fresh session (this one is large): one page that says what the guess layer is, what is
+  merged (G1 model and marking, G2 repaint on rest with the r = 0 rule and the gate, G6 teach tool), what was measured against photos, what failed
+  (G5 blind routes, G7 repair), what was NOT done (G8 "a rule in space"; the gate on a taught model against photos); wiki; the owner's
+  how-to in three commands. (2) Then back to the faithful program: `docs/research/PROGRAM.md` "Next experiments" 1 to 4.
+
 ## Current state (2026-11-14 19:08 — RUN pq-20261114-guess: G2d is MEASURED; the gate's line in the browser's units is 7.77 and the conversion is tight, but the reading is 0.54 higher in a 1024-wide window, which broke the bound set in advance: the gate is STILL NOT merged; the viewer on main is unchanged; NEXT = one confirmation judged on decisions, then merge with a stated domain or drop, then close-out; START HERE: `docs/research/GUESS_LAYER.md` section 4d, then `.pq/pq-20261114-guess/LOG_DRAFT.md` from "G2d")
 - **Loop** (owner, 13:40: "i want you to /loop on what you will do next"; 15:46: "do g6 and dont stop"): one step per iteration, each to a number plus
   pictures looked at. Everything generated is a SEPARATE, LABELLED layer ("plausible, unverified"); never in the faithful bundle, tables, verdict or RVV.
@@ -417,33 +440,6 @@ only tester · static places first (moving scenes = measurement-only lane).
   `afterframe/guess/teach.py`); conversion rule and the scatter that forbids a conversion written before the data; about 150 to 250 GPU-s of 2,190 left;
   then merge with the converted line (plus the review's two small notes) or drop the gate. (2) Optional, small expected size: G8 "a rule in space".
   (3) Close-out: wiki, unmerged branches listed.
-
-## Current state (2026-11-14 18:15 — RUN pq-20261114-guess: G2b is MEASURED and MERGED: with repaint on rest the viewer showed a picture 0.39 dB worse than the plain one beside the path; by the pre-set rule it now repaints only where the reliability is 0; NEXT = a repaint gate that reads the picture, not the camera position; START HERE: `docs/research/GUESS_LAYER.md` section 4b, then `.pq/pq-20261114-guess/LOG_DRAFT.md` from "G2b")
-- **Loop** (owner, 13:40: "i want you to /loop on what you will do next"; 15:46: "do g6 and dont stop"): one step per iteration, each to a number plus
-  pictures looked at. Everything generated is a SEPARATE, LABELLED layer ("plausible, unverified"); never in the faithful bundle, tables, verdict or RVV.
-- **G2b (17:40 to 18:12; main = 01dc23e + the docs / card commit).** Question: G2 scored the repaint ALONE at the 112 gap views (-1.955 dB); what did the
-  viewer SHOW there (r F + (1 - r) P, r = the reliability)? Design and rule 17:40, before any blended picture; four file arms from G2's stored pictures;
-  frozen evaluator; one queue job, 215 GPU-s (planned on the CPU: about 20 s per view there). Shown with the repaint against the plain picture:
-  **-0.394 dB [-0.796, -0.014]**; the guess layer without the repaint: +0.182 dB. The rule (73 views with 0 < r < 1): "repaint only where r = 0" against
-  the first rule **+0.351 dB [+0.014, +0.963]**, LPIPS +0.0020 [-0.0066, +0.0108] -> fired, NARROWLY: median -0.010 dB, better at 31 of 73 views; the 48
-  gap views say +0.602 dB, the 25 off-path views -0.129 dB (LPIPS 0.018 worse). Pictures looked at (`runs/guess/owner_room4/g2b_blend/sheet_zoom.jpg`):
-  beside the path the repaint adds error along nearly every object edge; at a far view it scores HIGHER than the smear while the real wall clock is gone.
-- **Viewer (merged, `viewer/src/guess.ts`):** `&repaint=1` asks for and shows a repaint only where r = 0; in the band the readout says "not used this
-  close to the filmed path"; `&repaint=band` = the first rule, for comparison. Browser check `.pq/pq-20261114-guess/steps/G2B_scratch/t_g2b.mjs`
-  (real bundles, the service's fake mode): 9 of 24 before the change, 28 of 28 after, also on the live viewer after the merge. Independent review
-  (`.pq/pq-20261114-guess/steps/REVIEW_G2B.md`): the rule's numbers reproduced with its own code, 48 rebuilt pictures byte-identical, no viewer defect;
-  two wording fixes and one readout nit taken; verdict on the fix commit: MERGE.
-- **What G2b says:** the repaint helps where the plain picture is poor (below about 24 dB: better at 14 of 15 views) and hurts where it is good. The
-  reliability value is computed from the camera position alone and cannot tell: 30.3 dB at gap views and 22.7 dB at off-path views in the same band; at
-  the 24 gap views with r = 0 the plain model scores 27.8 dB and the repaint, still shown there, is 1.5 dB worse than the guess model.
-- **GPU:** 8,539 s of the run's 10,800 used. Queue idle, no Python process on the card, the two test servers stopped by PID, viewer on port 5391 (checked 18:12).
-- **Link (couch view, taught guess; add `&repaint=1` and `bash tools/guess_repaint.sh start` for repaint on rest):**
-  `http://localhost:5391/?bundle=owner_room4_all3&guess=owner_room4_guess_taught&tidy=0&fov=photo&pose=-0.1062%2C0.8852%2C-4.8479%2C-4.9059%2C-0.7182%2Cf`
-- **Not merged:** `rvv-imp-reset` d9ca802 · `rvv-eval-fast` 14cdba9. Worktrees of merged branches remain under `.pq/wt/` (now also `guess-repaint-zero`).
-- **Next (take 1):** (1) A repaint gate that reads the picture: from files on disk (fold leave4: F, G, P and scores exist for all 398 test views), no
-  GPU, prediction first: does a quantity the viewer can compute without a photo (the share of the view the marking flags, the faithful picture's own
-  not-filmed share) separate the views where the repaint helps, judged on time blocks it was not fitted on? If one does, gate the repaint by it and
-  verify in the viewer. (2) Optional, small expected size: G8 "a rule in space". (3) Close-out: wiki, unmerged branches listed.
 
 ## Run it
 ```bash
