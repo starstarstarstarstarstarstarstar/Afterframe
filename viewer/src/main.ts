@@ -127,6 +127,7 @@ async function main() {
   const up = new THREE.Vector3(...(scene.up as [number, number, number])).normalize();
   camera.up.copy(up);
   let applyExact: () => void = () => { /* replaced below by the viewer-parity test hook */ };
+  let afterRender: (() => void) | null = null;   // test hook (viewer parity, frame probe): null unless a test sets it
   addEventListener("resize", () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 
   // ---- per-splat support texture: RG8UI, texel (i % W, i / W) = (n_views, spread_deg) ----
@@ -584,6 +585,31 @@ async function main() {
   // K), and keeps it there every frame until clearCameraExact. readRGB draws once and returns the whole drawing buffer as RGB
   // rows from the top (base64). Without these calls nothing below runs. ----
   let exact: { M: THREE.Matrix4; fx: number; fy: number; cx: number; cy: number; w: number; h: number } | null = null;
+  const gl2 = () => renderer.getContext() as WebGL2RenderingContext;
+  /** readPixels of the drawing buffer into px with the pack buffer unbound for the read (keepPack: as found); err = gl error after it. */
+  const readInto = (px: Uint8Array, keepPack: boolean, w: number, h: number) => {
+    const gl = gl2(); let drained = 0; while (drained < 16 && gl.getError() !== gl.NO_ERROR) drained++;
+    const pb = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
+    if (pb && !keepPack) gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const err = gl.getError();
+    if (pb && !keepPack) gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pb);
+    return { packBound: pb !== null, err, drained };
+  };
+  const pxStats = (px: Uint8Array) => { let mx = 0, sum = 0, aMax = 0; for (let i = 0; i < px.length; i += 4) { const r = px[i], g = px[i + 1], b = px[i + 2]; sum += r + g + b; if (r > mx) mx = r; if (g > mx) mx = g; if (b > mx) mx = b; if (px[i + 3] > aMax) aMax = px[i + 3]; } return { max: mx, mean: sum / (0.75 * px.length), aMax }; };
+  const sparkState = () => {
+    const sp = spark as any; const gl = gl2();
+    const cp = camera.getWorldPosition(new THREE.Vector3()), cd = camera.getWorldDirection(new THREE.Vector3());
+    const dCenter = cp.distanceTo(sp.sortedCenter), dirDot = cd.dot(sp.sortedDir);
+    const st = { sorting: !!sp.sorting, sortDirty: !!sp.sortDirty, sortTimer: sp.sortTimeoutId !== undefined, updateTimer: sp.updateTimeoutId !== undefined,
+      viewSorted: dCenter <= 0.001 && dirDot >= 0.999, dCenter, dirDot,
+      mapOk: sp.latestMappingVersion === sp.current?.mappingVersion && sp.display?.mappingVersion === sp.current?.mappingVersion,
+      displayIsCurrent: sp.display === sp.current, version: sp.current?.version ?? null, activeSplats: Number(sp.activeSplats ?? 0),
+      lastSortTime: sp.lastSortTime ?? null, packBound: gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) !== null,
+      frame: renderer.info.render.frame, now: performance.now(), settled: false };
+    st.settled = !st.sorting && !st.sortDirty && !st.sortTimer && st.viewSorted && st.mapOk && st.activeSplats > 0;
+    return st;
+  };
   applyExact = () => {
     if (!exact) return;
     const { M, fx, fy, cx, cy, w, h } = exact;
@@ -601,15 +627,55 @@ async function main() {
       return { bufferW: b.x, bufferH: b.y, fov: camera.fov, near: camera.near };
     },
     clearCameraExact: () => { exact = null; camera.aspect = innerWidth / innerHeight; setFov(exploreFov); ypr.sync(); },
-    readRGB: () => {
-      applyExact(); syncPad(); renderer.render(threeScene, camera);
-      const gl = renderer.getContext(); const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
-      const px = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    // Capture repair (2026-11-15, runs/investigate/13-viewer-parity/HANDBACK_FIX.md). Spark's sort reads the splat depths back with
+    // three's readRenderTargetPixelsAsync, which leaves a PIXEL_PACK buffer BOUND while it waits for the GPU fence. A readPixels into
+    // an array during that wait fails (INVALID_OPERATION) and leaves the array all zeros: an all-black "read" of a canvas that holds
+    // the drawn frame. readRGB now unbinds that buffer for its own read and binds it back ({keepPack: true} = the old read;
+    // {both: true} = old read, then the repaired read, of the same drawn buffer). It also returns the sort state before its draw.
+    readRGB: (opts: { keepPack?: boolean; both?: boolean; render?: boolean } = {}) => {
+      applyExact(); const before = sparkState();
+      if (opts.render !== false) { syncPad(); renderer.render(threeScene, camera); }
+      const gl = gl2(); const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+      let keep: Record<string, unknown> | null = null, pk: Uint8Array | null = null;
+      if (opts.both) { pk = new Uint8Array(w * h * 4); keep = { ...readInto(pk, true, w, h), ...pxStats(pk) }; }
+      const px = new Uint8Array(w * h * 4); const rd = { ...readInto(px, !!opts.keepPack && !opts.both, w, h), ...pxStats(px) };
+      let same: boolean | null = null;
+      if (pk) { same = true; for (let i = 0; i < px.length; i++) if (px[i] !== pk[i]) { same = false; break; } }
       const rgb = new Uint8Array(w * h * 3);
       for (let y = 0; y < h; y++) { const src = (h - 1 - y) * w * 4, dst = y * w * 3; for (let x = 0; x < w; x++) { rgb[dst + 3 * x] = px[src + 4 * x]; rgb[dst + 3 * x + 1] = px[src + 4 * x + 1]; rgb[dst + 3 * x + 2] = px[src + 4 * x + 2]; } }
       let s = ""; for (let i = 0; i < rgb.length; i += 0x8000) s += String.fromCharCode.apply(null, rgb.subarray(i, i + 0x8000) as unknown as number[]);
-      return { w, h, pad: spark.preBlurAmount, b64: btoa(s) };
+      return { w, h, pad: spark.preBlurAmount, b64: btoa(s), read: rd, before, keep, same };
     },
+    /** The sort state now (no draw). settled = no sort running or queued, the last sort was for this view by Spark's own rule
+     *  (centre within 1 mm, direction within dot 0.999), mappings in step, pieces drawn > 0. */
+    sparkState: () => { applyExact(); return sparkState(); },
+    /** bench(n) with the 1-pixel read made safe (pack buffer unbound for it; keepPack = the old read) and its failures counted. */
+    benchSafe: (n: number, keepPack = false) => {
+      const px = new Uint8Array(4); const y0 = ypr.yaw; let errs = 0, bound = 0; const t = performance.now();
+      for (let k = 0; k < n; k++) { ypr.yaw = y0 + k * 0.0035; ypr.apply(); renderer.render(threeScene, camera); const r = readInto(px, keepPack, 1, 1); if (r.err) errs++; if (r.packBound) bound++; }
+      const ms = (performance.now() - t) / n; ypr.yaw = y0; ypr.apply();
+      return { ms, errs, bound, n };
+    },
+    /** The next n frames of the frame loop as drawn: right after each frame's own draw, a repaired read of the drawing buffer
+     *  (every step-th pixel both ways), its brightness, whether the old read would have met a bound pack buffer, the sort state,
+     *  and its PSNR against the LAST probed frame (null = identical). Measurement only; it slows those frames by the read. */
+    probeFrames: (n: number, step = 4) => new Promise((resolve) => {
+      const gl = gl2(); const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight; const px = new Uint8Array(w * h * 4);
+      const t0 = performance.now(); const rows: Record<string, unknown>[] = []; const subs: Uint8Array[] = [];
+      afterRender = () => {
+        const st = sparkState(); const rd = readInto(px, false, w, h);
+        const sub = new Uint8Array(Math.ceil(h / step) * Math.ceil(w / step) * 3); let k = 0, mx = 0, sum = 0;
+        for (let y = 0; y < h; y += step) for (let x = 0; x < w; x += step) { const i = (y * w + x) * 4; for (let c = 0; c < 3; c++) { const v = px[i + c]; sub[k++] = v; sum += v; if (v > mx) mx = v; } }
+        subs.push(sub);
+        rows.push({ t: performance.now() - t0, max: mx, mean: sum / k, err: rd.err, packBound: rd.packBound, sorting: st.sorting,
+                    viewSorted: st.viewSorted, settled: st.settled, activeSplats: st.activeSplats });
+        if (rows.length >= n) {
+          afterRender = null; const last = subs[subs.length - 1];
+          for (let j = 0; j < rows.length; j++) { let e = 0; const a = subs[j]; for (let i = 0; i < a.length; i++) { const d = a[i] - last[i]; e += d * d; } const m = e / a.length; rows[j].db_last = m === 0 ? null : 10 * Math.log10(65025 / m); }
+          resolve(rows);
+        }
+      };
+    }),
   });
 
   // ---- "tidy" style (2026-11-12, owner: "clean the artifacts up or put it in a style where noise is less apparent").
@@ -735,6 +801,7 @@ async function main() {
     photo.style.opacity = String(pa); photo.style.display = pa > 0.001 ? "block" : "none";
     syncTidy();
     if (!A.paused) { if (guess?.active(camera)) guess.draw(camera); else renderer.render(threeScene, camera); }
+    afterRender?.();   // test hook (viewer parity frame probe); null unless a test set it
     if (q.get("sync") === "1") renderer.getContext().finish(); // block until the GPU is done, so fps is not just rAF rate
     stamps.push(now); while (stamps.length > 1 && now - stamps[0] > 2000) stamps.shift();
     A.fps = stamps.length > 1 ? ((stamps.length - 1) * 1000) / (now - stamps[0]) : 0;
