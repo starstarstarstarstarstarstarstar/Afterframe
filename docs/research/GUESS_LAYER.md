@@ -5,6 +5,57 @@ Owner, 2026-11-14, verbatim: "add a guess layer and point out where its ai gen".
 One room, one seed: descriptive. Run ledger: `.pq/pq-20261114-guess/` (`DESIGN.md`, `DESIGN_P.md`, `LOG_DRAFT.md` = predictions written
 before their data).
 
+## Close-out of the run (2026-11-14 19:30; the sections below are the evidence)
+
+**What the guess layer is.** A second, separate picture of the room made with a generative model (Difix3D+, research-only licence).
+The viewer shows it only beyond the distance at which the faithful model is reliable, tints every pixel that differs from the
+faithful picture magenta with stripes, and prints the share of the view that is AI-made. On the filmed path nothing is generated.
+
+1. **Built and merged** (main 6ebc94b).
+   - The guess model and its marking in the viewer (`&guess=...`, keys G and X): section 3.
+   - Repaint on rest through a local service (`&repaint=1`, key R): section 4. Two measured rules decide where it shows: only where
+     the faithful model has no say (section 4b), and, near the filmed path in a window at least 1280 wide, only if it changes the
+     picture by at least 7.77 of 255 (sections 4c to 4e).
+   - The teach tool (`tools/guess_teach.sh`): views saved in the viewer with key P are taught into the guess model (section 5d).
+     The taught bundle `owner_room4_guess_taught` is the guess link.
+2. **Measured against real photos** (fold leave4, held-out views, against the plain model; one room, one seed).
+
+   | what | result |
+   |---|---|
+   | guess model, 200 off-path views | PSNR raw +0.05 dB [-0.06, +0.16], colour-fitted +0.36 dB [+0.19, +0.46] |
+   | repaint on rest, the same views | raw +0.12 dB [-0.08, +0.29], colour-fitted +0.78 dB [+0.43, +1.12] |
+   | routes aimed at the views later looked at (pose known in advance) | colour-fitted +0.97 dB pooled, LPIPS -0.037 |
+   | routes drawn blind, in advance | colour-fitted +0.25 to +0.33 dB, raw colour 0.3 dB worse |
+   | repaint blended in beside the path, as the viewer first did | 0.39 dB WORSE than the plain picture [-0.796, -0.014] |
+   | the gate against "always repaint", 199 views | raw +0.245 dB [+0.051, +0.640] |
+
+3. **Did it improve the result?** The faithful benchmark is untouched by design. What the owner sees off the path is cleaner and
+   is marked. By the photos it is better in the colour-fitted and perceptual measures and not in raw colour (no form is closer by
+   more than 0.12 dB), and every form that cleans the picture also erases small real things. A guess helps when it is made for the
+   view being looked at and does not when it is made blind in advance.
+4. **What failed or was abandoned.** Blind whole-room route models (section 5c). Repairing the damage at filmed cameras with more
+   photo steps: all three arms made it worse (213 damaged cameras became 240, 844 and 836; section 5e). The first repaint rule
+   (blend by reliability; section 4b). Two bounds I had set by feel were broken by the data and were not loosened (sections 4c, 4d).
+5. **Strongest remaining limits.** No photo exists at a taught view: the evidence there is pictures and a proxy that is partly
+   circular. Against the faithful model a guess model is more than 1 dB worse at 213 of the 1,200 filmed cameras; the viewer never
+   shows a guess on the path, but blends one in just beside it. The gate is a small gain on one fold and was never tested against
+   photos on a taught model. The generator's licence is research-only: nothing here can ship.
+6. **Not done.** G8, "a rule in space" (remove a guess model's pieces from space the filmed cameras saw as empty). The gate on a
+   taught model against photos (about 400 GPU-seconds). A second room. GPU: 8,922 of the run's 10,800 seconds used.
+
+**How to use it.**
+```bash
+# 1. look (the viewer is already serving): the couch view with the taught guess
+#    http://localhost:5391/?bundle=owner_room4_all3&guess=owner_room4_guess_taught&tidy=0&fov=photo&pose=-0.1062%2C0.8852%2C-4.8479%2C-4.9059%2C-0.7182%2Cf
+# 2. repaint on rest: start the service, add &repaint=1 to the address, stop the service when done
+bash tools/guess_repaint.sh start      # ... then: bash tools/guess_repaint.sh stop
+# 3. teach your own views: key P in the viewer copies the address; one address per line in VIEWS.txt; then the three lines under "teach saved views" in section 7
+```
+
+**Next, outside this run** (`docs/research/PROGRAM.md`, "Next experiments"): from footage already on disk, the stereo-depth
+adequacy check (about 35 GPU-minutes, rule fixed), a measurement that decides whether a renderer built from real pixels is worth
+building; a clip filmed for the purpose would measure the reliable volume directly.
+
 ## 0. Summary
 
 | Form of the guess | Where it shows | Off the path, against the plain model (fold leave4, 200 held-out views) | What the pictures show |
