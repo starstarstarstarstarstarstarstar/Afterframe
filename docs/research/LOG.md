@@ -1333,3 +1333,32 @@ twice the seed noise is 0.51 dB.
   bundle. The kappa scope was added after G2c's couch observation: post hoc with respect to G2c.
 - **GPU:** 134 s; the run has used 8,922 of 10,800 s.
 - **Next:** the close-out of the guess run (what was built, what is merged, what failed, what was not done), in a fresh session.
+
+## X14 run. The stereo-depth adequacy check is run (owner, 2026-11-14 about 20:00 EST: "Run the stereo-depth adequacy check from footage already on disk"; this entry written 20:12 EST, before any stereo depth map exists; the job cancelled at 04:03 never started)
+- **Question** (unchanged from X14, and from `OFFPATH_CAUSES.md` section 8 item 2): is depth from multi-view stereo on the 344 training photos
+  of fold leave4 good enough, at the training cameras, to carry real photo pixels to other views?
+- **Job** (the prepared one, nothing changed): COLMAP 4.2.1 `patch_match_stereo` on `runs/investigate/8-mvs/workspace`, geometric consistency
+  on, largest image side 640, source lists `angle3` (12 training photos per photo, all at 3 deg or more), COLMAP's own filter only; through
+  the one GPU queue, wrapper `pinned_job.sh` at 2063dc2, output `runs/investigate/8-mvs/job_pm`, cap 5400 s. Then `scripts/after_pm.sh`.
+  Checked again at 20:05: the workspace holds exactly the 344 names of `lists/train.txt`, 0 of the 398 names of `lists/test.txt`, in the
+  images folder and in the source lists; both cameras are PINHOLE 957 x 537; environment check OK.
+- **Rule (fixed 01:16 in X14, not touched):** on the `.geometric.bin` maps, measured the trainer's way against the all-photo build's depth:
+  ADEQUATE = coverage >= 40 % and pooled median relative error <= 2 %; DEAD = coverage < 25 % or the error not below the single-photo
+  maps' error read in the same run; otherwise IN BETWEEN.
+- **Known answer inside the same run:** part (a) must read the single-photo maps at coverage 0.997 and 2.95 % again; if not, no verdict.
+- **Declared before data, NOT part of the rule (none of these can change the verdict):**
+  S1 the two rule figures measured again by code written by someone else from the rule's text: must agree within 0.002 (coverage) and
+  0.1 percentage points (error), or no verdict until the difference is explained ·
+  S2 the reader checked on a file COLMAP itself wrote, against a second reader: exact ·
+  S3 stereo against the fold's sparse points (depth of the point in the photo's camera against the map's value at its pixel, on COLMAP's own
+  640-wide maps), and the same for the single-photo maps: a second reference that was not trained with single-photo depth guidance ·
+  S4 stereo against single-photo, where both have a value ·
+  S5 one sheet of 8 photos picked by rule (every 43rd of the training list: positions 0, 43, ..., 301), looked at: photo, stereo,
+  single-photo, reference, error ·
+  S6 the same two rule figures for the photometric maps (description only).
+- **Known before data:** the reference is good to about 5 %, not 1 % (Wave 2a), and was trained with single-photo depth guidance, so a 2 %
+  bar may sit at or under the reference's own floor. The bar stays; S3 and S4 are there to say which side limits a reading above it.
+- **What each verdict leads to** (section 8, unchanged): ADEQUATE: the reprojection test on leave4 and leave2 becomes the next step (a
+  separate step; success = +1 dB off-path, raw and colour-fitted of one sign). DEAD: the real-pixel hybrid is closed for this capture
+  style. IN BETWEEN: reported as that; no reprojection test by this rule; any further knob (a cross-view consistency mask, another image
+  size, other source lists) would be a new step and is labelled post hoc.
