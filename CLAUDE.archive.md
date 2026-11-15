@@ -2,6 +2,36 @@
 
 Old state blocks moved out of `CLAUDE.md` verbatim, newest batch first. Not loaded into context; grep it.
 
+<!-- archived 2026-11-15 02:18Z by card-trim.py -->
+
+## Current state (2026-11-14 19:08 — RUN pq-20261114-guess: G2d is MEASURED; the gate's line in the browser's units is 7.77 and the conversion is tight, but the reading is 0.54 higher in a 1024-wide window, which broke the bound set in advance: the gate is STILL NOT merged; the viewer on main is unchanged; NEXT = one confirmation judged on decisions, then merge with a stated domain or drop, then close-out; START HERE: `docs/research/GUESS_LAYER.md` section 4d, then `.pq/pq-20261114-guess/LOG_DRAFT.md` from "G2d")
+- **Loop** (owner, 13:40: "i want you to /loop on what you will do next"; 15:46: "do g6 and dont stop"): one step per iteration, each to a number plus
+  pictures looked at. Everything generated is a SEPARATE, LABELLED layer ("plausible, unverified"); never in the faithful bundle, tables, verdict or RVV.
+- **G2d (18:56 to 19:08; main = b88400d + the docs / card commit; NO tracked code changed).** Question: what browser reading is the fold's line 6.791,
+  and does it depend on the window? Design, rule and a scope amendment (the gate may withhold only where kappa <= 0.373, the fold's tested range; the
+  couch view, 0.697, lies beyond) at 18:56, before any value. One real-service session, 178 GPU-s, the batch side from stored files.
+  **Service = batch tool exactly** (0.00000 apart at six stored renders; the fold's 40 pictures -0.0031). **Browser against stored value**, 56 pairs at G6's
+  check stations on the start and the taught bundle: +0.931 on average (SD 0.516; start +0.942, taught +0.920), w = 0.557 + 1.063 b, residual SD 0.503:
+  **line 7.77**, 55 of 56 pairs on the same side. **Window size** (11 stations, against 1280 wide): 1920 -0.052, 2560 +0.102, **1024 +0.539**
+  (bound 0.30): step 4 fails -> NOT merged by the pre-set rule. Post hoc: no station changes side of the line at any size; inside the gate's
+  scope the offset is +0.72 (a line fitted there alone: 7.42), beyond it +1.55. Pictures looked at
+  (`runs/guess/owner_room4/g2d_calib/sheet_crops.png`): the same view, softer and a little brighter in the browser.
+- **Gate branch unchanged:** `guess-repaint-gate` 3cf703f (line 6.79 in batch units, no scope by kappa yet). To merge it needs: line 7.77, the kappa scope,
+  the window domain, the review's two small notes (`.pq/pq-20261114-guess/steps/REVIEW_G2C.md`), tsc, the stand-in browser check, a review, the merge protocol.
+- **Tools of this step** (all under `.pq/pq-20261114-guess/`): `bin/g2d_prep.py` (station pose texts, camera check) · `bin/g2d_post.py` (stored pictures
+  to the service) · `steps/G2D_scratch/calib_probe.mjs` (browser at stations; saves the posted picture and the answer) · `bin/g2d_run.sh` · `bin/g2d_fit.py`.
+- **GPU:** 8,788 s of the run's 10,800 used. Queue idle, repaint service stopped, branch viewer (5464) stopped by PID, owner's viewer on port 5391 (checked 19:05).
+- **Link (couch view, taught guess; add `&repaint=1` and `bash tools/guess_repaint.sh start` for repaint on rest):**
+  `http://localhost:5391/?bundle=owner_room4_all3&guess=owner_room4_guess_taught&tidy=0&fov=photo&pose=-0.1062%2C0.8852%2C-4.8479%2C-4.9059%2C-0.7182%2Cf`
+- **Not merged:** `guess-repaint-gate` 3cf703f (worktree `.pq/wt/guess-repaint-gate`) · `rvv-imp-reset` d9ca802 · `rvv-eval-fast` 14cdba9.
+- **Next (take 1):** (1) The gate's last step. Design BEFORE data: domain = kappa <= 0.373 AND drawing buffer at least 1.25 times the work size (outside
+  it: today's rule); line 7.77; confirmation on readings not yet taken: taught bundle, window sizes not yet measured (for example 1440 x 810,
+  1600 x 900, 3840 x 2160; 1100 x 619 and 800 x 450 as outside-domain controls), the stations not used in part S; judged on DECISIONS: the side of the
+  line equals the side at 1280 x 720 and every station at or below 5.02 (stored value) stays below the line; about 170 GPU-s of 2,012 left. Pass ->
+  implement on the branch, review, merge protocol, live check. Fail -> the gate is dropped (branch kept, documented). (2) Close-out: wiki, unmerged
+  branches listed, G8 "a rule in space" named as not done.
+
+
 <!-- archived 2026-11-15 00:28Z by card-trim.py -->
 
 ## Current state (2026-11-14 18:45 — RUN pq-20261114-guess: G2c is MEASURED; the gate that reads the picture is BUILT ON A BRANCH and NOT merged (on the fold it beats today's rule by 0.25 dB, but the browser reads about 1.7 of 255 higher than the batch route its line was fitted on); the viewer on main is unchanged; NEXT = put the line in the browser's units, then merge or drop; START HERE: `docs/research/GUESS_LAYER.md` section 4c, then `.pq/pq-20261114-guess/LOG_DRAFT.md` from "G2c")

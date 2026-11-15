@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-14 21:17 — stereo-depth adequacy check RUN: IN BETWEEN by the fixed rule (coverage 47.4 %, error 2.60 %; bar 2 %; single-photo 2.95 %); record in `docs/research/LOG.md` "X14 run"; next: the owner's call on a reprojection test against held-out photos.
+**Last updated:** 2026-11-15 00:25 — real pixels through the stereo maps measured against held-out photos (X18): IN BETWEEN (+0.21 dB colour-fitted, -0.59 raw off the path; 2 dB worse on it); no render path follows; next: recipe against stock at full size, in a fresh session.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -360,6 +360,30 @@ instead of inventing it, and a benchmark ("OffPath") plus a written report of wh
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
 
+## Current state (2026-11-15 00:25 — real pixels through the stereo maps are MEASURED against held-out photos (X18): IN BETWEEN by the rule fixed before data: +0.21 dB colour-fitted [-0.42, +0.79] and -0.59 raw off the path, 2 dB BELOW the model on it; no render path follows; record: `docs/research/LOG.md` "X18"; NEXT = recipe against stock at full size, in a FRESH session)
+- **Asked** (owner, 14 November about 22:36, after the X14 report): "Do what u would do" = the recommended reprojection test. Design committed before the tool
+  existed (d044e98), two amendments before any score (503be71, e0992fe), launch note (824cab5), then one scored run and the result.
+- **By the rule** (leave4, 25 off-path + 11 on-path views, lane scorer, model seed 0): stereo with the model's depth elsewhere +0.207 dB colour-fitted
+  [-0.424, +0.792], raw -0.589, on 87 % of the picture, LPIPS 0.499 against the model's 0.452, on-path -1.99 dB. Stereo with single-photo depth elsewhere
+  -0.030 / -0.725, on-path -3.12. The same run reproduces the oracle's +2.047 / +0.560 and the splat's own depth at +0.110 / -0.514 exactly. None of
+  2,000 resamplings reaches +1 dB. Not DEAD by the letter (the first arm is above 0).
+- **What it means:** off the path stereo carries real pixels no better than the splat's own depth does (+0.10 dB [-0.34, +0.60] between them); on the
+  path it is 4.2 dB worse. Where the carried depth is within 2 % of the oracle's (43 % of the claimed pixels) the gain is +1.20 dB colour-fitted: the
+  route is open only for a depth that is right on most of the picture, and none on disk is.
+- **Found on the way** (training cameras and synthetic scenes, before any score): the tool's known answers stopped the first form twice. The 13 November
+  "front surface" rule reads the near tail of a merged cloud (worth 1.3 dB off the path and 4 dB on it); a median vote of the 96 nearest photos replaced
+  it. Asking 5 video frames to agree kept 92 % of the values: neighbours share their errors. Three of my first known answers tested the method, not the tool.
+- **Files** (`runs/investigate/11-stereo-reproj/`, git-ignored): `scripts/realpixel_stereo.py`, `stereo_lib.py` (`confirm_stereo`, `MedianSurface`),
+  `verdict.py`, `test_synthetic.py` · `job_full1/realpixel.json`, `pic_off_{5,12,20}.png` (5 and 20 looked at) · `verdict_full1/verdict.json` ·
+  `review/REVIEW.md` (independent review: OK) · `HANDBACK.md`, `HARVEST.md`.
+- **GPU:** 851 s for the lane (cap 900). Queue idle, nothing of mine on the card, owner's viewer on port 5391 untouched (checked 00:25). The owner's own
+  program was on the card during the run.
+- **Not merged (unchanged):** `rvv-imp-reset` d9ca802 · `rvv-eval-fast` 14cdba9 · `rvv-pilot-reset` 6506cb1 (a pilot, never to be merged).
+- **Next (take 1), in a fresh session:** (1) Recipe against stock at full size on the three folds, then the owner decides the default (stock is 0.63 to
+  0.74 dB better on the filmed path and not worse off it): the one step here that changes what the viewer shows. (2) Only with a new design written
+  first, and a measurement only: real pixels that keep the splat's own depth and take stereo where both agree; today's evidence caps it at about +0.5 dB
+  colour-fitted on the stereo pixels. (3) The owner's scribble clip + couch arc, if filmed.
+
 ## Current state (2026-11-14 21:17 — the stereo-depth adequacy check is RUN: IN BETWEEN by the rule fixed before data (stereo has a value on 47.4 % of the picture and is 2.60 % off the reference; bar 2 %; single-photo maps 2.95 %); record: `docs/research/LOG.md` "X14 run"; NEXT = the owner's call on ONE new measurement the rule does not call for: real pixels through these stereo maps, scored against held-out photos)
 - **Asked** (owner, about 20:00): "Run the stereo-depth adequacy check from footage already on disk". Job `mvs_pm_leave4` (queue id
   `20261115-010651-9733c8`): COLMAP 4.2.1 patch-match on the 344 training photos of fold leave4, 640 wide: exit 0, 344 of 344 maps, **2,978 GPU-s**.
@@ -433,33 +457,6 @@ only tester · static places first (moving scenes = measurement-only lane).
   (G5 blind routes, G7 repair), what was NOT done (G8 "a rule in space"; the gate on a taught model against photos); wiki; the owner's
   how-to in three commands. (2) Then back to the faithful program: `docs/research/PROGRAM.md` "Next experiments" 1 to 4.
 
-## Current state (2026-11-14 19:08 — RUN pq-20261114-guess: G2d is MEASURED; the gate's line in the browser's units is 7.77 and the conversion is tight, but the reading is 0.54 higher in a 1024-wide window, which broke the bound set in advance: the gate is STILL NOT merged; the viewer on main is unchanged; NEXT = one confirmation judged on decisions, then merge with a stated domain or drop, then close-out; START HERE: `docs/research/GUESS_LAYER.md` section 4d, then `.pq/pq-20261114-guess/LOG_DRAFT.md` from "G2d")
-- **Loop** (owner, 13:40: "i want you to /loop on what you will do next"; 15:46: "do g6 and dont stop"): one step per iteration, each to a number plus
-  pictures looked at. Everything generated is a SEPARATE, LABELLED layer ("plausible, unverified"); never in the faithful bundle, tables, verdict or RVV.
-- **G2d (18:56 to 19:08; main = b88400d + the docs / card commit; NO tracked code changed).** Question: what browser reading is the fold's line 6.791,
-  and does it depend on the window? Design, rule and a scope amendment (the gate may withhold only where kappa <= 0.373, the fold's tested range; the
-  couch view, 0.697, lies beyond) at 18:56, before any value. One real-service session, 178 GPU-s, the batch side from stored files.
-  **Service = batch tool exactly** (0.00000 apart at six stored renders; the fold's 40 pictures -0.0031). **Browser against stored value**, 56 pairs at G6's
-  check stations on the start and the taught bundle: +0.931 on average (SD 0.516; start +0.942, taught +0.920), w = 0.557 + 1.063 b, residual SD 0.503:
-  **line 7.77**, 55 of 56 pairs on the same side. **Window size** (11 stations, against 1280 wide): 1920 -0.052, 2560 +0.102, **1024 +0.539**
-  (bound 0.30): step 4 fails -> NOT merged by the pre-set rule. Post hoc: no station changes side of the line at any size; inside the gate's
-  scope the offset is +0.72 (a line fitted there alone: 7.42), beyond it +1.55. Pictures looked at
-  (`runs/guess/owner_room4/g2d_calib/sheet_crops.png`): the same view, softer and a little brighter in the browser.
-- **Gate branch unchanged:** `guess-repaint-gate` 3cf703f (line 6.79 in batch units, no scope by kappa yet). To merge it needs: line 7.77, the kappa scope,
-  the window domain, the review's two small notes (`.pq/pq-20261114-guess/steps/REVIEW_G2C.md`), tsc, the stand-in browser check, a review, the merge protocol.
-- **Tools of this step** (all under `.pq/pq-20261114-guess/`): `bin/g2d_prep.py` (station pose texts, camera check) · `bin/g2d_post.py` (stored pictures
-  to the service) · `steps/G2D_scratch/calib_probe.mjs` (browser at stations; saves the posted picture and the answer) · `bin/g2d_run.sh` · `bin/g2d_fit.py`.
-- **GPU:** 8,788 s of the run's 10,800 used. Queue idle, repaint service stopped, branch viewer (5464) stopped by PID, owner's viewer on port 5391 (checked 19:05).
-- **Link (couch view, taught guess; add `&repaint=1` and `bash tools/guess_repaint.sh start` for repaint on rest):**
-  `http://localhost:5391/?bundle=owner_room4_all3&guess=owner_room4_guess_taught&tidy=0&fov=photo&pose=-0.1062%2C0.8852%2C-4.8479%2C-4.9059%2C-0.7182%2Cf`
-- **Not merged:** `guess-repaint-gate` 3cf703f (worktree `.pq/wt/guess-repaint-gate`) · `rvv-imp-reset` d9ca802 · `rvv-eval-fast` 14cdba9.
-- **Next (take 1):** (1) The gate's last step. Design BEFORE data: domain = kappa <= 0.373 AND drawing buffer at least 1.25 times the work size (outside
-  it: today's rule); line 7.77; confirmation on readings not yet taken: taught bundle, window sizes not yet measured (for example 1440 x 810,
-  1600 x 900, 3840 x 2160; 1100 x 619 and 800 x 450 as outside-domain controls), the stations not used in part S; judged on DECISIONS: the side of the
-  line equals the side at 1280 x 720 and every station at or below 5.02 (stored value) stays below the line; about 170 GPU-s of 2,012 left. Pass ->
-  implement on the branch, review, merge protocol, live check. Fail -> the gate is dropped (branch kept, documented). (2) Close-out: wiki, unmerged
-  branches listed, G8 "a rule in space" named as not done.
-
 ## Run it
 ```bash
 cd ~/Projects/Afterframe
@@ -521,6 +518,8 @@ Rebuild steps and every version: `docs/PINS.md`.
 - **Viewer screenshots:** the chrome-devtools MCP cannot launch here (no Chrome stable). Use node + playwright-core: `.pq/pq-20261113-rvv/steps/viewer_check/shot.mjs`.
 - **Time stamps in log entries:** take them from `date` inside the same command (added 2026-11-14: three typed stamps ran ahead of the clock in one evening).
 - **A reference depth is not ground truth** (added 2026-11-14): the all-photo build's depth is 1.5 % off the sparse points and leans a little toward the single-photo maps it was trained with; score a new depth also on the SAME pixels as its rival and against the sparse points (`runs/investigate/8-mvs/verify/s3_sparse/sparse_check.py`).
+- **Merging depth from many photos** (added 2026-11-15): never take "the nearest supported points" of a merged cloud: it reads the near tail (stereo 1.6 % too near, single-photo 13 %). Take a median over photos, one vote per photo (`runs/investigate/11-stereo-reproj/scripts/stereo_lib.py`, `MedianSurface`). Neighbouring video frames agree with each other, errors included: "5 photos agree" is not confirmation.
+- **A known answer must test the tool, not the method** (added 2026-11-15): write each check so that only a tool error can fail it (a photo through its OWN depth returns the photo), and keep method-quality readings beside it without a pass mark of your own.
 
 ## Go deeper
 - `docs/PLAN.md` — the approved plan: metric, evidence rules, stages, gates, the user test.
