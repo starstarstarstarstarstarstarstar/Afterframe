@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-15 08:26 — X23 record run 1 void (black captures), capture fix in a workflow; fast-path proof passed, pre-merge items with an agent; X19b's 13 jobs queued at low priority; next: X23 addendum and re-shoot, fast-path merge.
+**Last updated:** 2026-11-15 08:51 — fast evaluator landed on main (bd28d33); X23 record run 1 void (black captures), capture fix in a workflow; X19b's 13 jobs running at low priority; Kervyxa worker's database over quota since 14 Nov 06:15 (reported); next: X23 addendum and re-shoot.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -360,7 +360,7 @@ instead of inventing it, and a benchmark ("OffPath") plus a written report of wh
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
 
-## Current state (2026-11-15 08:07 — X23 (viewer parity) record run 1 is VOID by its own gate: the browser capture wrote all-black pictures at 129 of 800 poses, no reading was printed; a fix-and-review workflow repairs the capture before the record is shot again; the fast path's full-fold proof passed (merge after three small test items); X19b's 13 remaining jobs are queued at low priority since 08:25; X20 stage 2 and X24 still in preparation; record: `docs/research/LOG.md` "X23", bullet "Record run 1 is VOID" (ac5dc45); NEXT = read the capture fix's hand-back and review, write the addendum, shoot the record again)
+## Current state (2026-11-15 08:07 — X23 (viewer parity) record run 1 is VOID by its own gate: the browser capture wrote all-black pictures at 129 of 800 poses, no reading was printed; a fix-and-review workflow repairs the capture before the record is shot again; the fast path LANDED on main (bd28d33); X19b's 13 remaining jobs are queued at low priority since 08:25; X20 stage 2 and X24 still in preparation; record: `docs/research/LOG.md` "X23", bullet "Record run 1 is VOID" (ac5dc45); NEXT = read the capture fix's hand-back and review, write the addendum, shoot the record again)
 - **Asked** (owner): about 04:15 "no limit, keep going dont stop"; the hourly loop "see progress and continue it".
 - **X23:** `score_record/gates.json` has `fail = ["KA4b"]`; the first read after a camera change is black at 19 to 86 poses per page on the real bundles (rare on the
   fixtures), and two black reads in a row were accepted. Cause not established (the hook renders and reads in one step, so the splat library drew nothing).
@@ -370,9 +370,13 @@ only tester · static places first (moving scenes = measurement-only lane).
   (the alignment gate printed PSNR(B0, R_ply) 32.7 to 34.6 dB at 13 on-path views). Then `submit_rec2.sh shots`, `snap`, `score`; gates, verdict, LOOK at the
   sheets, write criterion (e) before naming an arm; `bash runs/investigate/13-viewer-parity/jobs/serve_lane.sh stop` at the very end (lane server 5397, pid 1857767; never 5391).
   It also answers for the owner whether the frames ON SCREEN go black after a camera jump.
-- **Fast path: the full-fold proof PASSED (08:23):** `cmp_rec2_fullA` JITTER (LPIPS leaves only, at most 1.8e-7; 14,297 of 440,516 leaves), `cmp_fullA_fullB` EXACT.
-  The merge rule of `.pq/pq-20261113-rvv/steps/FAST.review2b.md` is met. An agent does the review's pre-merge items (thread count in the environment key, tests
-  for five key fields) on `rvv-eval-fast`, hand-back `.pq/pq-20261113-rvv/steps/FAST.premerge.handback.md`; then merge with the `afterframe-merge` protocol.
+- **Fast path: LANDED on main (08:51, bd28d33).** Proof: `cmp_rec2_fullA` JITTER (LPIPS leaves only, at most 1.8e-7), `cmp_fullA_fullB` EXACT; pre-merge items
+  507935b; 331 tests passed on the merged tree; smokes and seals ok (`.pq/pq-20261113-rvv/steps/FAST.landed.md`). Use: `SCORE_JOBS=2 REUSE_NULLS=<scored fold's
+  score folder> tools/rvv_baseline.sh ...` (off by default; any difference is a loud refusal, exit 5). Full fold: 806 s with two jobs, 594 s with nulls reused.
+  The frozen evaluator of record still runs from the pin `.pq/wt/pin-eval-b` (bb660df).
+- **LOOK, not this project's doing: the Kervyxa production worker's database refuses every query** ("Your account or project has exceeded the quota", Neon) since
+  2026-11-14 06:15 EST, about 337 errors an hour; unit active, pid 5592, 0 restarts. The status script prints "lower this project's load first": the cause is the
+  database quota, not load. Reported to the owner 08:51; never touch the worker.
 - **X19b: the 13 remaining jobs are QUEUED at LOW priority since 08:25** (ids `20261115-132549-*`; the launcher's priority is now `${PRIO:-normal}`, a scheduling
   change only, noted in `runs/investigate/14-recipe-fullsize-b/ORCH_NOTES.md`): they fill the card, and any lane's normal or high job goes ahead of those not
   started. t1 was 495 s, 851,126 pieces, `verify/t1_ok.json` PASS. Watchers: `bngq46z0k` runs `submit_full_b.sh known2c` after the first scoring job;
@@ -380,7 +384,7 @@ only tester · static places first (moving scenes = measurement-only lane).
 - **X20 stage 2** (workflow `wqlfif922`) and **X24** (workflow `wfpwss8uu`): as in the block below; X24's builder was PARTIAL at 07:54 (known-answer job), no review yet;
   stage 2 has C1 ready (plane fill poor), C2 inference done, the pre-screen tool in progress.
 - **Unchanged:** the three viewer links (`?bundle=owner_room4_all3` default, `_stock`, `_range`); the default is the owner's call. Not merged: `rvv-imp-reset`
-  d9ca802 · `rvv-pilot-reset` 6506cb1 (never) · `rvv-eval-fast` · `viewer-parity` · `rvv-train-len`.
+  d9ca802 · `rvv-pilot-reset` 6506cb1 (never) · `viewer-parity` · `rvv-train-len`.
 
 ## Current state (2026-11-15 07:04 — X20 stage 1 (depth curve) READ: gate OPEN; X21 READ: the footage ceiling holds on frames never trained on (+14.4 dB raw); X23 (viewer parity) is RUNNING in the queue; X20 stage 2 and X24 (training length at the showcase setting) are being prepared by workflows; X19b and the fast path are in their second reviews; record: `docs/research/LOG.md` "X20 stage 1 result", "X21 result", "X23"; NEXT = read X23 when its watcher reports, launch X19b once its second review says OK)
 - **Asked** (owner): about 04:15 "no limit, keep going dont stop"; the hourly loop "see progress and continue it".

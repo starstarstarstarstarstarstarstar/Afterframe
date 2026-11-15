@@ -2,6 +2,166 @@
 
 Old state blocks moved out of `CLAUDE.md` verbatim, newest batch first. Not loaded into context; grep it.
 
+<!-- archived 2026-11-15 13:07Z by card-trim.py -->
+
+## Current state (2026-11-15 06:40 — X19 is CLOSED: MIXED by the readings fixed before data; BOTH showcase bundles are in the viewer and the default is the owner's call; two defects of the run were found and recorded before its verdict was read; X20 and X21 run in the queue, X22 closed on its CPU gate, X19b and the viewer-parity check are being prepared; record: `docs/research/LOG.md` "X19" to "X22"; NEXT = read X20 and X21, then commit and launch X19b and the viewer-parity run once their reviews say OK)
+- **Asked** (owner): about 04:15 "no limit, keep going dont stop"; about 04:20 "have we learned anything?"; the hourly loop "see progress and continue it".
+- **X19 result** (current recipe minus stock, full-size models, three folds; known answers at 0 dB): off the path +0.25 dB [+0.01, +0.50] on three seeds
+  of leave4 (inside twice the seed noise of 0.30; +0.37 and +0.06 on the other folds, intervals through 0); on the filmed path -0.66 dB [-0.85, -0.50] on
+  leave4, -0.31 and -0.45 at FULL RESOLUTION (-0.37 / -0.15 / -0.24 through the evaluator's x2 route). Driver: "underpowered: no difference"; RVV not
+  larger. Six pictures looked at: no visible off-path difference; the on-path one is too small to see at reduced size.
+- **Links for the owner:** `http://localhost:5391/?bundle=owner_room4_all3` (current recipe, unchanged default) · `http://localhost:5391/?bundle=owner_room4_all3_stock`
+  (stock, built 06:35, 860,059 pieces). Same-pose pictures: `runs/investigate/12-recipe-fullsize/viewer_pair/pair_all3_vs_stock/pairs_a.png`, `pairs_b.png`
+  (near the path alike; pulled back, the recipe shows smooth veils and stock more structure with more streaks). The default changes only on the owner's word.
+- **Two defects of X19, both logged before the verdict** (5c8eff6, c5b5d70): (1) the x2 route scores full-size models against benchmark-size photos that
+  are not rescalings of the full-size ones: a ceiling near 35 to 36 dB on the path, about half of an on-path difference printed; a reviewed
+  full-resolution scorer (`runs/investigate/12-recipe-fullsize/fullres/`, root `runs/rvv/full1_fr`) gives the figures above. (2) The fold trainings combined
+  a fold scene with the full-size photo folder: their camera is 0.157 % and half a pixel off (the showcase builds are NOT affected). X19b repeats the
+  run with the photo set rebuilt at exactly twice the benchmark camera (`runs/investigate/14-recipe-fullsize-b/`).
+- **Design panel** (five proposals, three judges; `runs/investigate/13-next/proposals/`): viewer parity 22.5 of 30, depth sensitivity curve 19.5,
+  surface-aligned splats 17, public-scene benchmark 9.5, moving-scene lane 8. Started: **X20** depth curve (note b841e98, job `x20_full1` queued 06:34)
+  · **X21** the "+13.2 dB with the left-out clip" headline restated on frames not trained on (note 47c0dbd, training queued 06:34) · **X22** shingle
+  gate: FAILED on the CPU, the surface-aligned training is not run (278f06e) · viewer parity + a second bundle link with the measured range
+  (`runs/investigate/13-viewer-parity/`, branch `viewer-parity` in `.pq/wt/viewer-parity`; its note is in a fix round).
+- **Running in this session** (they die with it; their files stay): workflows `wu3wguoyu` (lanes), `wozb3kxjp` (X19b preparation), `w1gj2ners`
+  (fast-path fixes on `rvv-eval-fast`, hand-backs `RD/steps/FAST.fix.handback.md`, `FAST.review2.md`; no merge); watchers that run the declared
+  readings when the jobs end (X20: `bash runs/investigate/13-depth/scripts/submit_curve.sh verdict`; X21: `cd runs/investigate/13-next/ceiling && bash
+  scripts/submit.sh score`, then `reading`).
+- **To do, in order:** (1) X20: verdict, look at `job_full1/pic_off_{5,12,20}.png`, record. (2) X21: reading, look at two renders, restate the headline
+  in `OFFPATH_CAUSES.md`. (3) X19b: read `runs/investigate/14-recipe-fullsize-b/HANDBACK.md` and its review, commit `PREDATA_NOTE.md` to the log,
+  launch. (4) Viewer parity: the same with `runs/investigate/13-viewer-parity/`. (5) Fast path: full-fold proof job from its hand-back, merge only after it.
+- **GPU:** X19 used 4 h 18 min of queue time for its job list plus 39 min (full-resolution score) and about 10 min (showcase); the owner's viewer on
+  port 5391 was read, never restarted. Orchestrator notes: `runs/investigate/12-recipe-fullsize/ORCH_NOTES.md`.
+- **Not merged (unchanged):** `rvv-imp-reset` d9ca802 · `rvv-pilot-reset` 6506cb1 (a pilot, never to be merged) · `rvv-eval-fast` (14cdba9 plus tonight's fix commits) · new `viewer-parity`.
+
+## Current state (2026-11-15 04:35 — X19: nine of ten trainings done, the tenth and then the scoring of record follow (end about 06:10); a DEFECT of the full-size scoring route was found BEFORE any score of record: a perfect full-size model reads only about 35 dB on the path through `x2`; a full-resolution on-path scorer and two more lanes are being built by workflows; record: `docs/research/LOG.md` "X19", last bullet (5c8eff6); NEXT = when scoring is done: `submit_full.sh verdict`, then the full-resolution score, both read by the same driver)
+- **Asked** (owner, about 04:15 and 04:20): "no limit, keep going dont stop" and "have we learned anything?".
+- **Pointer** (leave4, seed 0, route-check root; one seed, NOT a verdict): recipe minus stock +0.57 dB off the path, -0.38 dB on it, -0.72 dB at gap views
+  (`runs/investigate/12-recipe-fullsize/pointer_full1c/pointer.py`). The note forbids stopping on this pair, not reading it; all jobs run on.
+- **Defect:** the full-size photo reduced 2 x 2 reads 34.9 dB against the benchmark-size photo of the same frame (11 on-path views; an offset of one
+  full-size pixel explains part: 34.3 to 36.4 dB on 6 photos). Both full-size arms read 2.4 to 2.7 dB below their benchmark-size counterparts on the
+  path, so on-path differences at full size are compressed (0.38 dB printed, about 1 dB if the errors add). `runs/investigate/12-recipe-fullsize/route_ceiling/`.
+- **Declared before any full-resolution score** (5c8eff6): the readings stay by the letter; a supplementary on-path score at full resolution (root
+  `runs/rvv/full1_fr`, same driver, same rule, known answers K1 to K3); the stock showcase is built in every case, as a second bundle.
+- **Running (workflows of this session; they die with it, their files stay):** `w9946l1ag` full-resolution scorer + photo-offset measurement +
+  independent review (`runs/investigate/12-recipe-fullsize/fullres/HANDBACK.md`, `route_ceiling/OFFSET.md`) · `weduuotch` design panel for the next
+  experiments (`runs/investigate/13-next/proposals/`) · `w1gj2ners` fast-path fixes on `rvv-eval-fast` + re-review (`RD/steps/FAST.fix.handback.md`; no merge).
+- **To close X19:** the steps of the block below, plus: after `verdict`, submit the full-resolution job (line in `fullres/HANDBACK.md`, only if its
+  review says OK), run the driver on `runs/rvv/full1_fr`, report both readings side by side; submit the showcase build; pictures; records.
+
+
+<!-- archived 2026-11-15 11:55Z by card-trim.py -->
+
+## Current state (2026-11-15 01:39 — X19 is LAUNCHED and runs detached in the GPU queue: current recipe against stock at FULL size (1914 x 1074) on the three folds, 10 trainings + 4 scoring jobs, expected end about 06:40 (re-projected 02:21); NO full-size score is read yet; route-check known answers PASS at 0 dB; record: `docs/research/LOG.md` "X19" (pre-data note 4929e83); NEXT = close it by the readings fixed there: `bash runs/investigate/12-recipe-fullsize/submit_full.sh status`, then `known1c`, then `verdict`)
+- **Asked** (owner, 15 November about 01:00, after the X18 report): "i want you to continue, dont stop" plus an hourly loop in the session (cron `7 * * * *`, "see
+  progress and continue it"; it dies with the session, the queue does not).
+- **Design, fixed before data** (4929e83): `stock` = `train_gsplat`; `cur` = `train_a2 --thin 1.0 --needle 1.0 --depth-inv <the fold's clean depth>`; code pinned
+  at 2063dc2, 30,000 steps, photos `runs/make/owner_room4/prepared_full/images`; leave4 seeds 0, 1, 2, leave2 and leave3 seed 0. Scoring: frozen evaluator
+  bb660df, arm form `NAME=RUN,x2`, known-answer arms `bstock` and `bcur` in every scoring job; verdict by X15's driver.
+- **Readings for the default:** "stock confirmed" = the driver does not label the current recipe better or ahead AND the on-path guard fails on all three
+  folds · "recipe holds" = better or ahead on leave4 AND on-path loss at most 0.5 dB on every fold · anything else "mixed". No early stop. The default
+  changes only on the owner's word.
+- **State at 01:39:** first training (stock, leave4, seed 0) done: 578 s, 3.76 GiB, 862,422 pieces, trained size confirmed by the evaluator's own checks.
+  Second training running; 12 jobs pending in order (route-check scoring `full1c` third in line, the three scoring jobs of record `full1` last).
+- **To close** (`runs/investigate/12-recipe-fullsize/`: `submit_full.sh`, `LEDGER.md`, `HANDBACK.md`): (1) when `score full1c leave4` is done:
+  `bash submit_full.sh known1c` (stored figures must come back to 0.01 dB; if not, cancel my PENDING jobs and record the cause). (2) when the three `full1`
+  scoring jobs are done: `bash submit_full.sh verdict`, read by the readings above, look at renders, record in `LOG.md`, `OFFPATH_CAUSES.md` section 8
+  item 4, `PROGRAM.md` item 4. (3) on "stock confirmed" or "mixed": submit the prepared showcase build (below), check both bundles in the viewer.
+- **Prepared, NOT submitted:** `runs/make/owner_room4/job_stock_showcase.sh` (all 1,200 photos with the stock recipe, linked as `owner_room4_all3_stock`
+  BESIDE `owner_room4_all3`; `CHECK=1 bash …` passes; submit line: `.venv/bin/python -I tools/gpuq.py submit --name x19_showcase_stock --cwd
+  /home/star/Projects/Afterframe --timeout 3600 --priority normal -- bash runs/make/owner_room4/job_stock_showcase.sh`) ·
+  `runs/investigate/12-recipe-fullsize/viewer_pair/shot_pair.mjs` (the same poses on two bundles; tried on `owner_room4_all3`, both pictures looked at).
+- **GPU:** the card is shared with the owner's own programs and jobs run about 1.5 times slower; cap restated before any score (02:34, `LOG.md`): the
+  fixed job list and 9 hours of queue time (was 6); about 1.2 hours used at 02:34; owner's viewer on port 5391 untouched.
+- **Not merged (unchanged):** `rvv-imp-reset` d9ca802 · `rvv-eval-fast` 14cdba9 · `rvv-pilot-reset` 6506cb1 (a pilot, never to be merged).
+- **Next (take 1):** (1) Close X19 as above: the one step here that can change what the viewer shows. (2) Only with a new design written first, and a
+  measurement only: real pixels that keep the splat's own depth and take stereo where both agree (X18 caps it at about +0.5 dB colour-fitted on the
+  stereo pixels). (3) The owner's scribble clip + couch arc, if filmed.
+
+
+<!-- archived 2026-11-15 11:42Z by card-trim.py -->
+
+## Current state (2026-11-15 00:25 — real pixels through the stereo maps are MEASURED against held-out photos (X18): IN BETWEEN by the rule fixed before data: +0.21 dB colour-fitted [-0.42, +0.79] and -0.59 raw off the path, 2 dB BELOW the model on it; no render path follows; record: `docs/research/LOG.md` "X18"; NEXT = recipe against stock at full size, in a FRESH session)
+- **Asked** (owner, 14 November about 22:36, after the X14 report): "Do what u would do" = the recommended reprojection test. Design committed before the tool
+  existed (d044e98), two amendments before any score (503be71, e0992fe), launch note (824cab5), then one scored run and the result.
+- **By the rule** (leave4, 25 off-path + 11 on-path views, lane scorer, model seed 0): stereo with the model's depth elsewhere +0.207 dB colour-fitted
+  [-0.424, +0.792], raw -0.589, on 87 % of the picture, LPIPS 0.499 against the model's 0.452, on-path -1.99 dB. Stereo with single-photo depth elsewhere
+  -0.030 / -0.725, on-path -3.12. The same run reproduces the oracle's +2.047 / +0.560 and the splat's own depth at +0.110 / -0.514 exactly. None of
+  2,000 resamplings reaches +1 dB. Not DEAD by the letter (the first arm is above 0).
+- **What it means:** off the path stereo carries real pixels no better than the splat's own depth does (+0.10 dB [-0.34, +0.60] between them); on the
+  path it is 4.2 dB worse. Where the carried depth is within 2 % of the oracle's (43 % of the claimed pixels) the gain is +1.20 dB colour-fitted: the
+  route is open only for a depth that is right on most of the picture, and none on disk is.
+- **Found on the way** (training cameras and synthetic scenes, before any score): the tool's known answers stopped the first form twice. The 13 November
+  "front surface" rule reads the near tail of a merged cloud (worth 1.3 dB off the path and 4 dB on it); a median vote of the 96 nearest photos replaced
+  it. Asking 5 video frames to agree kept 92 % of the values: neighbours share their errors. Three of my first known answers tested the method, not the tool.
+- **Files** (`runs/investigate/11-stereo-reproj/`, git-ignored): `scripts/realpixel_stereo.py`, `stereo_lib.py` (`confirm_stereo`, `MedianSurface`),
+  `verdict.py`, `test_synthetic.py` · `job_full1/realpixel.json`, `pic_off_{5,12,20}.png` (5 and 20 looked at) · `verdict_full1/verdict.json` ·
+  `review/REVIEW.md` (independent review: OK) · `HANDBACK.md`, `HARVEST.md`.
+- **GPU:** 851 s for the lane (cap 900). Queue idle, nothing of mine on the card, owner's viewer on port 5391 untouched (checked 00:25). The owner's own
+  program was on the card during the run.
+- **Not merged (unchanged):** `rvv-imp-reset` d9ca802 · `rvv-eval-fast` 14cdba9 · `rvv-pilot-reset` 6506cb1 (a pilot, never to be merged).
+- **Next (take 1), in a fresh session:** (1) Recipe against stock at full size on the three folds, then the owner decides the default (stock is 0.63 to
+  0.74 dB better on the filmed path and not worse off it): the one step here that changes what the viewer shows. (2) Only with a new design written
+  first, and a measurement only: real pixels that keep the splat's own depth and take stereo where both agree; today's evidence caps it at about +0.5 dB
+  colour-fitted on the stereo pixels. (3) The owner's scribble clip + couch arc, if filmed.
+
+
+<!-- archived 2026-11-15 09:36Z by card-trim.py -->
+
+## Current state (2026-11-14 21:17 — the stereo-depth adequacy check is RUN: IN BETWEEN by the rule fixed before data (stereo has a value on 47.4 % of the picture and is 2.60 % off the reference; bar 2 %; single-photo maps 2.95 %); record: `docs/research/LOG.md` "X14 run"; NEXT = the owner's call on ONE new measurement the rule does not call for: real pixels through these stereo maps, scored against held-out photos)
+- **Asked** (owner, about 20:00): "Run the stereo-depth adequacy check from footage already on disk". Job `mvs_pm_leave4` (queue id
+  `20261115-010651-9733c8`): COLMAP 4.2.1 patch-match on the 344 training photos of fold leave4, 640 wide: exit 0, 344 of 344 maps, **2,978 GPU-s**.
+  Pre-data note, amendment and result were committed in that order (30641ca, 08a7440, 10689b4), then the challenge.
+- **By the rule:** coverage 0.4736 (bar 0.40), pooled median error 2.603 % (bar 2 %; single-photo maps 2.949 %, read again in the same run):
+  neither ADEQUATE nor DEAD. A second measurement by an agent that never saw the prepared scripts: equal to five digits.
+- **Found before any stereo figure was read:** the prepared scorer counted errors of 200 % or more twice (two reviewers, independently). One
+  line corrected and recorded first; as prepared it reads 2.608 %, the same verdict.
+- **What three skeptics left standing:** robustly not ADEQUATE (no draw of 2,000 block resamplings at or under 2 %). At 327,764 sparse-point
+  pairs stereo is 0.90 % off, the rule's reference 1.55 %, single-photo 4.11 %: at textured pixels it is the most accurate depth on disk. It
+  has NO value on flat surfaces (coverage 2 % in the flattest tenth of pixels, 79 % in the most textured), and 17 % of its own pixels are more
+  than 10 % off the reference, mostly at the fringes of its holes. On the same pixels single-photo reads 2.72 %: stereo's lead there is 0.12
+  points [-0.27, +0.02].
+- **Withdrawn:** my first reading "the 2 % bar measured mostly the reference". Stereo against the reference is 1.45 % at sparse-point pixels
+  and 4.11 % more than 20 pixels from any; nothing on disk says whose error that is.
+- **Files** (under `runs/investigate/8-mvs/`, git-ignored): maps `workspace/stereo/depth_maps/` · `out/mvs_inv.npz`, `out/hybrid_inv.npz`,
+  `out/adequacy.json` · check tools `verify/s1_remeasure`, `verify/s3_sparse`, `verify/s5_sheet` (sheets looked at:
+  `verify/s5_sheet/geometric/sheet_1.png`, `sheet_2.png`) · skeptics `verify/redteam/` · re-run everything: `verify/run_all_after_job.sh`.
+- **GPU:** queue idle, no job of mine running, owner's viewer on port 5391 untouched (checked 21:16).
+- **Outside this project:** `kervyxa-verifier-worker` still logs "exceeded the quota" from its database (56 such lines in 10 minutes at 20:04);
+  only its journal was read, nothing was touched.
+- **Not merged (unchanged):** `rvv-imp-reset` d9ca802 · `rvv-eval-fast` 14cdba9 · `rvv-pilot-reset` 6506cb1 (a pilot, never to be merged).
+- **Next (take 1), in a fresh session:** (1) The owner's call, a NEW step the rule does not call for: real pixels through the stereo maps on
+  leave4, scored against held-out photos with the lane scorer behind the oracle figure (model 20.06 dB, oracle depth 22.11 dB colour-fitted;
+  `runs/investigate/4-alternatives/`); arms: stereo + the model's depth elsewhere, stereo + single-photo elsewhere; bar as in
+  `docs/research/OFFPATH_CAUSES.md` section 8 item 2 (+1 dB off-path, raw and colour-fitted of one sign); design before data; no new stereo
+  job. It is a measurement: nothing changes in the viewer until a new render path exists. (2) Recipe against stock at full size on the three
+  folds, then the owner decides the default (stock is 0.63 to 0.74 dB better on the filmed path). (3) The owner's scribble clip + couch arc, if filmed.
+
+
+<!-- archived 2026-11-15 06:44Z by card-trim.py -->
+
+## Current state (2026-11-14 19:30 — RUN pq-20261114-guess is CLOSED: the labelled guess layer is built, measured and merged (main 6ebc94b + docs); close-out at the top of `docs/research/GUESS_LAYER.md`; the loop is stopped; NEXT = the faithful program, in a FRESH session: `docs/research/PROGRAM.md` "Next experiments")
+- **What exists for the owner:** the guess layer in the viewer (`&guess=owner_room4_guess_taught`, keys G / X; every AI-made pixel marked magenta, the share
+  printed) · repaint on rest (`bash tools/guess_repaint.sh start`, `&repaint=1`, key R; shown only where the faithful model has no say, and near the filmed
+  path only if it changes the picture by at least 7.77 of 255) · the teach tool for views saved with key P (`tools/guess_teach.sh`; three lines in
+  `docs/research/GUESS_LAYER.md` section 7). Everything generated is a SEPARATE, LABELLED layer ("plausible, unverified"): never in the faithful bundle,
+  tables, verdict or RVV. Research-only licence: nothing of it can ship.
+- **What the photos say** (fold leave4, held-out views, against the plain model): guess model +0.36 dB colour-fitted [+0.19, +0.46], raw +0.05; repaint on
+  rest +0.78 dB colour-fitted [+0.43, +1.12], raw +0.12; a guess helps when made for the view being looked at, not when made blind in advance; no form is
+  closer in raw colour by more than 0.12 dB; the gate +0.245 dB [+0.051, +0.640] on views with reliability 0.
+- **Failed or abandoned:** blind route models (G5) · repair with more photo steps (G7) · the first repaint rule (blend by reliability, 0.39 dB worse
+  beside the path). **Not done:** G8 "a rule in space" · the gate on a taught model against photos (about 400 GPU-s) · a second room.
+- **GPU:** 8,922 s of the run's 10,800 used. Queue idle, no Python process on the card, no test server of mine running, owner's viewer on port 5391 (checked 19:27).
+- **Link (couch view, taught guess):**
+  `http://localhost:5391/?bundle=owner_room4_all3&guess=owner_room4_guess_taught&tidy=0&fov=photo&pose=-0.1062%2C0.8852%2C-4.8479%2C-4.9059%2C-0.7182%2Cf`
+- **Not merged:** `rvv-imp-reset` d9ca802 · `rvv-eval-fast` 14cdba9 · `rvv-pilot-reset` 6506cb1 (a pilot, never to be merged). Worktrees of merged branches remain under `.pq/wt/`.
+- **Outside this project, seen in the status script all day:** `kervyxa-verifier-worker` logs "Your account or project has exceeded the quota" from its
+  database (167 such lines in 30 minutes at 18:47); the unit is active; only its journal was read, nothing was touched.
+- **Next (take 1), in a fresh session:** (1) From footage on disk: the stereo-depth adequacy check (`runs/investigate/8-mvs/`, about 35 GPU-minutes, rule
+  fixed; `docs/research/OFFPATH_CAUSES.md` section 8), a measurement that gates the real-pixel hybrid renderer. (2) The owner's scribble clip + couch arc,
+  if filmed: measures the reliable volume directly. (3) Recipe against stock at full size on the three folds, then the owner decides the default.
+
+
 <!-- archived 2026-11-15 05:26Z by card-trim.py -->
 
 ## Current state (2026-11-14 19:27 — RUN pq-20261114-guess: G2e is DONE and the repaint gate is MERGED with a stated domain (main 6ebc94b + the docs / card commit): with `&repaint=1` a repaint of a resting view is shown only if it changes the picture by at least 7.77 of 255, and the gate acts only near the filmed path (kappa <= 0.373) in a window at least 1280 wide; NEXT = the close-out of the guess run, in a FRESH session; START HERE: `docs/research/GUESS_LAYER.md` section 4e and section 0)
