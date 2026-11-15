@@ -44,6 +44,8 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib
+import importlib.metadata
 import json
 import math
 import os
@@ -928,11 +930,76 @@ def scene_content(es, names) -> dict:
             "image_size": [int(es.height), int(es.width)]}
 
 
+# What the nulls ran THROUGH besides this code (review 2, attack A6: another torch / gsplat build behind the same commit gave other
+# N1 numbers and the reuse was accepted): the packages the floor / N0 / N1 / N1x4 numbers are computed with, the CUDA stack and card,
+# the gsplat binary actually loaded, the numeric switches. Any difference refuses a reuse; nothing here enters scores.json / views.json.
+ENV_DISTS = ("torch", "torchvision", "numpy", "lpips", "torchmetrics", "gsplat", "opencv-python-headless", "opencv-python")
+ENV_VARS = ("NVIDIA_TF32_OVERRIDE", "TORCH_ALLOW_TF32_CUBLAS_OVERRIDE", "CUBLAS_WORKSPACE_CONFIG")
+
+
+def dist_info(name):
+    """version + sha256 of the installed RECORD (every file of the package with its own sha256) of one distribution; None if absent.
+    The RECORD catches a rebuild behind the same version string."""
+    try:
+        d = importlib.metadata.distribution(name)
+    except importlib.metadata.PackageNotFoundError:
+        return None
+    rec = d.read_text("RECORD")
+    return {"version": d.version, "record_sha256": None if rec is None else hashlib.sha256(rec.encode()).hexdigest()}
+
+
+def gsplat_binary(device_type):
+    """name + sha256 of the gsplat CUDA binary this process renders with: on cuda its backend is loaded first (the JIT build the
+    renders load; already built it takes well under a second) and the file of the loaded module is hashed. None off cuda (gsplat's
+    kernels run on cuda only); a load that fails is named, so it can never equal a real binary."""
+    if device_type != "cuda":
+        return None
+    try:
+        backend = importlib.import_module("gsplat.cuda._backend")
+    except Exception as e:                                     # noqa: BLE001
+        return {"error": f"{type(e).__name__}: {e}"[:300]}
+    f = getattr(getattr(backend, "_C", None), "__file__", None)
+    if not f:
+        return {"error": "gsplat's CUDA binary did not load"}
+    return {"file": Path(f).name, "sha256": sha256_file(f)}
+
+
+def gpu_name(dev):
+    return torch.cuda.get_device_name(dev) if dev.type == "cuda" else None
+
+
+def _driver(dev):
+    if dev.type != "cuda":
+        return None
+    try:
+        return Path("/proc/driver/nvidia/version").read_text().splitlines()[0].strip()
+    except (OSError, IndexError):
+        return "unknown"
+
+
+def run_environment(dev) -> dict:
+    """The environment the nulls of a score run through (reuse key field "environment")."""
+    nv = {}
+    for d in importlib.metadata.distributions():
+        n = d.metadata["Name"] or ""
+        if n.lower().startswith("nvidia-"):
+            nv[n] = d.version
+    cudnn = torch.backends.cudnn
+    return {"python": sys.version, "torch": str(torch.__version__), "torch_git": torch.version.git_version, "cuda": torch.version.cuda,
+            "cudnn": cudnn.version(), "gpu": gpu_name(dev), "driver": _driver(dev), "numpy": np.__version__,
+            "dists": {n: dist_info(n) for n in ENV_DISTS}, "nvidia": dict(sorted(nv.items())), "gsplat_binary": gsplat_binary(dev.type),
+            "torch_flags": {"matmul_tf32": bool(torch.backends.cuda.matmul.allow_tf32), "cudnn_tf32": bool(cudnn.allow_tf32),
+                            "cudnn_benchmark": bool(cudnn.benchmark), "cudnn_deterministic": bool(cudnn.deterministic),
+                            "float32_matmul_precision": torch.get_float32_matmul_precision(),
+                            "deterministic_algorithms": bool(torch.are_deterministic_algorithms_enabled())},
+            "env_vars": {k: os.environ.get(k) for k in ENV_VARS}}
+
+
 def check_reuse(old_dir, key, nulls) -> list:
     """The records of the null arms `nulls` from the earlier score in old_dir, or ReuseRefused (exit 5) when its reuse key
     is missing, either evaluator is dirty or unknown, scores.json is not the file the key was written with (scores_sha256),
-    or any field differs from `key` (fold lists, views, masks, scene content: cameras + photos, evaluator, settings, N1 depth
-    model). The parts come back in score_own_core's record layout for merge_records."""
+    or any field differs from `key` (fold lists, views, masks, scene content: cameras + photos, evaluator, environment: packages,
+    CUDA stack, card, gsplat binary, settings, N1 depth model). The parts come back in score_own_core's record layout for merge_records."""
     from afterframe.eval.run_scene import CHECK_METHODS
     old_dir = Path(old_dir)
     kp, sp = old_dir / REUSE_KEY, old_dir / "scores.json"
@@ -949,7 +1016,9 @@ def check_reuse(old_dir, key, nulls) -> list:
             raise ReuseRefused(f"the {who} run's evaluator is {ev} (dirty or unknown: its code is not pinned by a commit)")
     diff = sorted(f for f in set(old) | set(key) if _canon(old.get(f)) != _canon(key.get(f)))
     if diff:
-        raise ReuseRefused(f"{old_dir} differs from this score in {diff}")
+        o, k = old.get("environment"), key.get("environment")
+        sub = sorted(s for s in set(o) | set(k) if _canon(o.get(s)) != _canon(k.get(s))) if isinstance(o, dict) and isinstance(k, dict) else []
+        raise ReuseRefused(f"{old_dir} differs from this score in {diff}" + (f" (environment: {sub})" if sub else ""))
     s = json.loads(sp.read_text())
     imgs = s.get("images") or []
     if [r["image"] for r in imgs] != list(key["views"]):
@@ -1041,7 +1110,8 @@ def score_fold(es, fold, lists, arms, mask_dir, out_dir, *, lean=True, view_mask
     nulls = [m for m in methods if m in NULL_NAMES]
     key = dict(provenance(getattr(es, "root", None), {k: list(lists[k]) for k in ("train",) + VIEW_TYPES if k in lists}, source),
                fold=fold, views=list(test), masks=masks_signature(mask_dir, test, source),
-               scene_content=scene_content(es, train + [v for v in test if v not in train]), settings=settings, nulls=nulls,
+               scene_content=scene_content(es, train + [v for v in test if v not in train]), environment=run_environment(dev),
+               settings=settings, nulls=nulls,
                n1_depth=None if n1_depth is None else dict(getattr(n1_depth, "identity", {}),
                                                            label=getattr(n1_depth, "label", type(n1_depth).__name__),
                                                            alpha_min=getattr(n1_depth, "alpha_min", None)))

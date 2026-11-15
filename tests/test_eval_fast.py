@@ -156,14 +156,14 @@ def test_reuse_nulls_refuses_every_kind_of_difference(room, serial, tmp_path, mo
     monkeypatch.setattr(HO, "evaluator_commit", lambda: {"commit": "1" * 40, "dirty": False})
     refused(room, tmp_path / "h", "evaluator", reuse_nulls=serial)                              # another evaluator commit
     monkeypatch.setattr(HO, "evaluator_commit", lambda: dict(CLEAN, dirty=True))
-    refused(room, tmp_path / "i", "dirty", reuse_nulls=serial)                                  # this evaluator dirty
+    refused(room, tmp_path / "i", "not pinned by a commit", reuse_nulls=serial)                 # this evaluator dirty
     monkeypatch.setattr(HO, "evaluator_commit", lambda: dict(CLEAN))
     d2 = tmp_path / "dirty_old"
     shutil.copytree(serial, d2)
     k = json.loads((d2 / HO.REUSE_KEY).read_text())
     k["evaluator"]["dirty"] = True
     (d2 / HO.REUSE_KEY).write_text(json.dumps(k))
-    refused(room, tmp_path / "j", "dirty", reuse_nulls=d2)                                      # the earlier evaluator dirty
+    refused(room, tmp_path / "j", "not pinned by a commit", reuse_nulls=d2)                     # the earlier evaluator dirty
     d3 = tmp_path / "no_n1"
     shutil.copytree(serial, d3)
     s = json.loads((d3 / "scores.json").read_text())
@@ -405,3 +405,147 @@ def test_fix4_flags_off_equals_the_base_commit(room, base_code, tmp_path, nudge_
     assert _comparable(tmp_path / "base") == _comparable(tmp_path / "new")
     assert sorted(p.name for p in (tmp_path / "new").iterdir()) == sorted([p.name for p in (tmp_path / "base").iterdir()] + [HO.REUSE_KEY])
     assert ("nudge_control" in json.loads((tmp_path / "new" / "scores.json").read_text())) == (nudge_every > 0)
+
+
+# ------------------------------------------------------------------------------------------------ review 2's fixes (FAST.review2.md)
+def nulls_of(out):
+    """view -> null arm -> its scores.json records (methods + view parts) as text."""
+    s = json.loads((Path(out) / "scores.json").read_text())
+    return {r["image"]: {m: json.dumps([r[p][m] for p in ("methods", "view")], sort_keys=True) for m in HO.NULL_NAMES if m in r["methods"]}
+            for r in s["images"]}
+
+
+def test_review2_fix2_another_build_of_the_render_path_is_refused(room, serial, tmp_path, monkeypatch):
+    """Review 2 attack A6: another torch build (grid_sample one float step off; N1 / N1x4 warp through it) that reports another
+    version, as a real other build does. Before the fix nothing in the key named the build: the reuse was ACCEPTED and carried
+    the old build's nulls while a fresh score under the new build differs."""
+    import torch
+    real = torch.nn.functional.grid_sample
+
+    def other_build(inp, grid, *a, **k):
+        out = real(inp, grid, *a, **k)
+        return out * (1 + 1e-3) if out.dtype.is_floating_point and k.get("mode", "bilinear") == "bilinear" else out
+    monkeypatch.setattr(torch.nn.functional, "grid_sample", other_build)
+    monkeypatch.setattr(torch, "__version__", str(torch.__version__) + "+another.build")
+    score(room, tmp_path / "fresh")
+    fresh, old = nulls_of(tmp_path / "fresh"), nulls_of(serial)
+    assert any(fresh[v][m] != old[v][m] for v in fresh for m in fresh[v]), "the simulated build did not move a null (attack did not bite)"
+    refused(room, tmp_path / "r", "environment", reuse_nulls=serial)
+
+
+def _changed_dist(name, field):
+    def change(monkeypatch):
+        real = HO.dist_info
+        monkeypatch.setattr(HO, "dist_info", lambda n: dict(real(n) or {}, **{field: "another"}) if n == name else real(n))
+    return change
+
+
+ENV_CHANGES = {
+    "torch_version": lambda mp: mp.setattr(__import__("torch"), "__version__", "9.9.9+other"),
+    "cudnn_version": lambda mp: mp.setattr(__import__("torch").backends.cudnn, "version", lambda: 1),
+    "cuda_version": lambda mp: mp.setattr(__import__("torch").version, "cuda", "99.9"),
+    "numpy_version": lambda mp: mp.setattr(np, "__version__", "0.0.1"),
+    "gpu_name": lambda mp: mp.setattr(HO, "gpu_name", lambda dev: "another GPU"),
+    "gsplat_binary": lambda mp: mp.setattr(HO, "gsplat_binary", lambda device_type: {"file": "gsplat_cuda.so", "sha256": "f" * 64}),
+    "gsplat_version": _changed_dist("gsplat", "version"),
+    "lpips_version": _changed_dist("lpips", "version"),
+    "torchmetrics_version": _changed_dist("torchmetrics", "version"),
+    "torch_files": _changed_dist("torch", "record_sha256"),           # a rebuild behind the same version string
+}
+
+
+@pytest.mark.parametrize("what", sorted(ENV_CHANGES))
+def test_review2_fix2_any_change_of_the_environment_is_refused(room, serial, tmp_path, monkeypatch, what):
+    ENV_CHANGES[what](monkeypatch)
+    refused(room, tmp_path / "r", "environment", reuse_nulls=serial)
+
+
+def test_review2_fix2_the_key_names_the_environment(serial):
+    env = json.loads((serial / HO.REUSE_KEY).read_text())["environment"]
+    assert {"python", "torch", "torch_git", "cuda", "cudnn", "gpu", "driver", "dists", "nvidia", "gsplat_binary", "torch_flags",
+            "env_vars"} <= set(env), sorted(env)
+    assert {"torch", "numpy", "lpips", "torchmetrics", "gsplat"} <= set(env["dists"])
+    assert env["dists"]["torch"]["version"] and len(env["dists"]["torch"]["record_sha256"]) == 64
+    assert env["gpu"] is None and env["gsplat_binary"] is None          # device cpu: no GPU, gsplat's CUDA binary is not loaded
+
+
+def test_review2_fix2_gsplat_binary_hashes_the_loaded_file(tmp_path, monkeypatch):
+    """On cuda the key holds the sha256 of the binary gsplat's backend actually loaded (its _C.__file__), not of a path guessed."""
+    import types
+    so = tmp_path / "gsplat_cuda.so"
+    so.write_bytes(b"build 1")
+    monkeypatch.setitem(sys.modules, "gsplat.cuda._backend", types.SimpleNamespace(_C=types.SimpleNamespace(__file__=str(so))))
+    a = HO.gsplat_binary("cuda")
+    assert a == {"file": "gsplat_cuda.so", "sha256": HO.sha256_file(so)}
+    so.write_bytes(b"build 2")
+    assert HO.gsplat_binary("cuda")["sha256"] != a["sha256"]
+    monkeypatch.setitem(sys.modules, "gsplat.cuda._backend", types.SimpleNamespace(_C=None))
+    assert "error" in HO.gsplat_binary("cuda")                         # no binary loaded: named, so it can never equal a real one
+    assert HO.gsplat_binary("cpu") is None
+
+
+# review 2 fix 3: the remaining cases of the reuse key, each with a fresh score showing the difference reaches the nulls
+def scene_with(es, K=None, cams=None):
+    """The same scene folder, names and photos with other intrinsics (name -> K) or other camera centres (name -> (x, y, z))."""
+    from test_eval_holdout import Scene, w2c_at
+    s = Scene(es.names, [w2c_at(*(cams or {}).get(f, CENTRES[f])) for f in es.names], es.root)
+    s.K = s.K.copy()
+    for f, k in (K or {}).items():
+        s.K[s.index(f)] = k
+    return s
+
+
+def _nulls_moved(room, serial, out, **kw):
+    score(room, out, **kw)
+    fresh, old = nulls_of(out), nulls_of(serial)
+    return sorted({m for v in fresh for m in fresh[v] if fresh[v][m] != old[v][m]})
+
+
+def _other_K(es, f, s=1.001):
+    k = np.array(es.K[es.index(f)], dtype=np.float64)
+    k[0, 0] *= s
+    return k
+
+
+@pytest.mark.parametrize("which", ["every camera", "one test camera"])
+def test_review2_fix3_changed_intrinsics_are_refused(room, serial, tmp_path, which):
+    """K 0.1 % longer in focal length (the size of X19's own camera defect), on every camera or on the gap view frame_00004 only."""
+    es = room[0]
+    names = es.names if which == "every camera" else ["frame_00004.png"]
+    other = scene_with(es, K={f: _other_K(es, f) for f in names})
+    assert _nulls_moved(room, serial, tmp_path / "fresh", es=other), "the other K did not move a null (attack did not bite)"
+    refused(room, tmp_path / "r", "differs from this score in ['scene_content']", reuse_nulls=serial, es=other)
+
+
+def test_review2_fix3_a_moved_test_camera_is_refused(room, serial, tmp_path):
+    """One TEST camera (the gap view frame_00004) moved 5 cm sideways; train cameras, photos, masks and lists unchanged."""
+    es = room[0]
+    x, y, z = CENTRES["frame_00004.png"]
+    other = scene_with(es, cams={"frame_00004.png": (x + 0.05, y, z)})
+    assert _nulls_moved(room, serial, tmp_path / "fresh", es=other), "the moved test camera did not move a null"
+    refused(room, tmp_path / "r", "differs from this score in ['scene_content']", reuse_nulls=serial, es=other)
+
+
+BAD_EVALUATORS = {"dirty": dict(CLEAN, dirty=True), "dirty unknown": dict(CLEAN, dirty=None),
+                  "commit unknown": {"commit": "unknown", "dirty": False}, "no commit": {"commit": None, "dirty": False}}
+
+
+@pytest.mark.parametrize("bad", sorted(BAD_EVALUATORS))
+def test_review2_fix3_a_dirty_or_unknown_evaluator_on_either_side_is_refused(room, serial, tmp_path, monkeypatch, bad):
+    """This run bad, the earlier run bad, and BOTH bad with the same stamp: then every key field is equal and only the gate can
+    refuse (review 2: the dirty_ok mutant was not caught by any test of that shape)."""
+    ev = BAD_EVALUATORS[bad]
+    monkeypatch.setattr(HO, "evaluator_commit", lambda: dict(ev))
+    refused(room, tmp_path / "this", "this run's evaluator", reuse_nulls=serial)
+    score(room, tmp_path / "earlier_bad")                                # an earlier score written under the bad stamp
+    assert json.loads((tmp_path / "earlier_bad" / HO.REUSE_KEY).read_text())["evaluator"] == ev
+    refused(room, tmp_path / "both", "earlier run's evaluator", reuse_nulls=tmp_path / "earlier_bad")
+    assert "not pinned by a commit" in _why(room, tmp_path / "both2", reuse_nulls=tmp_path / "earlier_bad")
+    monkeypatch.setattr(HO, "evaluator_commit", lambda: dict(CLEAN))
+    refused(room, tmp_path / "earlier", "earlier run's evaluator", reuse_nulls=tmp_path / "earlier_bad")
+
+
+def _why(room, out, **kw):
+    with pytest.raises(HO.ReuseRefused) as e:
+        score(room, out, **kw)
+    return e.value.why
