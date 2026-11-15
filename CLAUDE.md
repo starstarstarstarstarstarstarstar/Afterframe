@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-15 07:04 — X20 depth curve and X21 read (footage ceiling holds: +14.4 dB raw on frames never trained on); X23 viewer parity running; X20 stage 2 and X24 (training length for the showcase) in preparation; X19b and fast path in second review; next: read X23, launch X19b.
+**Last updated:** 2026-11-15 08:07 — X23 record run 1 void by its own gate (black captures), capture fix in a workflow; fast path step (b) running; X19b block held until 10:00 at the latest; next: addendum, then shoot the X23 record again.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -359,6 +359,27 @@ pipeline (video → scene bundle), a browser viewer that shows what was never fi
 instead of inventing it, and a benchmark ("OffPath") plus a written report of what failed.
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
+
+## Current state (2026-11-15 08:07 — X23 (viewer parity) record run 1 is VOID by its own gate: the browser capture wrote all-black pictures at 129 of 800 poses, no reading was printed; a fix-and-review workflow repairs the capture before the record is shot again; fast path step (a) EXACT, its full-fold proof is running; X19b's first training passed, its 13-job block is held until the queue is empty or 10:00 at the latest; X20 stage 2 and X24 still in preparation; record: `docs/research/LOG.md` "X23", bullet "Record run 1 is VOID" (ac5dc45); NEXT = read the capture fix's hand-back and review, write the addendum, shoot the record again)
+- **Asked** (owner): about 04:15 "no limit, keep going dont stop"; the hourly loop "see progress and continue it".
+- **X23:** `score_record/gates.json` has `fail = ["KA4b"]`; the first read after a camera change is black at 19 to 86 poses per page on the real bundles (rare on the
+  fixtures), and two black reads in a row were accepted. Cause not established (the hook renders and reads in one step, so the splat library drew nothing).
+  Workflow `we1uhfgbm` (builder, then independent reviewer, both opus): `runs/investigate/13-viewer-parity/HANDBACK_FIX.md`, `review/REVIEW_FIX.md`. It may use
+  browser-against-browser quantities only; it prepares per-page record jobs under 900 s (`submit_rec2.sh`, target `shots/record2/`) and does NOT shoot the record.
+  When it returns OK: write the addendum into `LOG.md` (X23) BEFORE any shot of record: the cause, the repaired rule, the new gates, and what was already seen
+  (the alignment gate printed PSNR(B0, R_ply) 32.7 to 34.6 dB at 13 on-path views). Then `submit_rec2.sh shots`, `snap`, `score`; gates, verdict, LOOK at the
+  sheets, write criterion (e) before naming an arm; `bash runs/investigate/13-viewer-parity/jobs/serve_lane.sh stop` at the very end (lane server 5397, pid 1857767; never 5391).
+  It also answers for the owner whether the frames ON SCREEN go black after a camera jump.
+- **Fast path:** step (a) both comparisons EXACT (07:59); step (b) `fastfix_full_leave4` (20261115-125949-1614e0) running, watcher `bls7v7mp2` prints
+  `runs/rvv/_fast/fix/cmp_rec2_fullA.json` and `cmp_fullA_fullB.json`. Merge `rvv-eval-fast` (fa15968 plus) only if the first reads EXACT or JITTER and the second
+  EXACT, after the three small CPU items of `RD/steps/FAST.review2b.md`, with the `afterframe-merge` protocol.
+- **X19b:** t1 (`x19b_stockG_L4_s0`) 495 s, 851,126 pieces, `verify/t1_ok.json` PASS. `bash runs/investigate/14-recipe-fullsize-b/submit_full_b.sh rest` submits 13
+  jobs as one block (about 3.8 h, cannot be split): run it when the queue is empty and nothing else is ready, or right after X24's trainings are queued, or at
+  10:00 EST at the latest (watcher `b59sa6l6j`). Close: `known2c`, `verdict`, the full-resolution job, the driver on `runs/rvv/full2_fr`, pictures.
+- **X20 stage 2** (workflow `wqlfif922`) and **X24** (workflow `wfpwss8uu`): as in the block below; X24's builder was PARTIAL at 07:54 (known-answer job), no review yet;
+  stage 2 has C1 ready (plane fill poor), C2 inference done, the pre-screen tool in progress.
+- **Unchanged:** the three viewer links (`?bundle=owner_room4_all3` default, `_stock`, `_range`); the default is the owner's call. Not merged: `rvv-imp-reset`
+  d9ca802 · `rvv-pilot-reset` 6506cb1 (never) · `rvv-eval-fast` · `viewer-parity` · `rvv-train-len`.
 
 ## Current state (2026-11-15 07:04 — X20 stage 1 (depth curve) READ: gate OPEN; X21 READ: the footage ceiling holds on frames never trained on (+14.4 dB raw); X23 (viewer parity) is RUNNING in the queue; X20 stage 2 and X24 (training length at the showcase setting) are being prepared by workflows; X19b and the fast path are in their second reviews; record: `docs/research/LOG.md` "X20 stage 1 result", "X21 result", "X23"; NEXT = read X23 when its watcher reports, launch X19b once its second review says OK)
 - **Asked** (owner): about 04:15 "no limit, keep going dont stop"; the hourly loop "see progress and continue it".
