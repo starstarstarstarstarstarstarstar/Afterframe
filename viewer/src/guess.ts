@@ -55,8 +55,16 @@ export const REPAINT_LONG = 1024;   // the service's work long side when its /he
 // colour-fitted [+0.076, +0.595]. The solid part is the 24 near-path views (all withheld; the repaint there is 1.5 dB worse than G);
 // on the 175 off-path views alone the gain is +0.075 dB [-0.002, +0.229] with -0.074 dB colour-fitted. One room, one fold, the first
 // guess model: the number is carried over to other guess models untested. ?repaint_min=0 shows every repaint (the rule before G2c),
-// ?repaint_min=X sets another line, ?repaint=band never uses the gate.
-export const REPAINT_MIN_CHANGE = 6.79;
+// ?repaint_min=X sets another line (a negative or non-finite X is ignored: the default line stays), ?repaint=band never uses the gate.
+// G2e (2026-11-14): the line is 7.77 in the BROWSER's units (6.791 in the batch tool's units on fold leave4, G2c; converted in G2d as
+// browser = 0.557 + 1.063 x batch; confirmed on decisions at 1600 and 3840 wide in G2e). The gate has a DOMAIN: it may withhold an answer
+// only where kappa <= REPAINT_GATE_KAPPA (0.373, the largest value among the 199 fold views the gate was tested on; added after seeing the
+// couch view, so post hoc with respect to G2c) AND the drawing buffer's long side is at least REPAINT_GATE_BUFFER (1.25) x the service's work
+// long side (below that the viewer posts a picture drawn or averaged differently and the line was not converted for it). Outside the domain
+// the repaint is shown as before the gate. Limits: a narrow win, +0.245 dB [+0.051, +0.640] on one fold, mostly from views in gaps of the
+// filmed path; never tested against photos on a model taught on repaints. repaint.state().gate says which case the last answer was.
+export const REPAINT_MIN_CHANGE = 7.77;
+export const REPAINT_GATE_KAPPA = 0.373, REPAINT_GATE_BUFFER = 1.25;
 /** The mean of |a - b| over RGB in 1/255; a and b are RGBA bytes of two pictures on the same grid (NaN if they are not). */
 export function meanChange(a: ArrayLike<number>, b: ArrayLike<number>): number {
   if (a.length !== b.length || a.length === 0) return NaN;
@@ -87,7 +95,7 @@ export interface RepaintState {
   serverMs: number | null; workSize: string | null; answerSize: number[] | null; model: string | null;
   fake: boolean; fakeMode: string | null; workLong: number; postSize: number[] | null; url: string; refused: boolean; pose: string | null; key: string | null;
   band: boolean;   // ?repaint=band: the first rule (repaint wherever r < 1); false = only where r = 0
-  change: number | null; minChange: number; withheld: number;   // G2c: mean |P - G| of the last answer (1/255), the line it must reach (0 = no gate), answers withheld
+  change: number | null; minChange: number; withheld: number; gate: string | null;   // G2c: mean |P - G| of the last answer (1/255), the line it must reach (0 = no gate), answers withheld
 }
 
 export const smoothstep = (e0: number, e1: number, x: number) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
@@ -249,7 +257,8 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
   const R: RepaintState | null = (rpArg === "1" || rpArg === "band") && S.parentOk ? {
     on: true, available: null, phase: "unavailable", ms: null, posts: 0, shown: false, error: null, ignored: 0, loading: false, checking: false,
     serverMs: null, workSize: null, answerSize: null, model: null, fake: false, fakeMode: null, workLong: REPAINT_LONG, postSize: null, url: rpText, refused: false, pose: null, key: null, band: rpArg === "band",
-    change: null, minChange: rpMin, withheld: 0 } : null;
+    change: null, minChange: rpMin, withheld: 0, gate: null } : null;
+  let capKappa = NaN, capBuf = 0;   // kappa and the buffer's long side at the moment the posted picture was captured (the gate's domain)
   let rpBase = "";
   if (R) {
     const u = loopbackUrl(rpText);
@@ -344,7 +353,11 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
       const change = meanChange(im.data, g);
       const got = { ms: Math.round(performance.now() - t), serverMs: Number(res.headers.get("X-Repaint-Ms")) || null, workSize: res.headers.get("X-Repaint-Work-Size"),
         model: res.headers.get("X-Repaint-Model") ?? R!.model, answerSize: [im.width, im.height], change, error: null };
-      if (R!.minChange > 0 && !(change >= R!.minChange)) {   // withheld: G stays on screen; this pose is not asked again
+      const gate = rpArg === "band" ? "off: band" : R!.minChange <= 0 ? "off: repaint_min=0"
+        : !(Number.isFinite(capKappa) && capKappa <= REPAINT_GATE_KAPPA) ? "off: far from the filmed path"
+        : capBuf < REPAINT_GATE_BUFFER * R!.workLong ? "off: small window" : "on";
+      R!.gate = gate;
+      if (gate === "on" && !(change >= R!.minChange)) {   // withheld: G stays on screen; this pose is not asked again
         inflight = null; skipKey = key; R!.withheld++;
         Object.assign(R!, got, { shown: false, pose: null, phase: "withheld" });
         return;
@@ -366,10 +379,10 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
     const now = performance.now(), key = poseKey(camera), Rs = R!;
     Rs.key = key;
     if (held && held.key !== key) dropP();
-    if (!Rs.on) { lastKey = key; nowFlag = false; Rs.phase = "off"; return; }
+    if (!Rs.on) { lastKey = key; nowFlag = false; skipKey = null; Rs.phase = "off"; return; }
     if (nowFlag) lastKey = key;
     if (key !== lastKey) { lastKey = key; restSince = now; dropP(); errKey = null; skipKey = null; if (Rs.phase === "error") Rs.error = null; Rs.phase = "moving"; return; }
-    if (!drawn) { dropP(); nowFlag = false; Rs.phase = Rs.available === false ? "unavailable" : "resting"; return; }
+    if (!drawn) { dropP(); nowFlag = false; skipKey = null; Rs.phase = Rs.available === false ? "unavailable" : "resting"; return; }
     if (held) { Rs.phase = "shown"; return; }
     if (inflight) { Rs.phase = "requesting"; return; }
     if (Rs.available !== true) { Rs.phase = "unavailable"; if (now - lastHealth >= REPAINT_HEALTH_MS) health(); return; }
@@ -382,7 +395,7 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
     if (!armed) return R ? { ...R } : null;
     const Rs = R!;
     Rs.on = !!b; restSince = performance.now();
-    if (!Rs.on) { dropP(); nowFlag = false; Rs.phase = "off"; }
+    if (!Rs.on) { dropP(); nowFlag = false; skipKey = null; Rs.phase = "off"; }
     else if (Rs.available !== true && performance.now() - lastHealth >= REPAINT_HEALTH_MS) health();
     return { ...Rs };
   };
@@ -422,7 +435,7 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
           renderer.setRenderTarget(tCap); renderer.render(downScene, quadCam);
           renderer.readRenderTargetPixels(tCap, 0, 0, w, h, px); renderer.setRenderTarget(null);
         }
-        R!.postSize = [w, h];
+        R!.postSize = [w, h]; capKappa = S.kappa; capBuf = Math.max(size.x, size.y);
         for (let y = 0; y < h; y++) top.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
         for (let i = 3; i < top.length; i += 4) top[i] = 255;
         void post(key, w, h, top);
