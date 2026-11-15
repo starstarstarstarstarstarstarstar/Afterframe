@@ -450,6 +450,10 @@ ENV_CHANGES = {
     "gsplat_version": _changed_dist("gsplat", "version"),
     "lpips_version": _changed_dist("lpips", "version"),
     "torchmetrics_version": _changed_dist("torchmetrics", "version"),
+    "cudnn_benchmark": lambda mp: mp.setattr(__import__("torch").backends.cudnn, "benchmark", not __import__("torch").backends.cudnn.benchmark),
+    "tf32_override_env": lambda mp: mp.setenv("NVIDIA_TF32_OVERRIDE", "0"),
+    "driver_line": lambda mp: mp.setattr(HO, "_driver", lambda dev: "NVRM version: another driver"),
+    "torch_threads": lambda mp: mp.setattr(__import__("torch"), "get_num_threads", lambda n=__import__("torch").get_num_threads(): n + 1),
     "torch_files": _changed_dist("torch", "record_sha256"),           # a rebuild behind the same version string
 }
 
@@ -467,6 +471,47 @@ def test_review2_fix2_the_key_names_the_environment(serial):
     assert {"torch", "numpy", "lpips", "torchmetrics", "gsplat"} <= set(env["dists"])
     assert env["dists"]["torch"]["version"] and len(env["dists"]["torch"]["record_sha256"]) == 64
     assert env["gpu"] is None and env["gsplat_binary"] is None          # device cpu: no GPU, gsplat's CUDA binary is not loaded
+
+
+def test_premerge_thread_count_is_in_the_key_and_equal_counts_reuse(room, serial, tmp_path, monkeypatch):
+    import torch
+    key = json.loads((serial / HO.REUSE_KEY).read_text())["environment"]
+    assert key["torch_threads"] == torch.get_num_threads()
+    score(room, tmp_path / "same", reuse_nulls=serial)                    # equal count: reused, not refused
+    ENV_CHANGES["torch_threads"](monkeypatch)
+    refused(room, tmp_path / "other", "torch_threads", reuse_nulls=serial)
+
+
+def test_premerge_run_environment_passes_the_device_type_to_gsplat_binary(monkeypatch):
+    """The binary hashed is the one of the device the nulls run on: the call site hands gsplat_binary dev.type (a cpu key holds None)."""
+    import types
+    seen = []
+    monkeypatch.setattr(HO, "gsplat_binary", lambda t: seen.append(t) or {"file": "x.so", "sha256": t})
+    monkeypatch.setattr(HO, "gpu_name", lambda dev: "gpu")
+    monkeypatch.setattr(HO, "_driver", lambda dev: "drv")
+    env = HO.run_environment(types.SimpleNamespace(type="cuda", index=0))
+    assert seen == ["cuda"] and env["gsplat_binary"]["sha256"] == "cuda"
+
+
+def test_premerge_driver_line_is_read_on_cuda(monkeypatch):
+    import types
+    real = Path.read_text
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: "NVRM version: 999.1\nsecond" if str(self) == "/proc/driver/nvidia/version" else real(self, *a, **k))
+    assert HO._driver(types.SimpleNamespace(type="cuda")) == "NVRM version: 999.1"
+    assert HO._driver(types.SimpleNamespace(type="cpu")) is None
+
+
+def test_premerge_env_vars_and_nvidia_packages_are_in_the_key(monkeypatch):
+    import importlib.metadata as im, types
+    dev = types.SimpleNamespace(type="cpu")
+    monkeypatch.delenv("CUBLAS_WORKSPACE_CONFIG", raising=False)
+    base = HO.run_environment(dev)
+    monkeypatch.setenv("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+    assert HO.run_environment(dev)["env_vars"]["CUBLAS_WORKSPACE_CONFIG"] == ":4096:8" != base["env_vars"]["CUBLAS_WORKSPACE_CONFIG"]
+    fake = types.SimpleNamespace(metadata={"Name": "nvidia-fake-cu99"}, version="1.2.3")
+    real = im.distributions
+    monkeypatch.setattr(im, "distributions", lambda *a, **k: list(real(*a, **k)) + [fake])
+    assert HO.run_environment(dev)["nvidia"].get("nvidia-fake-cu99") == "1.2.3" and "nvidia-fake-cu99" not in base["nvidia"]
 
 
 def test_review2_fix2_gsplat_binary_hashes_the_loaded_file(tmp_path, monkeypatch):

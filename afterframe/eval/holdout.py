@@ -988,6 +988,7 @@ def run_environment(dev) -> dict:
     return {"python": sys.version, "torch": str(torch.__version__), "torch_git": torch.version.git_version, "cuda": torch.version.cuda,
             "cudnn": cudnn.version(), "gpu": gpu_name(dev), "driver": _driver(dev), "numpy": np.__version__,
             "dists": {n: dist_info(n) for n in ENV_DISTS}, "nvidia": dict(sorted(nv.items())), "gsplat_binary": gsplat_binary(dev.type),
+            "torch_threads": torch.get_num_threads(),
             "torch_flags": {"matmul_tf32": bool(torch.backends.cuda.matmul.allow_tf32), "cudnn_tf32": bool(cudnn.allow_tf32),
                             "cudnn_benchmark": bool(cudnn.benchmark), "cudnn_deterministic": bool(cudnn.deterministic),
                             "float32_matmul_precision": torch.get_float32_matmul_precision(),
