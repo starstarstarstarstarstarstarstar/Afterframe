@@ -1362,7 +1362,7 @@ twice the seed noise is 0.51 dB.
   separate step; success = +1 dB off-path, raw and colour-fitted of one sign). DEAD: the real-pixel hybrid is closed for this capture
   style. IN BETWEEN: reported as that; no reprojection test by this rule; any further knob (a cross-view consistency mask, another image
   size, other source lists) would be a new step and is labelled post hoc.
-- **Amendment 1 (20:40 EST; the job's second pass was running, 131 of 344 geometric maps written; no geometric coverage or error figure had
+- **Amendment 1 (20:39 EST; the job's second pass was running, 131 of 344 geometric maps written; no geometric coverage or error figure had
   been computed or displayed by anyone).** While the job ran, a workflow (`wf_46a50422-009`, 7 agents) built the three check tools and
   reviewed them and the prepared scripts. The script review (`runs/investigate/8-mvs/verify/script_review/REVIEW.md`) found ONE defect in
   the scorer `scripts/adequacy.py` (sha 23872d82...), and the reviewer of the second measurement met the same defect from the other side
@@ -1384,3 +1384,44 @@ twice the seed noise is 0.51 dB.
   median and the single-photo maps 4.24 %, the latter in-sample because their scale was fitted on these points; on the 4,900 pairs outside
   that fit 7.09 % and 3.26 %) · `verify/s5_sheet/sheet.py`. So the reference's own floor at textured pixels is about 1.6 %: the 2 % bar is
   tight against it, as noted before data.
+- **RESULT (filled 21:12 EST; fold leave4, one room, one stereo configuration; every figure below was computed after 20:56:29, when the job
+  ended): IN BETWEEN by the fixed rule.** Job `20261115-010651-9733c8`: exit 0, 344 of 344 geometric and photometric maps, **2,978
+  GPU-seconds** (49.6 minutes; 3.9 s per photo in the first pass, 5.3 s in the second), COLMAP 4.2.1, 640 x 359 maps.
+
+  | map set (344 training photos, against the all-photo build's depth, the trainer's way) | coverage | pooled median error | within 1 % | within 5 % |
+  |---|---|---|---|---|
+  | single-photo maps (known answer, same run: 0.997 / 2.95 % expected) | 0.9971 | **2.949 %** | 18.7 % | 70.2 % |
+  | **stereo, geometric maps (the rule's figures)** | **0.4736** | **2.603 %** | 23.6 % | 69.2 % |
+  | stereo where it has a value, single-photo elsewhere | 0.9987 | 2.912 % | 20.1 % | 69.1 % |
+
+  Coverage 0.4736 is above 0.40 and above 0.25; the error 2.603 % is above the 2 % bar and below the single-photo maps' 2.949 %: neither
+  ADEQUATE nor DEAD. The script as prepared (double count, 119,618 errors >= 2.0 = 0.143 % of the compared pixels) reads 0.4736 / 2.608 %:
+  IN BETWEEN as well, so amendment 1 did not decide the verdict. No infinite and no not-a-number cell in either stored file. By thirds:
+  rows top / middle / bottom 3.69 / 2.41 / 2.41 % at coverage 0.32 / 0.56 / 0.55; columns 2.60 / 2.42 / 2.87 % at 0.35 / 0.60 / 0.46.
+  Per photo: median of the medians 2.54 % (10th to 90th percentile 2.18 to 3.29 %).
+- **S1, the second measurement (other author, other code, never saw the prepared scripts):** coverage 0.473598 with the rule's index
+  (0.473591 with torch's own row index), exact pooled median 2.603 %: equal to the official figures to five digits (bounds set in advance:
+  0.002 and 0.1 points). Applied to the official stored file: the same, and 1,523 of 52,388,448 grid cells differ by one rounding step.
+  Its reviewer's own end-to-end code: every difference 0. In one step without the 294 x 518 grid: 0.4739 / 2.564 %. Wrong pairing
+  (photo i against the reference of photo i + 172): 36.4 %, fourteen times worse. Other figures of the stereo error: quartiles 1.07 % and
+  6.43 %, 90th percentile 17.0 %, 41.8 % of pixels within 2 % (the bar needs 50 %), signed median +0.93 % (stereo farther than the reference).
+- **S2, the reader on files COLMAP wrote:** two readers bit-equal on all 688 maps, shape 359 x 640.
+- **S3, against 426,690 true observations of sparse points in the 344 training photos** (a reference that was not trained with single-photo
+  depth guidance; points sit at textured pixels; the single-photo maps' scale was fitted on them): stereo has a value at 77.0 % of the
+  pairs. On the 327,764 pairs where all three have a value: **stereo 0.90 %** (signed -0.18 %; within 1 % 53.1 %, within 5 % 87.5 %),
+  **the rule's reference depth 1.55 %** (signed -0.51 %; 36.0 % / 80.8 %), **single-photo 4.11 %** (13.1 % / 57.2 %). Points seen by 10
+  photos or more: 0.84 / 1.46 / 3.96 %; points with reprojection error under 1 pixel: 0.75 / 1.32 / 3.81 %; the 3,959 pairs outside the
+  single-photo fit: 2.07 / 3.21 / 6.88 %. The reviewer's own parser gives the same three figures; shifting the read-out by a quarter of a
+  map pixel changes the stereo figure by less than 0.0001, so the maps are registered. So at textured pixels stereo is closer to the
+  triangulated points than the rule's reference is: there, the 2 % bar measured mostly the reference.
+- **S4, stereo against single-photo** where both have a value: median difference 4.22 %, signed +1.43 %.
+- **S5, the sheet, looked at** (`runs/investigate/8-mvs/verify/s5_sheet/geometric/sheet_1.png`, `sheet_2.png`; 8 photos by rule; white =
+  no value): stereo has values on furniture, clutter, shelves, the kitchen counter and the stair railing, and NONE on walls, ceiling, the
+  plain floor, the white door, cabinet fronts and the television screen (coverage of the 8: 22 to 64 %). Where it has values the layout
+  is the room's, and the error is blue (under about 3 %) inside surfaces and dark red (10 % or more) at silhouettes, chair legs and the
+  stair railing. The single-photo error is smooth and broad (whole walls and ceilings 5 to 10 % off). Per-photo medians on the sheet 2.2 to
+  3.2 %: the pictures and the numbers agree.
+- **S6, the first-pass (photometric, unfiltered) maps, description only:** coverage 0.988, pooled median 12.2 %; at the sparse points 1.38 %.
+- **What this is and is not.** It is one classical stereo method at one setting (640 wide, COLMAP defaults, 12 sources per photo), one
+  fold, one room, measured against a reference that is itself 1.5 % off at textured pixels. By the rule written before data the
+  reprojection test does not follow from this verdict; the hybrid route is neither opened nor closed.
