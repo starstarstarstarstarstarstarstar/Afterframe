@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-15 11:39 — X25 closed (no blank position in any showcase bundle); 90,000-step bundle built: crisper near the path, no better off it; next: part B's verdict.
+**Last updated:** 2026-11-15 12:13 — owner walked the 90,000-step bundle (smeared ceiling, streaks, needle spikes, holes); X26 clean-up running; X23's nine jobs cancelled, resubmit after X26.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -360,6 +360,24 @@ instead of inventing it, and a benchmark ("OffPath") plus a written report of wh
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
 
+## Current state (2026-11-15 12:13 — the OWNER WALKED the 90,000-step bundle and named what bothers them (smeared ceiling, streaks, thin needle spikes, holes, fog; worst looking down from near the ceiling); X26 (clean-up of matter the footage never constrained, no retraining) is DESIGNED (4c5b9cf) and its workflow is RUNNING; X23's nine remaining jobs are CANCELLED and must be resubmitted after X26; part B's score job is queued; NEXT = read the X26 workflow's hand-back, LOOK at its sheets, give the owner the links)
+- **Asked** (owner, about 11:55, after walking `owner_room4_all3_stock90k`): "it looks kinda cleaner"; "the ceiling needs to be cleaner and not smeared"; "there still alot of streaks and fogginess"; "the walk
+  breakdowns when I look down form the ceiling"; "what bother me the most is the smeared streaks and the thin needle spikes and the holes". Their four saved views: `runs/investigate/18-owner-views/poses.txt`.
+- **Seen at those views** (`runs/investigate/18-owner-views/owner_views_3bundles.png`, `owner_views_modes.png`, sent to the owner): the current-recipe bundle has fewer thin spikes and is softer and greyer; the
+  90,000-step stock bundle is crispest and has the most spikes around the ceiling lamps; the ceiling is a smear in all three. `&tidy=1` (key T) clears much of the ceiling smear at two of the four views;
+  `mode=clean` tears holes; `mode=honest` greys most of the picture. The viewer draws no haze of its own at default settings: the fog is the bundle's pieces.
+- **X26** (`docs/research/LOG.md` "## X26"; lane `runs/investigate/19-clean-export/`; workflow run `wf_574f9e37-2ae`, task `wj2253wzn`, dies with the session): arms R1 (drop pieces never drawn in a training
+  photo: 45.4 % of the 90,000-step bundle by its own evidence file), R2a / R2b (squeeze depth extent that every camera saw end-on). Order: known answers → gate on X24's A90 against its 150 held photos
+  (within 0.10 dB, no photo worse by 0.5 dB) → independent review → bundles `owner_room4_all3_stock90k_r1` and `..._clean` BESIDE the others → the owner's four views shot as walked
+  (`19-clean-export/sheets/owner_views_clean.png`). THEN, by me: LOOK and write what I see BEFORE any off-path number; the same filter on the leave4 fold's stock model scored off the path; links to the owner.
+  If the session died: read `19-clean-export/HANDBACK.md`, `known/known.json`, `gate/gate.json`, `review/REVIEW.md`; `scripts/showcase.sh` is ONE queue job (`--priority high`, not small).
+  Flat-surface census (measurement only): `19-clean-export/planes/planes.json`. Records pass on what was tried before: `runs/investigate/18-owner-views/levers_map.json`.
+- **X23 record 2: NINE JOBS CANCELLED at 12:11** (eight pages + snap; page leave4 B0 ran alone; page all3 B0 is from 11:01) so that X26's render jobs do not overlap the all3 pages' frame-rate reads. Resubmit when
+  X26's GPU work is done: `bash runs/investigate/13-viewer-parity/jobs/submit_rec2.sh shots`, then `snap`, then `score` when ten `shots/record2/*/*/shots.json` exist (`ORCH_NOTES.md`, last section).
+  No viewer screenshots and no small GPU jobs while an all3 page runs.
+- **X24 part B:** both trainings done (12:06:59); `x24_partb_score` (queue `20261115-170659-fed73f`) is queued at normal priority; then `bash runs/investigate/16-train-length/submit_x24.sh partb_known`,
+  `partb_verdict`. X19b's low-priority jobs follow.
+
 ## Current state (2026-11-15 11:39 — X25 CLOSED: no blank position in any showcase bundle (1,200 filmed frames and 1,197 midpoints each); the blank stretches belong to X24's two test models only; the 90,000-step showcase bundle is BUILT and was looked at in the viewer: a little crisper near the path, no better off it, so NO default advice before part B reads; record: `docs/research/LOG.md` "X25" (amendment 1, records 1 and 2, 4f9b4c7) and "X24 addendum"; NEXT = part B's verdict, then X23 record 2, then X19b)
 - **Asked** (owner): loop ticks "see progress and continue it" (last at 11:33). Standing: "no limit, keep going dont stop".
 - **X25** (`runs/investigate/17-blank-census/`; rule amended before any count, cd4cb2f): the first rule (neighbouring frames as the reference) failed its own known
@@ -411,40 +429,6 @@ only tester · static places first (moving scenes = measurement-only lane).
   `submit_full_b.sh verdict`, the full-resolution job (`fullres_b/fullres_job_b.sh`), the driver on `runs/rvv/full2_fr`, pictures. Note for its reading: X24
   says 30,000-step models at full size are undertrained; X19b compares recipes at 30,000 steps by design.
 - **Fast evaluator: on main** (bd28d33). **Kervyxa worker's database over quota since 14 Nov 06:15** (reported 08:53; not this project's doing; never touch the worker).
-- **Unchanged:** the three viewer links; the default is the owner's call. Not merged: `rvv-imp-reset` d9ca802 · `rvv-pilot-reset` 6506cb1 (never) ·
-  `viewer-parity` (1e37b7c) · `rvv-train-len` (2d734df).
-
-## Current state (2026-11-15 09:31 — X24 (training length) and X20 stage 2 (pre-screen) are QUEUED after their reviews and pre-data commits; X23's capture defect is explained and repaired (failed reads, not black renders), its independent review is running, the record is shot again only after an addendum; the fast evaluator is on main; X19b's block runs at low priority behind everything; record: `docs/research/LOG.md` "X24", "X20 stage 2", "X23" (bullet "Record run 1 is VOID"); NEXT = on each watcher: read, record, queue the next step)
-- **Asked** (owner): about 04:15 "no limit, keep going dont stop"; the hourly loop "see progress and continue it".
-- **Queue order** (priority, then submission): X24 `x24_a30`, `x24_a90`, `x24_a90s`, `x24_a30b` (normal, 09:29) → `x20s2_prescreen1` (normal, 09:30) →
-  `x24_score` (submitted by a watcher when the four are DONE) → X23's ten pages + snap → X19b's remaining jobs (low, ids `20261115-132549-*`). Small/high jobs of the X23 reviewer run beside.
-- **X24** (note d3baef1; second review OK): watcher `btpcuf83j` submits the ONE scoring job when the four trainings are DONE and reports its end. Then:
-  `bash runs/investigate/16-train-length/submit_x24.sh reading` (the label of record), `... sheet`, LOOK at `sheet/sheet.png`, record. LONGER HELPS → one more
-  showcase bundle BESIDE the others (copy of `runs/make/owner_room4/job_stock_showcase.sh` with the winning arm's training; new bundle name) and part B;
-  SMALL → part B (`partb_train`, `partb_score`, `partb_known`, `partb_verdict`); NOT THE LEVER → recorded. My prediction: A90 +0.6 dB, A90s +1.0, LONGER HELPS 0.60.
-  Decided before data: part B against stock seed 0 alone; the scoring job runs even if the cap refuses it (recorded as an overrun).
-- **X20 stage 2** (note acc5b84; lane reviews OK): watcher `bseysjteg` runs the note's step-2 checks when the pre-screen ends
-  (`/tmp/claude-1000/-home-star-Projects-Afterframe/b48ccdfb-2ceb-4793-9871-f68def444acb/scratchpad/x20s2_step2.py <job id>`). Admitted candidate →
-  `bash runs/investigate/15-depth-stage2/p/submit_stage2.sh score`, then `verdict`, LOOK at `score1/pic_off_{5,12,20}.png`. None admitted (my prediction, 97 %) →
-  X20 ends: record in `LOG.md` and `OFFPATH_CAUSES.md` section 8 item 2 with each candidate's strict within-2 % / 5 % against the doors.
-- **X23:** cause shown by an on/off experiment (60 of 60 reads): the splat library's sort holds a pixel-pack buffer while it waits on the GPU; a `readPixels`
-  in that window fails and returns zeros. The canvas was never black. Record 1 is void as a whole (stale sort order at its timing; its frame-rate reads failed
-  too). Repair on branch `viewer-parity` 1e37b7c (test hooks only) + driver `scripts/parity_shots2.mjs`: 210 real poses, 0 black, 0 failed, 210 of 210 late
-  reads identical. On screen after a camera jump: no black frames (0 of 720); the previous view's draw order shows for about 0.15 to 1.5 s.
-  Independent review OK (`review/REVIEW_FIX.md`); addendum 2 committed 4b872e5 BEFORE any picture of record 2. **Record 2 goes in right after X24's score
-  job is queued** (watcher `belyqt9ll` runs `submit_rec2.sh shots` and `snap` then; the first submission of 09:43 was cancelled while pending so that X24's
-  score does not wait behind ten pages: `runs/investigate/13-viewer-parity/ORCH_NOTES.md`, last section). If the watcher is gone: submit both by hand once
-  `x24_score` is in the queue. The same watcher submits
-  `submit_rec2.sh score` when all ten `shots/record2/*/*/shots.json` exist and prints the gates' pass list. Then, in this order: `score_record2/gates.json`
-  (`fail` empty), check the queue records for a small job overlapping an all3 page (criterion (d)), `verdict.json`, LOOK at `sheet_<arm>.png` and write
-  criterion (e) BEFORE naming an arm, the snap score in `snap2/`; record; `bash runs/investigate/13-viewer-parity/jobs/serve_lane.sh stop` at the very end
-  (lane server 5397, never 5391). A page killed at its timeout: move its folder aside, log it, shoot that page once more (addendum 2).
-  My prediction: B0 against the gsplat render 35 dB, G 0.3 dB; PARITY HOLDS 0.40, neither 0.45, VIEWER LOSES 0.15.
-- **X19b:** route check passed (`known2c`: KNOWN ANSWERS PASS, 0 dB); the one-seed pair is NOT read. Watcher `bke8cfuc5` reports the end of the block; then
-  `submit_full_b.sh verdict`, the full-resolution job (`fullres_b/fullres_job_b.sh`), the driver on `runs/rvv/full2_fr`, pictures.
-- **Fast evaluator: on main** (bd28d33; `.pq/pq-20261113-rvv/steps/FAST.landed.md`): `SCORE_JOBS=2 REUSE_NULLS=<scored fold's score folder> tools/rvv_baseline.sh ...`.
-- **LOOK, not this project's doing:** the Kervyxa production worker's database refuses every query ("exceeded the quota", Neon) since 2026-11-14 06:15 EST;
-  the status script's "lower this project's load" line is about that. Reported to the owner 08:53; never touch the worker.
 - **Unchanged:** the three viewer links; the default is the owner's call. Not merged: `rvv-imp-reset` d9ca802 · `rvv-pilot-reset` 6506cb1 (never) ·
   `viewer-parity` (1e37b7c) · `rvv-train-len` (2d734df).
 
