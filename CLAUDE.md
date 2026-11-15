@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-15 09:31 — X24 trainings and the X20 stage-2 pre-screen queued; X23 capture repaired, review running; fast evaluator on main; X19b at low priority; next: read each watcher, X23 addendum and re-shoot.
+**Last updated:** 2026-11-15 09:43 — X23 record 2 queued after addendum 2 (capture repaired, review OK); X24 trainings running; X20 stage-2 pre-screen queued; X19b at low priority; next: read each watcher in turn.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -377,10 +377,13 @@ only tester · static places first (moving scenes = measurement-only lane).
   in that window fails and returns zeros. The canvas was never black. Record 1 is void as a whole (stale sort order at its timing; its frame-rate reads failed
   too). Repair on branch `viewer-parity` 1e37b7c (test hooks only) + driver `scripts/parity_shots2.mjs`: 210 real poses, 0 black, 0 failed, 210 of 210 late
   reads identical. On screen after a camera jump: no black frames (0 of 720); the previous view's draw order shows for about 0.15 to 1.5 s.
-  Workflow `we1uhfgbm`: review running (`review/REVIEW_FIX.md`). When OK: addendum into `LOG.md` (X23) BEFORE any shot: cause, repaired rule, the gates
-  (KA4b at every pose, CAPTURE), fps from `benchSafe`, the snap retaken (`snap2`), what was already seen (record 1's alignment gate printed PSNR(B0, R_ply)
-  32.7 to 34.6 dB at 13 views, themselves void). Then `bash runs/investigate/13-viewer-parity/jobs/submit_rec2.sh shots` (ten page jobs, normal priority),
-  `snap`, `score`; read `score_record2/`; LOOK at the sheets and write criterion (e) before naming an arm; `jobs/serve_lane.sh stop` at the very end (5397, never 5391).
+  Independent review OK (`review/REVIEW_FIX.md`); addendum 2 committed 4b872e5 BEFORE any picture of record 2. **Record 2 is QUEUED** (09:43): ten page jobs
+  `v2_rec_<page>_<arm>` + `v2_rec_snap` (ids `20261115-144305-*`, normal priority, behind X24 and the pre-screen). Watcher `b4tue7cpj` submits
+  `submit_rec2.sh score` when all ten `shots/record2/*/*/shots.json` exist and prints the gates' pass list. Then, in this order: `score_record2/gates.json`
+  (`fail` empty), check the queue records for a small job overlapping an all3 page (criterion (d)), `verdict.json`, LOOK at `sheet_<arm>.png` and write
+  criterion (e) BEFORE naming an arm, the snap score in `snap2/`; record; `bash runs/investigate/13-viewer-parity/jobs/serve_lane.sh stop` at the very end
+  (lane server 5397, never 5391). A page killed at its timeout: move its folder aside, log it, shoot that page once more (addendum 2).
+  My prediction: B0 against the gsplat render 35 dB, G 0.3 dB; PARITY HOLDS 0.40, neither 0.45, VIEWER LOSES 0.15.
 - **X19b:** route check passed (`known2c`: KNOWN ANSWERS PASS, 0 dB); the one-seed pair is NOT read. Watcher `bke8cfuc5` reports the end of the block; then
   `submit_full_b.sh verdict`, the full-resolution job (`fullres_b/fullres_job_b.sh`), the driver on `runs/rvv/full2_fr`, pictures.
 - **Fast evaluator: on main** (bd28d33; `.pq/pq-20261113-rvv/steps/FAST.landed.md`): `SCORE_JOBS=2 REUSE_NULLS=<scored fold's score folder> tools/rvv_baseline.sh ...`.
@@ -414,38 +417,6 @@ only tester · static places first (moving scenes = measurement-only lane).
   stage 2 has C1 ready (plane fill poor), C2 inference done, the pre-screen tool in progress.
 - **Unchanged:** the three viewer links (`?bundle=owner_room4_all3` default, `_stock`, `_range`); the default is the owner's call. Not merged: `rvv-imp-reset`
   d9ca802 · `rvv-pilot-reset` 6506cb1 (never) · `viewer-parity` · `rvv-train-len`.
-
-## Current state (2026-11-15 07:04 — X20 stage 1 (depth curve) READ: gate OPEN; X21 READ: the footage ceiling holds on frames never trained on (+14.4 dB raw); X23 (viewer parity) is RUNNING in the queue; X20 stage 2 and X24 (training length at the showcase setting) are being prepared by workflows; X19b and the fast path are in their second reviews; record: `docs/research/LOG.md` "X20 stage 1 result", "X21 result", "X23"; NEXT = read X23 when its watcher reports, launch X19b once its second review says OK)
-- **Asked** (owner): about 04:15 "no limit, keep going dont stop"; the hourly loop "see progress and continue it".
-- **X20 stage 1** (ce34835; leave4, X18's 25 off-path views, the oracle depth made wrong on purpose; 0.20 GPU-hours): real photo pixels keep +1.5 dB
-  colour-fitted with a smooth depth error up to 2 % (+1.56 [+0.99, +2.13]) or the oracle on three quarters of the picture (+1.51 [+0.84, +2.14]); under the
-  pass mark at half of the picture and at 4 %; pixel-level noise fails on the look. Pass profile: 85 % of pixels within 2 % of the oracle's depth, or 68 %
-  within 2 % with 99 % within 5 %; on disk: 38 to 50 % within 2 %.
-- **X21** (d9f05b5; all gates pass, three pictures looked at): every second frame of the left-out clip added, scored on its other frames: +14.4 dB raw /
-  +12.0 colour-fitted on observed pixels [+10.3, +13.7]; the training-set premium is 0.24 to 0.34 dB; the old "+13.2" sentences in `OFFPATH_CAUSES.md` are
-  replaced. **Side reading:** 100 more photos at a fixed 30,000 steps cost 0.58 dB [0.44, 0.74] on the other clips' filmed path. The showcase builds have
-  1,200 photos at 30,000 steps (25 passes per photo; folds 87) and training length was never varied: that is X24.
-- **X23 viewer parity** (note 351843b, second review OK): jobs `v1_rec_refs`, `v1_rec_shots`, `v1_rec_snap` queued 07:01; a watcher queues `v1_rec_score`
-  when refs and shots are done. Then: `runs/investigate/13-viewer-parity/score_record/gates.json` (`fail` must be empty), `verdict.json`, LOOK at
-  `sheet_<arm>.png` and write criterion (e) BEFORE naming an arm, `snap/score_record.json`; record; `bash runs/investigate/13-viewer-parity/jobs/serve_lane.sh stop`
-  (lane server on 5397, node pid 1857767; never 5391). An arm becomes the default only on the owner's word.
-- **X20 stage 2** (workflow `wqlfif922`, `runs/investigate/15-depth-stage2/`; fixed before data in the workflow's brief): candidates C0 (the fold model's own
-  depth at its training cameras, median vote), C1 (stereo cleaned + planes), C2 (stereo + posed MapAnything), C3 (C1 then C0); pre-screen at the 25 off-path
-  cameras, depth only, missing = not within: door 1 within-2 % >= 0.8525; door 2 within-2 % >= 0.6840 AND within-5 % >= 0.9864 (door 2 widens the stage-1
-  note's sentence; the note says so); only admitted candidates are scored. When it ends: read hand-backs and reviews, add my prediction, commit
-  `PREDATA_NOTE.md`, `bash runs/investigate/15-depth-stage2/p/submit_stage2.sh prescreen`, then `score`. Owner's figure: `runs/investigate/13-depth/figure/x20_curve.png`.
-- **X24 training length** (workflow `wfpwss8uu`, `runs/investigate/16-train-length/`; design fixed in the brief): stock, full size, 1,050 of the 1,200 photos
-  (every 8th held out), arms 30,000 steps, 90,000 same schedule, 90,000 with the schedule stretched x3 (new flag on branch `rvv-train-len`, worktree
-  `.pq/wt/train-len`, not merged), a second seed of 30,000. LONGER HELPS = +0.5 dB whole-picture PSNR on the 150 held-out frames, interval above 0, more
-  than twice the seed pair, LPIPS and SSIM not worse; NOT THE LEVER = both under +0.2. Then one more showcase bundle BESIDE the others; part B (fold
-  leave4, frozen evaluator) reads what longer training does off the path. When it ends: add my prediction, commit the note, `submit_x24.sh a30`, `a90`, `a90s`, `a30b`.
-- **X19b** (workflow `wozb3kxjp`; fix round done 06:45, second review running): once OK: add my prediction, commit `runs/investigate/14-recipe-fullsize-b/PREDATA_NOTE.md`
-  into `LOG.md`, `bash runs/investigate/14-recipe-fullsize-b/submit_full_b.sh t1`, check it, then `rest`; close with `known2c`, `verdict`, the
-  full-resolution score. Its photo-set check failed by its letter on 1 of 48 frames (0.1013 against 0.1 px); the set was accepted on a second tool's
-  reading (0.036 px): a decision, not a pass. If X24's note is ready before `rest` is submitted, queue X24's trainings first (they are shorter).
-- **Fast path** (workflow `w1gj2ners`, branch `rvv-eval-fast`): second fix round; then the full-fold proof job from `RD/steps/FAST.fix.handback.md`; merge only after it.
-- **Unchanged:** both showcase bundles are in the viewer (`?bundle=owner_room4_all3` the default, `?bundle=owner_room4_all3_stock`, and the range band
-  `?bundle=owner_room4_all3_range`); the default is the owner's call. Not merged: `rvv-imp-reset` d9ca802 · `rvv-pilot-reset` 6506cb1 (never) · `rvv-eval-fast` · `viewer-parity`.
 
 ## Run it
 ```bash
@@ -511,6 +482,8 @@ Rebuild steps and every version: `docs/PINS.md`.
 - **Merging depth from many photos** (added 2026-11-15): never take "the nearest supported points" of a merged cloud: it reads the near tail (stereo 1.6 % too near, single-photo 13 %). Take a median over photos, one vote per photo (`runs/investigate/11-stereo-reproj/scripts/stereo_lib.py`, `MedianSurface`). Neighbouring video frames agree with each other, errors included: "5 photos agree" is not confirmation.
 - **A known answer must test the tool, not the method** (added 2026-11-15): write each check so that only a tool error can fail it (a photo through its OWN depth returns the photo), and keep method-quality readings beside it without a pass mark of your own.
 - **Never pair a fold scene with the full-size photo folder** (added 2026-11-15, X19): `prepared_full` went through its own undistortion canvas, so its camera is 0.157 % shorter in focal length and 0.5 px off in centre against twice the benchmark camera. The trainer silently doubles the fold's camera. Use a photo set built at exactly twice the benchmark camera (`prepared_full2x`, X19b); the showcase builds (scene = `prepared_full` with its own cameras) are fine.
+- **Reading a WebGL canvas while a library reads back asynchronously** (added 2026-11-15, X23): three.js keeps a PIXEL_PACK buffer bound while it awaits a GPU fence (Spark's sort uses it); a `gl.readPixels` into an array in that window fails with error 1282 and returns ZEROS, so a black screenshot or an absurd frame rate (16,129 fps) is a failed read, not a black render. Unbind the pack buffer before reading, check `gl.getError()`, and wait for the library's own "sort settled" state, not a fixed delay (`runs/investigate/13-viewer-parity/scripts/parity_shots2.mjs`).
+- **Give a capture or scoring tool a known answer at the SIZE of the real data** (added 2026-11-15, X23): the black read was 0 of 32 on the tiny fixtures and 19 to 86 per page on the real bundles; timing-dependent defects hide on small scenes.
 - **Score the photo itself through a scoring route before trusting the route** (added 2026-11-15, X19): the full-size photo reduced 2 x 2 reads only 35 dB against the benchmark-size photo, so the evaluator's `x2` arm form caps on-path scores and halves on-path differences. For full-size models use `runs/investigate/12-recipe-fullsize/fullres/` (full-resolution on-path score, reviewed).
 
 ## Go deeper
