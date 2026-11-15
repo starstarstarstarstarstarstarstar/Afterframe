@@ -1134,3 +1134,149 @@ twice the seed noise is 0.51 dB.
   passed in the worktree, `tsc` clean, import and refusal smokes passed, seals unchanged). The same browser check against the owner's
   live viewer after the merge: 28 of 28. Not run with the real repaint service: at reliability 0 nothing changed, and in the band the
   picture is now exactly the one without the switch (0 of 255).
+
+## G2c. A repaint gate that reads the picture, not the camera position (loop iteration after G2b; design `DESIGN_G2C.md` 18:20 to 18:21 with Amendment 1, before any predictor value; fitted 18:23; viewer gate on a branch; real-service check 18:32 to 18:34; recorded 18:45; NOT merged; one room, one fold, one seed; label "plausible, unverified")
+
+- **Question.** G2b: the repaint helps where the guess picture is poor and hurts where it is good, and the reliability value (camera
+  position only) cannot tell which. Is there a quantity the viewer can compute WITHOUT a photo that tells, and does a gate on it beat
+  today's rule (always repaint where the reliability is 0) on time blocks it was not fitted on?
+- **Design and rule, before data** (`.pq/pq-20261114-guess/DESIGN_G2C.md`: first clock read of the step 18:19:56, Amendment 1 18:21:28,
+  fitting script 18:23:17, first result file 18:23:48; the design is not in git, so only file times show the order). Fold leave4, the
+  199 test views with r = 0 (175 off-path in 6 time blocks, 24 gap in 3), pictures and scores already on disk: no render, no score, no
+  GPU. Quantities: **q1 = mean |P - G|** over the 8-bit colours, of 255 (how much the repaint changes the guess picture; primary) ·
+  q2 = mean |G - F| (how far the guess picture is from the faithful one) · kappa (camera position only; the baseline) · a null, q1
+  shuffled among the views. Gate "repaint if q >= t", t chosen on the OTHER time blocks and applied to the held-out one; paired block
+  bootstrap over the 9 blocks. Rule: build the gate only if it beats today (raw PSNR interval above 0, LPIPS and colour-fitted PSNR not
+  wholly worse) AND beats "never repaint" (Amendment 1: otherwise a gate could pass by learning to withhold almost always) AND the
+  null does not win.
+- **Known answers.** K1 the two score roots agree at the 24 gap views (largest gap 0.00000 dB). K2 the stored G2 aggregates come out
+  again (+0.0693 dB raw, +0.4190 dB colour-fitted, LPIPS -0.0063). K3 the fitting code: given the true effect as the quantity it
+  reaches the oracle's +0.266 dB; given the shuffled q1 its gain over the better simple rule is -0.111 dB [-0.164, -0.051]. K4 FAILED
+  (my marked share against the stored one: mean gap 0.0259, limit 0.01): by Amendment 1 the marked share was dropped as a quantity
+  and nothing rests on it.
+- **Result** (`runs/guess/owner_room4/g2c_gate/verdict.txt`; 199 views; mean of paired differences against TODAY, block bootstrap 95 %):
+
+  | rule where r = 0 | raw PSNR | colour-fitted PSNR | LPIPS (lower is better) |
+  |---|---|---|---|
+  | never repaint | +0.092 dB [-0.164, +0.583] | -0.326 dB [-0.592, +0.071] | +0.0039 [-0.0040, +0.0111] |
+  | **gate on q1**, out of sample | **+0.245 dB [+0.051, +0.640]** | +0.014 dB [-0.121, +0.229] | -0.0000 [-0.0037, +0.0048] |
+  | gate on q2, out of sample | +0.244 dB [+0.052, +0.641] | +0.069 dB [-0.010, +0.255] | +0.0010 [-0.0023, +0.0054] |
+  | gate on kappa, out of sample | +0.122 dB [-0.083, +0.507] | -0.164 dB [-0.341, +0.124] | +0.0045 [-0.0004, +0.0096] |
+  | oracle (per view the better of the two) | +0.266 dB [+0.076, +0.657] | +0.046 dB [-0.043, +0.235] | -0.0005 [-0.0039, +0.0040] |
+
+  The gate on q1 against "never repaint": +0.153 dB [+0.042, +0.241] raw, +0.340 dB [+0.076, +0.595] colour-fitted, LPIPS -0.0039
+  [-0.0098, +0.0027]. The repaint is closer to the photo than the guess picture at 122 of 199 views (off-path 122 of 175, gap 0 of
+  24). q1 at the gap views 4.29 to 5.02 of 255 (median 4.78), at the off-path views 4.96 to 12.52 (median 10.13); a resize alone
+  gives 0.15 to 0.19. Spearman of q1 with the repaint's effect +0.744, area under the curve 0.943 (q2 0.850, kappa 0.608). The gate
+  withholds the repaint at 84 of 199 views (24 of 24 gap, 60 of 175 off-path); its line is 6.79 in 7 of the 9 fits (6.76 and 8.50 in
+  the other two) and 6.791 on all views. **The rule fired: build the gate "where r = 0, show the repaint only if it changes the
+  picture by at least 6.79 of 255".**
+- **Predictions:** 10 of 13 inside. Outside: the Spearman (+0.744 against +0.2 to +0.6) and the area under the curve (0.943 against
+  0.60 to 0.80), both better than I predicted, and the oracle's ceiling (+0.266 dB against +0.5 to +1.0): there is less to win here
+  than I thought, and the gate takes nearly all of it.
+- **What the gain is made of** (post hoc, `g2c_gate/robust.txt`). The 24 gap views, all withheld: the repaint there is 1.485 dB worse
+  in raw PSNR (LPIPS +0.0094) than a guess picture that already scores 28.32 dB. The 60 off-path views withheld: raw -0.219 dB but
+  colour-fitted +0.215 dB and LPIPS -0.0036 (guess picture 21.44 dB): there the gate gives up a small perceptual gain for a raw
+  one. The 115 off-path views where the repaint is shown: +0.264 dB raw, +0.589 dB colour-fitted, LPIPS -0.0067 (guess picture
+  15.59 dB). **On the 175 off-path views ALONE the gate is not better than today:** +0.075 dB [-0.002, +0.229] raw, -0.074 dB
+  [-0.200, +0.004] colour-fitted, LPIPS +0.0012 [-0.0022, +0.0067]. q1 tells "closer in raw PSNR" (0.943) and "closer in
+  colour-fitted PSNR" (0.881) and does NOT tell "closer in LPIPS" (0.528). Spearman of q1 with the guess picture's own PSNR -0.760:
+  a large change goes with a poor picture, the mechanism the design expected.
+- **Attempts to break it** (post hoc). 20 bootstrap seeds: lower bound +0.043 to +0.052, above 0 in all 20. Each time block left
+  out of the evaluation: +0.139 to +0.307. A fixed line anywhere from 6.5 to 9.0 gives +0.24 to +0.26 in sample; 5.0 gives +0.172,
+  5.5 +0.214. Independent review (`.pq/pq-20261114-guess/steps/REVIEW_G2C.md`, PASS-WITH-FIXES): q1 recomputed from the picture
+  files at 30 views, identical; the show flags identical; fitted without the held-out block AND its neighbours +0.239 dB [+0.042,
+  +0.644]; off-path views split in halves, fitted on one half and tested on the other, +0.049 [-0.016, +0.129] and +0.112 [0.000,
+  +0.593], pooled +0.080 [+0.003, +0.229] with colour-fitted -0.069 [-0.173, -0.000]. Its judgement: defensible because the pre-set
+  rule fired and the gate is cheap and reversible, and a narrow win made mostly of the 24 gap views.
+- **Pictures looked at** (`runs/guess/owner_room4/g2c_gate/sheet_gate.jpg`, chosen by rule: the three lowest and the three highest
+  q1). Lowest (gap views at the kitchen island): all four pictures look alike and the repaint is 3.1 to 3.2 dB below the guess
+  picture: withheld, and the eye agrees. Highest (off-path): the guess picture is a smear, the repaint is a clean room that is not
+  this room (a purple table, another floor) and scores +0.21 to +0.26 dB higher: shown. The number rewards "less smeared", not "true".
+- **The gate in the viewer, on a branch, NOT merged** (`guess-repaint-gate` 3cf703f, `viewer/src/guess.ts`, 47 lines added, 8
+  removed). The request is made as before; the answer is shown only if its mean change against the posted picture is at least 6.79;
+  otherwise the guess model stays and the readout says "AI repaint not shown: it would change this picture by only X of 255 (shown
+  from 6.79 up; showing the guess model)". `&repaint_min=X` moves the line (0 = no gate); `&repaint=band` is untouched. `tsc` clean.
+  Browser check `.pq/pq-20261114-guess/steps/G2C_scratch/t_g2c.mjs` (real bundles, the service's fake modes): 6 of 20 on the viewer
+  before the change, 20 of 20 on the branch (a fake that inverts the picture reads 115.9, a resize alone 0.448). Review: no viewer
+  defect; two small notes open (after a withheld answer, keys R or G off and on do not ask again; `repaint_min` of -1 or Infinity
+  silently means 6.79).
+- **Real service, real viewer** (predictions `.pq/pq-20261114-guess/steps/G2C_real_predictions.md` at 18:32:22, before the service
+  was started; one queue job, 71 s, peak 10,442 MiB; results and screenshots `steps/G2C_scratch/real/`). Start bundle at the
+  couch view 12.12 -> shown (predicted 8.5 to 12.5: inside) · start bundle beside frame_00440 5.47 -> withheld (predicted 4.0 to 5.6:
+  inside) · taught bundle at the couch view 6.48 -> withheld (predicted 4.0 to 5.6: OUTSIDE, on the predicted side of the line)
+  · taught bundle beside frame_00440 5.75 -> withheld (just outside) · the fifth view was my probe's fault (it landed inside the
+  band, so no request was made). The stop fixed beforehand (the first two on the wrong side of the line) did not fire.
+- **Why it is not merged: the browser does not read what the batch route reads.** At the same pose and model the batch route (G6,
+  `teach/g6/result.json`, the view itself) gave 10.42 and 4.74; the browser gives 12.12 and 6.48: +1.70 and +1.74 of 255.
+  Both routes compare lossless pictures at the service's work size, so the difference is most likely in the picture the browser
+  draws (its own renderer against the trainer's): read from the code, not tested. The line 6.79 was fitted in the batch route's
+  units. Taken into the browser as it is, it sits near 5.1 in batch units, and the views it exists for (gap views: 4.29 to 5.02
+  in batch units, so about 6.0 to 6.7 in the browser) would stay below it by less than 0.1 at the top of their range (still withheld, with no margin left). Two pairs at one pose are not a
+  conversion. Correction to the prediction file: it called 10.42 and 4.74 "the mean over nine poses"; they are the values at the
+  view itself (the nine other poses average 10.00 and 5.26).
+- **At the owner's couch view the picture and the gate disagree.** On the taught bundle the gate withholds the repaint there
+  (6.48); with the gate off (`&repaint_min=0`; `real/V2.png` and `real/V2all.png` looked at side by side) the repaint is the crisper
+  picture: cleaner cushions, a straighter table edge. No photo exists there, so neither is known to be closer to the room. The
+  taught model was trained on repaints, so a fresh repaint changes it little for a reason that has nothing to do with being right
+  (the design's section 8 said this could happen). The fold has no taught model, so nothing here tests the gate on one.
+- **Decision.** The gate does what the rule asked on the fold, the review reproduces it and the viewer code does what it says. It is
+  NOT merged: its line is in the wrong units for the browser. The viewer on main is unchanged (repaint only where r = 0). GPU: 71 s
+  for the real-service check, everything else on the CPU; the run has used 8,610 of 10,800 s.
+- **Next.** Put the line in the browser's units: the same views through both routes (about a dozen poses from just outside the band
+  to far away, the start and the taught bundle), with the conversion rule and the scatter that would forbid a conversion fixed
+  before the data; then merge with the converted line, or drop the gate.
+
+## G2d. The gate's line in the browser's own units (loop iteration after G2c; design `DESIGN_G2D.md` 18:56, two amendments by 18:58, all before any value; one real-service session 19:00 to 19:03; recorded 19:08; NOT merged by the pre-set rule: the small-window check failed; label "plausible, unverified")
+
+- **Question.** G2c's gate was held back because at one view the browser read about 1.7 of 255 more than the batch route. What browser
+  reading corresponds to the fold's line 6.791, is the correspondence tight enough to carry the gate, and does the reading depend on
+  the size of the window?
+- **Design and rule, before data** (`.pq/pq-20261114-guess/DESIGN_G2D.md`, 18:56:45; amendments 18:57:14 and 18:58:06 on the camera
+  check only; not in git, so file times show the order). One session of the real repaint service; the batch side is what G6 and the
+  fold already stored. Four parts: **K** six stored G6 renders through the service · **A** 40 of the fold's own pictures (all 24 gap
+  views, 16 off-path) through the service · **B** the browser at G6's 30 check stations on the start and the taught bundle, window
+  1280 x 720 · **S** 12 of those stations at 1024, 1920 and 2560 wide. Rule: merge with the converted line only if K holds, A's
+  residual SD is at most 0.30, B has at least 40 pairs with a residual SD of at most 0.59 (a third of the room between the line and
+  the highest gap view) and each bundle's mean residual within 0.40, AND at each other window size the mean |difference| to 1280 x 720
+  is at most 0.30. Written at the same time, before any value, prompted by G2c's couch observation and so post hoc with respect to
+  G2c: **the gate may withhold only where kappa <= 0.373**, the largest kappa among the 199 fold views it was fitted and tested on;
+  beyond that the viewer keeps today's rule (the couch view, 0.697, lies beyond).
+- **Known answers.** Every station camera has no roll (rebuilt from its yaw and pitch to 3e-15; from the four-decimal text the viewer
+  receives to 2.2e-04). The service gives the stored value at all six renders (0.00000 apart) and the stored repaint itself
+  (0.00000): the service IS the batch route, and it is deterministic. My own reading from the saved files equals the viewer's
+  (0.00000). Every posted picture shows the stored view (lowest thumbnail correlation 0.868; none dropped). The probe
+  was run against the stand-in service first (no GPU).
+- **Result** (`runs/guess/owner_room4/g2d_calib/verdict.txt`).
+  - **A:** the fold's pictures through the service give the stored q1 (brought back to 957 x 537: within 0.0000; on the service's own grid
+    -0.0031 on average, residual SD 0.0037). Batch units and service units are the same; the line there is 6.788.
+  - **B:** 56 pairs, 28 per bundle (4 of the 60 stand on the filmed path, where no repaint is asked for). Browser minus stored:
+    mean +0.931 (SD 0.516, -1.07 to +2.03); start +0.942, taught +0.920; around the couch view +1.26 / +1.30,
+    at the two step-back views +0.88 / +0.70 and +0.65 / +0.72. Least squares w = 0.557 + 1.063 b, residual SD 0.503
+    (limit 0.59), mean residuals -0.066 and +0.066: holds. **Line in the browser's units: 7.77.** 55 of 56 pairs fall on the
+    same side of the two lines.
+  - **S:** 11 stations with a reading (the twelfth stands on the path). Against 1280 x 720: 1920 wide -0.052 (mean |difference|
+    0.137), 2560 wide +0.102 (0.164): inside the bound. **1024 wide +0.539 (0.539): outside.** At a
+    window of 1024 x 576 the viewer posts the picture as drawn; at larger windows it posts an area average, and the repaint changes
+    the averaged picture less.
+  - **Rule: step 4 fails alone -> NOT merged.** By the bound I set, one line does not hold for every window.
+- **Predictions:** 11 of 17 inside. Outside: the service's grid adds nothing (-0.003 against 0.0 to +0.5); the browser's offset is smaller
+  than I thought (+0.93 against +1.2 to +2.2, so the line is 7.77, not 8.0 to 9.3); the reading does not keep falling as the window
+  grows (-0.05 at 1920 against -1.0 to -0.1). The one view I had extrapolated from, the couch, sits near the top of the offsets (+1.69 and +1.74; the largest of all is +2.03, taught bundle at v1_side_m; the mean is +0.93).
+- **Post hoc, no rule attached** (`g2d_calib/posthoc.txt`). No station changes side of the line 7.77 at any window size (0 of 11 at each
+  of the three). The 26 pairs at or below the highest gap view (5.02) read 4.53 to 6.95 in the browser (room to the line 0.82); the
+  10 pairs at 8.0 or more read 8.88 to 12.29. The offset grows with the distance from the filmed path: inside the gate's scope
+  (kappa <= 0.373, 42 pairs) +0.723 and the line would be 7.42 (residual SD 0.383); beyond it (14 pairs) +1.554. G2c's two couch
+  readings repeat (12.11 and 6.47 against 12.12 and 6.48). So the bound of step 4 was tighter than the decision needs; I may not
+  loosen it after the number, and the gate stays unmerged in this step.
+- **Pictures looked at** (`g2d_calib/sheet_crops.png`: the stored batch render beside what the browser posted at 1024, 1280 and 2560
+  wide, 1:1 centre crops, four stations). The same view each time. The browser's picture is softer and a little brighter, and framed
+  a few pixels differently; a smear is a smear in both; the three window sizes look alike to the eye. That agrees with the numbers:
+  another renderer, not another view.
+- **What stands.** The cause of G2c's mismatch is measured: the service equals the batch tool exactly and the browser's own picture is
+  what differs. The line in the browser's units is 7.77. The gate branch is unchanged (`guess-repaint-gate` 3cf703f; it has no scope by
+  kappa yet). The viewer on main is unchanged. GPU: 178 s (one service job, peak 10,446 MiB); the run has used 8,788 of 10,800 s.
+- **Next.** One last step for the gate, then the close-out: a confirmation on readings not yet taken, judged on DECISIONS (the side of
+  the line), written before the data: the taught bundle, window sizes not yet measured, the stations not used in part S; the gate's
+  domain = kappa <= 0.373 and a drawing buffer at least 1.25 times the service's work size. Then merge with the line 7.77 and that
+  domain, or drop the gate.
