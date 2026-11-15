@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-15 01:39 — X19 launched and running in the queue (current recipe against stock at full size, three folds; route-check known answers pass, no full-size score read; end about 06:40); next: close it with `submit_full.sh known1c` then `verdict`.
+**Last updated:** 2026-11-15 04:35 — X19 trainings done, scoring of record running (end about 06:10); a defect of the full-size scoring route found before any score of record (LOG "X19", last bullet); three workflow lanes running; next: `submit_full.sh verdict`, then the full-resolution on-path score.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -359,6 +359,21 @@ pipeline (video → scene bundle), a browser viewer that shows what was never fi
 instead of inventing it, and a benchmark ("OffPath") plus a written report of what failed.
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
+
+## Current state (2026-11-15 04:35 — X19: trainings DONE, scoring of record running (end about 06:10); a DEFECT of the full-size scoring route was found BEFORE any score of record: a perfect full-size model reads only about 35 dB on the path through `x2`; a full-resolution on-path scorer and two more lanes are being built by workflows; record: `docs/research/LOG.md` "X19", last bullet (5c8eff6); NEXT = when scoring is done: `submit_full.sh verdict`, then the full-resolution score, both read by the same driver)
+- **Asked** (owner, about 04:15 and 04:20): "no limit, keep going dont stop" and "have we learned anything?".
+- **Pointer** (leave4, seed 0, route-check root; one seed, NOT a verdict): recipe minus stock +0.57 dB off the path, -0.38 dB on it, -0.72 dB at gap views
+  (`runs/investigate/12-recipe-fullsize/pointer_full1c/pointer.py`). The note forbids stopping on this pair, not reading it; all jobs run on.
+- **Defect:** the full-size photo reduced 2 x 2 reads 34.9 dB against the benchmark-size photo of the same frame (11 on-path views; an offset of one
+  full-size pixel explains part: 34.3 to 36.4 dB on 6 photos). Both full-size arms read 2.4 to 2.7 dB below their benchmark-size counterparts on the
+  path, so on-path differences at full size are compressed (0.38 dB printed, about 1 dB if the errors add). `runs/investigate/12-recipe-fullsize/route_ceiling/`.
+- **Declared before any full-resolution score** (5c8eff6): the readings stay by the letter; a supplementary on-path score at full resolution (root
+  `runs/rvv/full1_fr`, same driver, same rule, known answers K1 to K3); the stock showcase is built in every case, as a second bundle.
+- **Running (workflows of this session; they die with it, their files stay):** `w9946l1ag` full-resolution scorer + photo-offset measurement +
+  independent review (`runs/investigate/12-recipe-fullsize/fullres/HANDBACK.md`, `route_ceiling/OFFSET.md`) · `weduuotch` design panel for the next
+  experiments (`runs/investigate/13-next/proposals/`) · `w1gj2ners` fast-path fixes on `rvv-eval-fast` + re-review (`RD/steps/FAST.fix.handback.md`; no merge).
+- **To close X19:** the steps of the block below, plus: after `verdict`, submit the full-resolution job (line in `fullres/HANDBACK.md`, only if its
+  review says OK), run the driver on `runs/rvv/full1_fr`, report both readings side by side; submit the showcase build; pictures; records.
 
 ## Current state (2026-11-15 01:39 — X19 is LAUNCHED and runs detached in the GPU queue: current recipe against stock at FULL size (1914 x 1074) on the three folds, 10 trainings + 4 scoring jobs, expected end about 06:40 (re-projected 02:21); NO full-size score is read yet; route-check known answers PASS at 0 dB; record: `docs/research/LOG.md` "X19" (pre-data note 4929e83); NEXT = close it by the readings fixed there: `bash runs/investigate/12-recipe-fullsize/submit_full.sh status`, then `known1c`, then `verdict`)
 - **Asked** (owner, 15 November about 01:00, after the X18 report): "i want you to continue, dont stop" plus an hourly loop in the session (cron `7 * * * *`, "see
