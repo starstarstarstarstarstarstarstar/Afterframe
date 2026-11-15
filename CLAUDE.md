@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-15 12:51 — part B read (longer training costs off the path); X26 gated and reviewed, cleaned bundles exporting, off-path check running; look at the pictures before the numbers.
+**Last updated:** 2026-11-15 13:25 — clean-up looked at (spikes shorter, smear unchanged); the scorer draws matter the browser never shows (8 to 19 % off the path): X27 running, X23 next.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -360,6 +360,17 @@ instead of inventing it, and a benchmark ("OffPath") plus a written report of wh
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
 
+## Current state (2026-11-15 13:25 — X26's clean-up LOOKED AT: it shortens needle spikes at the lamp mounts and leaves the smear, the ceiling and the holes as they were; the smear is the room's own large pieces, not stray matter; NEW and more important: the SCORER draws matter the BROWSER never shows (8 % of the off-path picture at 30,000 steps, 19 % at 90,000), so X27 (the browser's cut applied in the scorer) is RUNNING; NEXT = read X27 and its review, read X26's fold numbers, then resubmit X23)
+- **Asked** (owner, about 11:55): a ceiling "cleaner and not smeared"; most bothered by "the smeared streaks and the thin needle spikes and the holes". Loop ticks since. Sent to the owner 13:15: `19-clean-export/look_early/owner_sheet_clean_tidy.png` (their four views: as walked · cleaned · cleaned with tidy on) with the links below.
+- **X26, the look** (`LOG.md` "X26 record 2, part 1", 2fcb278; written before any off-path number): `owner_room4_all3_stock90k_r1` and `..._clean` built (481,356 never-drawn pieces dropped, 73,869 squeezed; matches the review's reference). Dropping never-drawn pieces changes 0.1 to 0.2 % of the pixels at the owner's views: invisible. The squeeze changes about 1 %: the needle starburst at the lamp mounts is smaller (clear at D), smear / ceiling / holes unchanged, one new band of glitter at B. Tidy (T key) on the cleaned bundle calms the ceiling at B, C, D and wipes part of the couch and table at A and a real object at the standing pose `couch`: a switch, not a default.
+- **What the owner's views are made of** (`LOG.md` "X26 follow-up result", 16df528; `19-clean-export/smear/`): B is NOT high up: it is a quarter of a unit above the floor looking 48 degrees up; C and D are 0.8 to 0.9 units above the cameras. 94 to 99 % of the picture's weight is pieces drawn by 200 or more training photos; 42 / 84 / 68 / 78 % (A / B / C / D) is pieces with an on-screen standard deviation of 64 pixels or more. No "was it filmed" rule can remove the smear without removing the ceiling and walls from the filmed views.
+- **Scorer against browser** (same record): at B and C the scoring renderer's picture and the browser's screenshot differ by more than 10 dB (the scorer draws a veil). The viewer's library (Spark 2.4.0 defaults, `main.ts` sets neither) drops every piece centred more than 40 % outside the view (`clipXY` 1.4) and cuts pieces at a 512-pixel radius. Cameras-only count at leave4's held-out views (`smear/fold_bigpieces.json`): such pieces carry 7.7 % of the off-path picture for stock at 30,000 steps and 18.6 % for s90 (79 of 200 views above 20 %); 4.4 % and 5.0 % on the path. **X24 part B's "longer training costs 0.59 dB off the path" may be partly a statement about pieces the browser drops.**
+- **Ceiling:** neither the model's pieces nor the camera solve's sparse points hold a flat ceiling (`LOG.md` "X26 census 2 result", 9cc14b6: 1,344 points on the best plane, half-thickness 0.032 units; rule 2,000 and 0.0162).
+- **Running** (both die with the session): (1) workflow task `w41ge215s`: job `x26_showcase30` (`20261115-180518-14f424`, high) → `owner_room4_all3_stock_clean`, then the five-bundle shots (`19-clean-export/shots/`, `sheets/`); and the off-path check of the clean-up (`19-clean-export/fold/RESULT.md`, root `runs/rvv/clean1`, job `x26_fold_score`). (2) workflow task `wbjty191n` = X27 (`LOG.md` "## X27", 9733ab7; lane `runs/investigate/20-viewer-clip/`: `HANDBACK.md`, `known/`, `RESULT.md`, `sheets/`, then `review/REVIEW.md`).
+- **If the session died:** `gpuq.py status`; X26: look at `19-clean-export/sheets/` for the 30,000-step pair, THEN read `fold/RESULT.md`, write record 2 part 2. X27: read `20-viewer-clip/HANDBACK.md`; if no `RESULT.md`, the tool is `scripts/clip_score.py` (a copy of X8's `7-tricks/scripts/tricks.py` plus the per-view cut); readings R1 to R3 are in the note; LOOK at `sheets/` before believing a number.
+- **Then:** X23 record 2 resubmit, now the most important measurement (`bash runs/investigate/13-viewer-parity/jobs/submit_rec2.sh shots`, then `snap`, `score`; no screenshots or small jobs while an all3 page runs; steps in the 11:07 block) · X19b closes when its low-priority jobs end.
+- **Owner's links:** `http://localhost:5391/?bundle=owner_room4_all3_stock90k_clean` (T switches tidy) · `...&tidy=1` · unchanged: `owner_room4_all3` (default), `_stock`, `_range`, `_stock90k`, `_stock90k_r1`. The default stays the owner's call. Not merged: `rvv-imp-reset` d9ca802 · `rvv-pilot-reset` 6506cb1 (never) · `viewer-parity` (1e37b7c) · `rvv-train-len` (2d734df). Kervyxa worker's database over quota since 14 Nov 06:15: the owner's decision, never touch the worker.
+
 ## Current state (2026-11-15 12:51 — X24 part B READ: longer training COSTS off the path (-0.59 dB) while it gains on it; X26's tool PASSED its known answers, the held-out gate (arm R2b) and its review (one defect, fixed); the cleaned bundles are being EXPORTED and the off-path check of the clean-up is RUNNING (workflow `wf_a3365e41-9dd`); NEXT = LOOK at the owner's four views in the cleaned bundles and write what is seen BEFORE opening the off-path numbers, then give the owner the links)
 - **Asked** (owner, about 11:55, after walking `owner_room4_all3_stock90k`): the ceiling "cleaner and not smeared"; "what bother me the most is the smeared streaks and the thin needle spikes and the holes". Since then loop ticks "see progress and continue it".
 - **X24 part B** (`LOG.md` "X24 part B result", a0d1f8d): stock at 90,000 steps against 30,000 on fold leave4: off the path colour-fitted -0.587 dB [-0.785, -0.426], on the path +0.771 [+0.586, +0.949]:
@@ -422,35 +433,6 @@ only tester · static places first (moving scenes = measurement-only lane).
 - **Unchanged:** the default bundle is the owner's call (links: `owner_room4_all3` default, `_stock`, `_range`, now `_stock90k`). Not merged: `rvv-imp-reset` d9ca802 ·
   `rvv-pilot-reset` 6506cb1 (never) · `viewer-parity` (1e37b7c) · `rvv-train-len` (2d734df). Kervyxa worker's database over quota since 14 Nov 06:15: the owner's
   decision, never touch the worker. This session is very long (the context-cost hook asks for a fresh one); this card and `LOG.md` carry everything.
-
-## Current state (2026-11-15 11:07 — X24 part A READ: LONGER HELPS, +1.56 dB at 90,000 steps on photos never trained on, and the 30,000-step models have blank-screen views the long ones do not; X20 stage 2 READ: no depth admitted, X20 ended; the 90,000-step showcase build and part B are QUEUED ahead of X23's nine remaining pages; record: `docs/research/LOG.md` "X24 part A result" (5c5a0db), "X20 stage 2 result" (f2df823), "X23" addendum 2 (4b872e5); NEXT = check the new bundle in the viewer when its watcher reports, then part B's verdict, then X23's score)
-- **Asked** (owner): about 04:15 "no limit, keep going dont stop"; the hourly loop "see progress and continue it".
-- **X24 part A** (150 held photos, whole picture, full size): A30 33.06 dB · A30b (seed 1) 33.15 · A90 34.62 (+1.56 [+0.86, +2.65], SSIM +0.011, LPIPS -0.016) ·
-  A90s 34.52 (+1.46). LONGER HELPS, winner A90. Per view: each 30,000-step model has a stretch of BLANK held-out views in a different place per seed (A30
-  frames 1489 to 1505 down to 4.6 dB; A30b frames 401 to 433 down to 8.4 dB); the 90,000-step models have none (lowest 30.1 / 27.8). On the 142 sound views
-  A90 is +1.11 dB. Pieces are not the lever (A90 +28 %, A90s -15 %, the same gain). Pictures looked at (`sheet/sheet.png`; the two worst views from the
-  trainers' renders; both sent to the owner 11:10). Whether the two 30,000-step showcase bundles have blank stretches of their own is NOT measured yet.
-- **Follow-ups queued 11:05** (normal priority, in this order after X23's page all3 B0, which was running): `make_all3_stock90k`
-  (`runs/make/owner_room4/job_stock90k_showcase.sh`; bundle `owner_room4_all3_stock90k` BESIDE the others; watcher `buylr7em6`) → `x24_s90` → `x24_s90s`
-  (part B; watcher `btgbjtf1s` then runs `submit_x24.sh partb_score`). When the bundle exists: open `http://localhost:5391/?bundle=owner_room4_all3_stock90k`
-  with playwright (`.pq/pq-20261113-rvv/steps/viewer_check/shot.mjs`), same-pose pictures against `_stock` (tool of X19:
-  `runs/investigate/12-recipe-fullsize/viewer_pair/`), LOOK, then give the owner the link; the default stays the owner's call. Part B close:
-  `submit_x24.sh partb_known`, `partb_verdict`. To design before running: a count of blank views between filmed frames in the three showcase bundles.
-- **X20: ENDED** by its kill criterion. Pre-screen (19 s): C0 42.8 % / 69.5 % within 2 % / 5 % of the oracle's depth, C1 29.8 / 55.0, C2 34.6 / 58.3,
-  C3 30.5 / 56.9, against doors of 85.25 % or 68.40 % + 98.64 %; no held-out score was run. The real-pixel route is closed for this capture by the depth alone
-  (`OFFPATH_CAUSES.md` section 6 item 3, section 8 item 2).
-- **X23 record 2:** page all3 B0 ran first (11:01); the other nine pages + snap were re-queued behind the X24 follow-ups (ids `20261115-160639-*`;
-  `runs/investigate/13-viewer-parity/ORCH_NOTES.md`, last two sections). Watcher `bz11v2166` submits `submit_rec2.sh score` when all ten
-  `shots/record2/*/*/shots.json` exist and prints the gates' pass list. Then, in order: `score_record2/gates.json` (`fail` empty), the queue-record check
-  for a job overlapping an all3 page (criterion (d)), `verdict.json`, LOOK at `sheet_<arm>.png` and write criterion (e) BEFORE naming an arm, the snap
-  score in `snap2/`; record; `bash runs/investigate/13-viewer-parity/jobs/serve_lane.sh stop` at the very end (lane server 5397, never 5391).
-  My prediction: B0 against the gsplat render 35 dB, G 0.3 dB; PARITY HOLDS 0.40, neither 0.45, VIEWER LOSES 0.15.
-- **X19b:** two more trainings done (stock and current, seed 1; stock seed 2 ran in a gap); the rest wait at low priority (watcher `bke8cfuc5`). Close:
-  `submit_full_b.sh verdict`, the full-resolution job (`fullres_b/fullres_job_b.sh`), the driver on `runs/rvv/full2_fr`, pictures. Note for its reading: X24
-  says 30,000-step models at full size are undertrained; X19b compares recipes at 30,000 steps by design.
-- **Fast evaluator: on main** (bd28d33). **Kervyxa worker's database over quota since 14 Nov 06:15** (reported 08:53; not this project's doing; never touch the worker).
-- **Unchanged:** the three viewer links; the default is the owner's call. Not merged: `rvv-imp-reset` d9ca802 · `rvv-pilot-reset` 6506cb1 (never) ·
-  `viewer-parity` (1e37b7c) · `rvv-train-len` (2d734df).
 
 ## Run it
 ```bash
@@ -522,6 +504,8 @@ Rebuild steps and every version: `docs/PINS.md`.
 - **Give a capture or scoring tool a known answer at the SIZE of the real data** (added 2026-11-15, X23): the black read was 0 of 32 on the tiny fixtures and 19 to 86 per page on the real bundles; timing-dependent defects hide on small scenes.
 - **Score the photo itself through a scoring route before trusting the route** (added 2026-11-15, X19): the full-size photo reduced 2 x 2 reads only 35 dB against the benchmark-size photo, so the evaluator's `x2` arm form caps on-path scores and halves on-path differences. For full-size models use `runs/investigate/12-recipe-fullsize/fullres/` (full-resolution on-path score, reviewed).
 
+- **The scorer and the browser do not draw the same pieces** (added 2026-11-15, X26 follow-up): the viewer's library drops every piece centred more than 40 % outside the view and cuts pieces at a 512-pixel radius; gsplat draws all of them. At views far off the path the two pictures differ by more than 10 dB. Before reading an off-path score as "what the walk looks like", check how much of the picture such pieces carry (`runs/investigate/19-clean-export/smear/fold_bigpieces.py`, cameras only).
+- **A piece never drawn in a training photo is invisible off the path too** (added 2026-11-15, X26): dropping 45 % of the pieces changed 0.1 to 0.2 % of the pixels at the owner's views. The smear there is the room's own large pieces seen huge on the screen; measure what a view is made of (`smear/what_is_smear.py`) before designing a filter for it.
 ## Go deeper
 - `docs/PLAN.md` — the approved plan: metric, evidence rules, stages, gates, the user test.
 - `docs/research/OFFPATH_CAUSES.md` · `PROGRAM.md` · `BASELINE.md` · `LOG.md` — the off-path program: causes, benchmark and commands, tables, every experiment.
