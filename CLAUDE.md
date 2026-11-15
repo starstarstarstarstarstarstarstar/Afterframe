@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-13 20:55 — run pq-20261113-rvv in progress (off-path causes → Reliable View Volume → best faithful fix); resume from `.pq/pq-20261113-rvv/HANDOFF.md`.
+**Last updated:** 2026-11-15 08:26 — X23 record run 1 void (black captures), capture fix in a workflow; fast-path proof passed, pre-merge items with an agent; X19b's 13 jobs queued at low priority; next: X23 addendum and re-shoot, fast-path merge.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -360,92 +360,59 @@ instead of inventing it, and a benchmark ("OffPath") plus a written report of wh
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
 
-## Current state (2026-11-13 20:55 — RUN pq-20261113-rvv IN PROGRESS: why the picture breaks off the path → a tracked Reliable View Volume → the best faithful fix; START HERE: `.pq/pq-20261113-rvv/HANDOFF.md`)
-- **Owner brief (about 19:40) + approved plan:** run ledger `.pq/pq-20261113-rvv/` (`PLAN.md`, `HANDOFF.md` newest first, `LOG_DRAFT.md` = predictions written
-  before data). T0 19:51; deadline 07:51 on 2026-11-14; GPU cap 10 h. **Owner at 20:38: "be efficient with token use and update custom skills accordingly"**
-  (the Fable usage limit had killed six of seven agents: 1.5M tokens, zero hand-backs). Lean mode since: at most 3 short agents on Sonnet / Opus, checkpoint
-  file first; skills `afterframe-brief` (Token rules), `afterframe-status` (`jobs.sh`), `cheap`, `delegate-economically` patched; memory entry written.
-- **Committed:** the 31 uncommitted recipe paths as six commits, main = `2063dc2` (R0); fast gate green in a clean worktree (`.pq/wt/pin-recipe`).
-  Reproduction from R0: leave4 at full size 17.63 dB against the stored 17.69 (tolerance 0.3).
-- **Found:** gsplat 1.5.3 never fires its opacity reset (`strategy/default.py:195`, operator precedence), so no build here ever had one. A pilot switch
-  (worktree `.pq/wt/pilot-reset`, `6506cb1`, not merged) makes it fire (largest opacity 1.00 -> 0.01 at step 3000). Its effect on the picture: NOT measured yet.
-- **Frozen fold inputs** `runs/rvv/owner_room4/` (checked by an independent agent: no defect): per fold 344 training photos and 398 test views (200 of the
-  left-out clip, 112 inside removed gap runs, 86 on-path even frames); start points seen by at least 2 training photos (35,642 / 27,512 / 35,759 of 82,261);
-  depth maps inferred again from training photos only (`depth_clean/`, `INPUTS_v2.json`).
-- **Pointers from the five research lanes (CPU pilots and tiny smokes on the OLD leaky builds; not verdicts; `runs/investigate/<lane>/HARVEST.md`):** camera
-  error cleared at block level (rolling shutter at most 0.2 px, clip nudge no gain, joint-solve leak at most 0.62 dB) · off-path stray matter sits at the
-  surface depth of the training views (81 % / 99 %) · depth maps are 4.3 % off (the all-photo build 1.7 %) and the model follows them · carving as built
-  deletes 38 % of true surface · real-pixel reprojection with those maps loses to the splat by 2.6 dB · the room's masks are not yet validated by an
-  independent depth source · a fold carries about 5.5 independent samples of 200.
-- **In the GPU queue (survives the session; `bash ~/.claude/skills/afterframe-status/jobs.sh`):** stock on the three folds, then the current recipe on the
-  three folds, the reset pilot, two more seeds, the leak controls.
-- **Not done:** the evaluator is not merged (E1 `afterframe/eval/holdout.py` uncommitted in `.pq/wt/rvv-eval`; E2 `rvv.py` + `docs/RVV_PREREG.md` being
-  written in `.pq/wt/rvv-rvv`); no score on the new folds, no RVV number, no decision, no candidate, no report. Nothing of the investigation is committed
-  besides R0.
-- **Next:** the top block of `.pq/pq-20261113-rvv/HANDOFF.md` (lean plan: diagnostics as training arms on fold leave4, one independent check per decision).
+## Current state (2026-11-15 08:07 — X23 (viewer parity) record run 1 is VOID by its own gate: the browser capture wrote all-black pictures at 129 of 800 poses, no reading was printed; a fix-and-review workflow repairs the capture before the record is shot again; the fast path's full-fold proof passed (merge after three small test items); X19b's 13 remaining jobs are queued at low priority since 08:25; X20 stage 2 and X24 still in preparation; record: `docs/research/LOG.md` "X23", bullet "Record run 1 is VOID" (ac5dc45); NEXT = read the capture fix's hand-back and review, write the addendum, shoot the record again)
+- **Asked** (owner): about 04:15 "no limit, keep going dont stop"; the hourly loop "see progress and continue it".
+- **X23:** `score_record/gates.json` has `fail = ["KA4b"]`; the first read after a camera change is black at 19 to 86 poses per page on the real bundles (rare on the
+  fixtures), and two black reads in a row were accepted. Cause not established (the hook renders and reads in one step, so the splat library drew nothing).
+  Workflow `we1uhfgbm` (builder, then independent reviewer, both opus): `runs/investigate/13-viewer-parity/HANDBACK_FIX.md`, `review/REVIEW_FIX.md`. It may use
+  browser-against-browser quantities only; it prepares per-page record jobs under 900 s (`submit_rec2.sh`, target `shots/record2/`) and does NOT shoot the record.
+  When it returns OK: write the addendum into `LOG.md` (X23) BEFORE any shot of record: the cause, the repaired rule, the new gates, and what was already seen
+  (the alignment gate printed PSNR(B0, R_ply) 32.7 to 34.6 dB at 13 on-path views). Then `submit_rec2.sh shots`, `snap`, `score`; gates, verdict, LOOK at the
+  sheets, write criterion (e) before naming an arm; `bash runs/investigate/13-viewer-parity/jobs/serve_lane.sh stop` at the very end (lane server 5397, pid 1857767; never 5391).
+  It also answers for the owner whether the frames ON SCREEN go black after a camera jump.
+- **Fast path: the full-fold proof PASSED (08:23):** `cmp_rec2_fullA` JITTER (LPIPS leaves only, at most 1.8e-7; 14,297 of 440,516 leaves), `cmp_fullA_fullB` EXACT.
+  The merge rule of `.pq/pq-20261113-rvv/steps/FAST.review2b.md` is met. An agent does the review's pre-merge items (thread count in the environment key, tests
+  for five key fields) on `rvv-eval-fast`, hand-back `.pq/pq-20261113-rvv/steps/FAST.premerge.handback.md`; then merge with the `afterframe-merge` protocol.
+- **X19b: the 13 remaining jobs are QUEUED at LOW priority since 08:25** (ids `20261115-132549-*`; the launcher's priority is now `${PRIO:-normal}`, a scheduling
+  change only, noted in `runs/investigate/14-recipe-fullsize-b/ORCH_NOTES.md`): they fill the card, and any lane's normal or high job goes ahead of those not
+  started. t1 was 495 s, 851,126 pieces, `verify/t1_ok.json` PASS. Watchers: `bngq46z0k` runs `submit_full_b.sh known2c` after the first scoring job;
+  `bke8cfuc5` reports the end of the block. Close: `verdict`, the full-resolution job (`fullres_b/fullres_job_b.sh`), the driver on `runs/rvv/full2_fr`, pictures.
+- **X20 stage 2** (workflow `wqlfif922`) and **X24** (workflow `wfpwss8uu`): as in the block below; X24's builder was PARTIAL at 07:54 (known-answer job), no review yet;
+  stage 2 has C1 ready (plane fill poor), C2 inference done, the pre-screen tool in progress.
+- **Unchanged:** the three viewer links (`?bundle=owner_room4_all3` default, `_stock`, `_range`); the default is the owner's call. Not merged: `rvv-imp-reset`
+  d9ca802 · `rvv-pilot-reset` 6506cb1 (never) · `rvv-eval-fast` · `viewer-parity` · `rvv-train-len`.
 
-## Current state (2026-11-13 18:10 — COUCH-ONLY BUILD: trained on the 129 photos that show the couch; the streaky mass goes, the couch is not fixed; START HERE in a FRESH session, then 17:45)
-- **Owner, about 17:46: "i just want to work with what we have, just pull up images that have the couch in it and train on it".** Done in-session. Everything in `runs/make/owner_compare/_couch/`.
-- **Which photos have the couch (new `runs/make/owner_tools/couch_photos.py`):** couch = the surface frame 605 shows (635 of the 1,187 pieces of the view's "foreground" rectangle, 47 % of its weight;
-  the rest is the streaky mass: with the full list no camera shows more than 48 % un-hidden, my first version selected 0 photos). A photo counts when at least half of that surface is in the picture
-  and not hidden (model depth, tolerance 1.05). Clip 1 / 2 / 3 / 4: in the picture 112 / 284 / 114 / 130; **not hidden 0 / 129 / 0 / 0** (best photo shows 21 / 100 / 6 / 2 %).
-  The 129 are frames 516 to 646 of clip 2, one sweep: fan 29.1 deg, 45.2 to 69.1 deg from the owner's view, nearest 2.32 units. All 129 were already in the all3 build.
-  Contact sheet LOOKED AT (`sheet_couch_photos.jpg`): every one shows the brown sectional with the box on the seat.
-- **Build `runs/make/owner_room4/couch/` (`job_couch.sh`, queue job `20261113-224934-f724ff`, exit 0):** the all3 recipe (30,000 steps, seed 0, thin 1, needle 1, depth guidance), list
-  `prepared_full/lists/train_couch.txt`; 398,852 pieces (all3: 877,006), 890 s, 2.0 GiB. Bundle linked as `owner_room4_couch`; link with the owner's view carried over by `pose_transfer.py`:
-  `http://localhost:5391/?bundle=owner_room4_couch&pose=-0.1062%2C0.8852%2C-4.8479%2C1.2385%2C-0.6714%2Cf` (the viewer serves its scene.json, HTTP 200; NOT opened in the browser by me).
-- **Comparison, same cameras for both builds (new `couch_compare.py`; drawn with the training renderer at 1280 x 720, 60 deg): LOOKED AT `sheet_couch_compare.jpg` and `pair_couch_compare.jpg`.**
-  Stops 0 and 1: both clean. From stop 2 on, the current build grows the white streaky mass at the lower right; the couch-only build has NO such mass, it has black emptiness there instead
-  (solid 0.96 0.94 0.90 0.86 0.84 0.80 over the six stops, 0.49 at the owner's view; all3: 0.98 to 0.99, 0.93). The couch itself is not cleaner: back and arm read as a shape, the surface is a
-  mottled, streaky brown, the seat darker and holed; walls speckled; the kitchen and the right 40 % of the owner's view are gone (not in those photos). No photo exists from that side, so no score.
-- **Reading (mine):** the streaky mass is made of pieces the OTHER photos put there (the couch photos alone do not make it); the couch surface off its 29 deg fan stays rough either way.
-  Focus does not replace missing directions. What the viewer's fade does on all3 (15:40 / 16:15 blocks) is the cheap form of the same clean-up.
-- **Next:** unchanged: the couch arc from the view's side. With what exists: try the fade (`&tidy=1`) on all3 against the couch-only build at the owner's view. Nothing committed.
-
-## Current state (2026-11-13 17:45 — DIFIX SCORED AGAINST THE TRUTH on the two leave-one-clip-out builds: a little closer off the path, clearly worse on filmed positions; START HERE in a FRESH session)
-- **Clock note:** the blocks below carry times 1 to 1.75 hours ahead of their files' dates (the "17:50" block's Difix files are dated 15:54 to 16:06, `walk_probe.py` 15:38; this session's status script printed 16:34 at its start). This block is the newest; its time is the machine's clock.
-- **Owner: "run it on the two builds where a whole clip was held out, and check whether the repainted views are closer to the real held-out photos than the plain 3D is."** Done in-session.
-  Full record: `docs/PINS_DIFIX.md` section 10. Everything in `runs/make/owner_compare/_difix/holdout/` (`scores.txt`, `scores.json`, `sheets/`). Sheets and table were sent to the owner.
-- **Rule written before any score** (header of `runs/make/owner_tools/difix_holdout_score.py`): CLOSER needs the PSNR interval above 0, a gain of 0.5 dB, LPIPS not against, and not more than
-  0.5 dB worse on training cameras. Known answers hit: held-out PSNR 17.6868 / 9.2410 dB = the builds' own `metrics.json`.
-- **Held-out cameras, 200 per build, at 1280 x 720 (plus = closer):** clip 4 left out (plain 17.69 dB, LPIPS 0.464): no reference +0.36 dB [+0.18, +0.53], LPIPS -0.038; with the nearest training
-  photo as reference +0.22 dB [+0.05, +0.39], LPIPS -0.048 (200 of 200 cameras closer by LPIPS). Clip 2 left out (plain 9.24 dB, mostly white fog): +0.58 dB [+0.30, +0.94] / +0.73 dB [+0.48, +1.03],
-  LPIPS -0.011 (no clear difference) / -0.035. Blur control: +0.05 / +0.01 dB with LPIPS worse, so the gain is not smoothing. At the card's 1024 x 576: the same picture (+0.22 to +0.81 dB).
-- **Training cameras, 40 per build (plain 34.07 / 33.85 dB):** no reference -3.87 / -3.84 dB (0 and 1 of 40 closer), LPIPS worse; with reference -1.94 / -1.60 dB (2 and 5 of 40 closer), LPIPS better.
-- **A real photo handed in as if it were a render comes back 31.0 dB (no reference) / 33.0 to 33.7 dB (reference) from itself:** that is the model's ceiling; our filmed-position renders sit at 34 dB, above it.
-- **Verdict by the rule: MIXED for all four Difix arms in both builds** (off the path closer on both measures but small; fails the training-camera condition by 1.1 to 3.4 dB).
-  Scale: the gap between filmed positions and the clip-4 held-out views is 34.07 - 17.69 = 16.4 dB; the repaint closes 0.2 to 0.4 dB of it.
-- **LOOKED AT (mine): `leave4_spread_a/b`, `leave4_extremes`, `leave4_controls`, `leave2_spread_a`.** Repaints are far cleaner and read as a room; content is not more right: the wall clock vanishes or
-  becomes dots; with a reference the model pastes in racks, a door frame, clutter from that photo; on the fog views it draws a white room of invented white furniture. Numbers and pictures agree.
-  NOT looked at: `leave2_spread_b`, `leave2_extremes`, `leave2_controls`.
-- **Limits:** one scene, two left-out clips (each one continuous sweep); reference picked by nearest camera pose (7.7 to 77.1 deg away with clip 4 left out), a pick by shared content was not tried;
-  all pixels counted (no "observed" mask). `difix_ref_576` ran on the memory-saving decode after an out-of-memory at 17:23 (the owner's other programs held about 7.5 GiB of the card).
-- **New tools (`runs/make/owner_tools/`):** `difix_holdout_prep.py`, `difix_holdout_score.py`, `difix_holdout_sheet.py`, `difix_holdout_job.sh`; `difix_run.py` gained `--list` and `--skip-existing`.
-- **Next:** the owner films the couch arc (17:05 block) and we rebuild: today's result says repainting recovers about 2 % of the off-path gap, footage is the lever with evidence. Not worth doing now:
-  NVIDIA Fixer (Docker, the owner's install) unless a cheap sign appears that a repair model can pass the training-camera condition. Nothing committed.
-
-## Current state (2026-11-13 17:50 — DIFIX3D+ run on the couch view (research-only comparator): looks like a couch WITH a reference photo, invents per reference; START HERE in a FRESH session, then 17:05)
-- **Owner, 17:20: "would a diffusion model help us?" then "run difix3d+ on the couch view".** Done by a fresh agent; its hand-back is the
-  source for everything here except the couch sheet, which I LOOKED AT myself. Full record: `docs/PINS_DIFIX.md` + `docs/requirements.difix.lock.txt` (untracked).
-- **Installed:** clone `third_party/difix3d` @ `c76edc595586e16732c91ddee82f3a6d83a8a9cc`; env `third_party/envs/difix` (Python 3.11.15, torch 2.14.1+cu130,
-  diffusers 0.25.1, transformers 4.38.0, peft 0.9.0); weights `nvidia/difix` @ `2b0c6fb` and `nvidia/difix_ref` @ `d483055`, 10.33 GB in
-  `third_party/cache/hf/hub/`; `.venv` untouched. **Licence: NVIDIA License 3.3, non-commercial; model cards "research and development /
-  non-commercial use only": comparator only, never in a bundle or the viewer.** No remote code run (pipeline built from the clone's classes;
-  VAE weights load strict). Scripts `owner_tools/difix_env.sh`, `difix_fetch.py`, `difix_run.py`, `difix_sheet.py`.
-- **Known answer:** the repo's bundled example gives a sane picture; the repo ships no expected output to compare with.
-- **Runs:** prompt "remove degradation", 1 step, timestep 199, at 1280 x 720; 1.26 to 1.79 s per picture, peak 10.1 to 10.7 GiB allocated.
-  Inputs: the owner's couch view (`_noise/probe/direct_all.png`), walk stop 5, walk stop 0 (control); arms: no reference, references
-  frame 605 / 515 / 622. Outputs and sheets in `runs/make/owner_compare/_difix/` (`sheet_couch.jpg`, `sheet_controls.jpg`, `res576/sheet_all.jpg`).
-- **Couch sheet, LOOKED AT (mine):** no reference: the streaks go but the couch becomes a flat brown surface with straight seams, not a couch.
-  With any reference photo: a recognisable brown sectional with cushions, the room reads as real; desk, monitors and plant stay in place.
-  **The three references give three different couches / rooms** (grey cloth on the seat with 605 and 622, a clean seat and a red flat thing
-  with 515; the pink box turns into crumpled wrappers; the bright blob is kept as a glowing light). No photo exists from this viewpoint, so
-  "right couch or not" cannot be said. Agent only (not looked at by me): `sheet_controls.jpg`, `res576/` (at 1024 x 576 the invention differs again).
-- **Control (walk stop 0, a filmed position):** the model changes the picture by 6.91 (no reference) / 7.61 / 8.08 / 8.06 of 255
-  (run-to-run floor 0.006 to 0.012); the good top half alone 5.47 to 7.18, brightened by about +1.6 to +4. It does not leave a good render alone.
-- **Next (the honest test):** run it on the leave-one-clip-out builds (`owner_room4/leave4`, `leave2`), where real held-out photos exist, and
-  score closer / not closer to the photo beside the plain render (PSNR and LPIPS, good pixels and bad pixels apart). Then decide whether
-  NVIDIA Fixer (the model card names it as the commercially usable successor; needs Docker, the owner's install) is worth it. Nothing committed.
+## Current state (2026-11-15 07:04 — X20 stage 1 (depth curve) READ: gate OPEN; X21 READ: the footage ceiling holds on frames never trained on (+14.4 dB raw); X23 (viewer parity) is RUNNING in the queue; X20 stage 2 and X24 (training length at the showcase setting) are being prepared by workflows; X19b and the fast path are in their second reviews; record: `docs/research/LOG.md` "X20 stage 1 result", "X21 result", "X23"; NEXT = read X23 when its watcher reports, launch X19b once its second review says OK)
+- **Asked** (owner): about 04:15 "no limit, keep going dont stop"; the hourly loop "see progress and continue it".
+- **X20 stage 1** (ce34835; leave4, X18's 25 off-path views, the oracle depth made wrong on purpose; 0.20 GPU-hours): real photo pixels keep +1.5 dB
+  colour-fitted with a smooth depth error up to 2 % (+1.56 [+0.99, +2.13]) or the oracle on three quarters of the picture (+1.51 [+0.84, +2.14]); under the
+  pass mark at half of the picture and at 4 %; pixel-level noise fails on the look. Pass profile: 85 % of pixels within 2 % of the oracle's depth, or 68 %
+  within 2 % with 99 % within 5 %; on disk: 38 to 50 % within 2 %.
+- **X21** (d9f05b5; all gates pass, three pictures looked at): every second frame of the left-out clip added, scored on its other frames: +14.4 dB raw /
+  +12.0 colour-fitted on observed pixels [+10.3, +13.7]; the training-set premium is 0.24 to 0.34 dB; the old "+13.2" sentences in `OFFPATH_CAUSES.md` are
+  replaced. **Side reading:** 100 more photos at a fixed 30,000 steps cost 0.58 dB [0.44, 0.74] on the other clips' filmed path. The showcase builds have
+  1,200 photos at 30,000 steps (25 passes per photo; folds 87) and training length was never varied: that is X24.
+- **X23 viewer parity** (note 351843b, second review OK): jobs `v1_rec_refs`, `v1_rec_shots`, `v1_rec_snap` queued 07:01; a watcher queues `v1_rec_score`
+  when refs and shots are done. Then: `runs/investigate/13-viewer-parity/score_record/gates.json` (`fail` must be empty), `verdict.json`, LOOK at
+  `sheet_<arm>.png` and write criterion (e) BEFORE naming an arm, `snap/score_record.json`; record; `bash runs/investigate/13-viewer-parity/jobs/serve_lane.sh stop`
+  (lane server on 5397, node pid 1857767; never 5391). An arm becomes the default only on the owner's word.
+- **X20 stage 2** (workflow `wqlfif922`, `runs/investigate/15-depth-stage2/`; fixed before data in the workflow's brief): candidates C0 (the fold model's own
+  depth at its training cameras, median vote), C1 (stereo cleaned + planes), C2 (stereo + posed MapAnything), C3 (C1 then C0); pre-screen at the 25 off-path
+  cameras, depth only, missing = not within: door 1 within-2 % >= 0.8525; door 2 within-2 % >= 0.6840 AND within-5 % >= 0.9864 (door 2 widens the stage-1
+  note's sentence; the note says so); only admitted candidates are scored. When it ends: read hand-backs and reviews, add my prediction, commit
+  `PREDATA_NOTE.md`, `bash runs/investigate/15-depth-stage2/p/submit_stage2.sh prescreen`, then `score`. Owner's figure: `runs/investigate/13-depth/figure/x20_curve.png`.
+- **X24 training length** (workflow `wfpwss8uu`, `runs/investigate/16-train-length/`; design fixed in the brief): stock, full size, 1,050 of the 1,200 photos
+  (every 8th held out), arms 30,000 steps, 90,000 same schedule, 90,000 with the schedule stretched x3 (new flag on branch `rvv-train-len`, worktree
+  `.pq/wt/train-len`, not merged), a second seed of 30,000. LONGER HELPS = +0.5 dB whole-picture PSNR on the 150 held-out frames, interval above 0, more
+  than twice the seed pair, LPIPS and SSIM not worse; NOT THE LEVER = both under +0.2. Then one more showcase bundle BESIDE the others; part B (fold
+  leave4, frozen evaluator) reads what longer training does off the path. When it ends: add my prediction, commit the note, `submit_x24.sh a30`, `a90`, `a90s`, `a30b`.
+- **X19b** (workflow `wozb3kxjp`; fix round done 06:45, second review running): once OK: add my prediction, commit `runs/investigate/14-recipe-fullsize-b/PREDATA_NOTE.md`
+  into `LOG.md`, `bash runs/investigate/14-recipe-fullsize-b/submit_full_b.sh t1`, check it, then `rest`; close with `known2c`, `verdict`, the
+  full-resolution score. Its photo-set check failed by its letter on 1 of 48 frames (0.1013 against 0.1 px); the set was accepted on a second tool's
+  reading (0.036 px): a decision, not a pass. If X24's note is ready before `rest` is submitted, queue X24's trainings first (they are shorter).
+- **Fast path** (workflow `w1gj2ners`, branch `rvv-eval-fast`): second fix round; then the full-fold proof job from `RD/steps/FAST.fix.handback.md`; merge only after it.
+- **Unchanged:** both showcase bundles are in the viewer (`?bundle=owner_room4_all3` the default, `?bundle=owner_room4_all3_stock`, and the range band
+  `?bundle=owner_room4_all3_range`); the default is the owner's call. Not merged: `rvv-imp-reset` d9ca802 · `rvv-pilot-reset` 6506cb1 (never) · `rvv-eval-fast` · `viewer-parity`.
 
 ## Run it
 ```bash
@@ -497,9 +464,26 @@ Rebuild steps and every version: `docs/PINS.md`.
   (4,488,140,217 bytes, HEAD-checked 2026-11-11; `docs/LANDSCAPE.md` lists `flowers` + `treehill` inside).
   **Those two are sealed-TEST-pool scenes: never download, list or open that zip before the freeze.**
 - Run Python that reads downloaded data with `-I`; keep our scripts out of `data/`.
+- **Call Python as `/home/star/Projects/Afterframe/.venv/bin/python` from every worktree** (added 2026-11-14). A worktree's own `.venv` link spelling makes
+  gsplat rebuild its kernels at each switch (about 87 s; four rebuilds cost the 13 November run several minutes before this was found).
+- **Seed noise on the owner's room is 0.13 to 0.29 dB** (added 2026-11-14): never read a one-seed difference under about 0.5 dB as an effect. The exposure
+  pilot read +0.81 dB on seed 0 and +0.08 dB on seeds 1 and 2. Three seeds per arm before any "better".
+- **Scoring a new arm set on a fold that was scored before:** copy `refdepth/`, `masks/` and `geometry/<fold>/` (with their `.ok_` files) from `runs/rvv/rec2`
+  into the new root; the frozen `tools/rvv_baseline.sh` skips them by signature and only the score stage runs (`.pq/pq-20261113-rvv/bin/submit_cand2.sh`, part `seed`).
+- **Queue limits:** `--priority high` jobs are killed at 900 s; `--small` jobs are killed above 3000 MiB; `gpuq.py` has `status`, no `list`; `cancel` only on pending jobs.
+- **The Read tool on a file under a pinned worktree (`.pq/wt/*`) injects that worktree's whole CLAUDE.md:** use Bash or `git -C` there.
+- **Viewer screenshots:** the chrome-devtools MCP cannot launch here (no Chrome stable). Use node + playwright-core: `.pq/pq-20261113-rvv/steps/viewer_check/shot.mjs`.
+- **Time stamps in log entries:** take them from `date` inside the same command (added 2026-11-14: three typed stamps ran ahead of the clock in one evening).
+- **A reference depth is not ground truth** (added 2026-11-14): the all-photo build's depth is 1.5 % off the sparse points and leans a little toward the single-photo maps it was trained with; score a new depth also on the SAME pixels as its rival and against the sparse points (`runs/investigate/8-mvs/verify/s3_sparse/sparse_check.py`).
+- **Merging depth from many photos** (added 2026-11-15): never take "the nearest supported points" of a merged cloud: it reads the near tail (stereo 1.6 % too near, single-photo 13 %). Take a median over photos, one vote per photo (`runs/investigate/11-stereo-reproj/scripts/stereo_lib.py`, `MedianSurface`). Neighbouring video frames agree with each other, errors included: "5 photos agree" is not confirmation.
+- **A known answer must test the tool, not the method** (added 2026-11-15): write each check so that only a tool error can fail it (a photo through its OWN depth returns the photo), and keep method-quality readings beside it without a pass mark of your own.
+- **Never pair a fold scene with the full-size photo folder** (added 2026-11-15, X19): `prepared_full` went through its own undistortion canvas, so its camera is 0.157 % shorter in focal length and 0.5 px off in centre against twice the benchmark camera. The trainer silently doubles the fold's camera. Use a photo set built at exactly twice the benchmark camera (`prepared_full2x`, X19b); the showcase builds (scene = `prepared_full` with its own cameras) are fine.
+- **Score the photo itself through a scoring route before trusting the route** (added 2026-11-15, X19): the full-size photo reduced 2 x 2 reads only 35 dB against the benchmark-size photo, so the evaluator's `x2` arm form caps on-path scores and halves on-path differences. For full-size models use `runs/investigate/12-recipe-fullsize/fullres/` (full-resolution on-path score, reviewed).
 
 ## Go deeper
 - `docs/PLAN.md` — the approved plan: metric, evidence rules, stages, gates, the user test.
+- `docs/research/OFFPATH_CAUSES.md` · `PROGRAM.md` · `BASELINE.md` · `LOG.md` — the off-path program: causes, benchmark and commands, tables, every experiment.
+- `docs/RVV_PREREG.md` — the frozen definition of the Reliable View Volume and its comparison rule.
 - `docs/PINS.md` — environment rebuild, versions, dataset checksums, third-party commits.
 - `docs/requirements.lock.txt` — exact package list.
 - Wiki: `~/Documents/OBI/Hermes/WIKI/projects/afterframe.md`.
