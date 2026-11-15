@@ -50,6 +50,12 @@ better. The gate is built on a branch and NOT in the viewer: the browser's own m
 route the line was fitted on, and at the owner's couch view on the taught bundle the gate withholds a repaint that looks crisper
 to the eye, where no photo can settle it.
 
+**G2d measured where that mismatch comes from (section 4d).** The repaint service gives exactly what the batch tool gave
+(0.00000 apart); the browser's own picture is what differs (softer, a little brighter), and the repaint changes it by 0.9 of 255
+more on average (0.7 near the filmed path, 1.6 far from it). In the browser's units the line is 7.77, and 55 of 56 paired readings
+fall on the same side as in the batch route. From a 1280-wide window up the reading does not depend on the window; at 1024 wide it
+is 0.54 higher, which broke a bound set in advance, so the gate stays out of the viewer for one more step.
+
 The marking is the same for every form: each pixel where the shown picture differs from the faithful one is tinted magenta with
 diagonal stripes, a readout gives the share of the view that is AI-generated, and on the filmed path nothing is generated.
 
@@ -74,6 +80,7 @@ pq-20261113-rvv found no truthful software lever above about 1 dB off the path. 
   first rule (any `r < 1`) for comparison.
 - Built and NOT on main (section 4c, branch `guess-repaint-gate`): a further rule that shows a repaint only if it changes the picture by
   at least a set amount (`&repaint_min=X`). Its line was fitted in the batch route's units and the browser reads higher.
+  Section 4d converted the line (7.77 in the browser's units) and found the reading 0.54 higher in a 1024-wide window: still not merged.
 - Link: `http://localhost:5391/?bundle=owner_room4_all3&guess=owner_room4_guess&tidy=0&fov=photo&pose=-0.1062%2C0.8852%2C-4.8479%2C-4.9059%2C-0.7182%2Cf`
   (the owner's couch view; add `&repaint=1` for G2).
 - Since G6 (section 5d) the bundle to open is the taught one, `guess=owner_room4_guess_taught`:
@@ -322,6 +329,43 @@ gate). Browser check with the service's fake modes: 6 of 20 before the change, 2
 
 The viewer on main is unchanged: with `&repaint=1` it repaints the resting view wherever the reliability is 0. Next: the same
 views through both routes, the conversion rule fixed before the data, then merge with the converted line or drop the gate.
+
+## 4d. G2d: the gate's line in the browser's own units (measured; the small-window check failed, so still NOT merged)
+
+**Question.** Section 4c stopped at a mismatch: at one view the browser read about 1.7 of 255 more than the batch route the line was
+fitted on. What browser reading corresponds to the line 6.791, how tightly, and does it depend on the window?
+
+**Design and rule, before any value** (`.pq/pq-20261114-guess/DESIGN_G2D.md`, 18:56; not in git). One session of the real repaint
+service (178 GPU-seconds); the batch side was already stored. Merge with the converted line only if (1) the service reproduces
+stored batch values, (2) the fold's own pictures read the same through the service, (3) browser against stored value is a tight line
+(at least 40 pairs, residual SD at most 0.59, the two bundles alike), and (4) at three other window sizes the reading stays within
+0.30 on average. In the same file, before any value: **the gate may withhold only where kappa <= 0.373**, the largest value among
+the 199 fold views it was tested on; beyond that (the couch view: 0.697) the viewer keeps repainting. That amendment was prompted by
+section 4c's couch observation, so it is post hoc with respect to section 4c.
+
+| step | what was compared | result | rule |
+|---|---|---|---|
+| 1 | service against six stored renders | 0.00000 apart, the stored repaint reproduced exactly | holds |
+| 2 | the fold's 40 pictures through the service | -0.0031 on average, residual SD 0.0037 | holds |
+| 3 | browser against stored value, 56 pairs at G6's check stations | browser reads +0.931 more (SD 0.516); w = 0.557 + 1.063 b, residual SD 0.503; start +0.942, taught +0.920 | holds |
+| 4 | window 1920 / 2560 / 1024 wide against 1280, 11 stations | -0.052 / +0.102 / **+0.539** (mean \|difference\| 0.137 / 0.164 / **0.539**, bound 0.30) | **fails at 1024** |
+
+- **The line in the browser's units is 7.77.** 55 of 56 pairs fall on the same side of the two lines.
+- The service is the batch route and is deterministic; the whole difference is the picture the browser draws. Looked at
+  (`runs/guess/owner_room4/g2d_calib/sheet_crops.png`, the stored render beside what the browser posted at three window sizes): the
+  same view, softer and a little brighter in the browser, framed a few pixels differently.
+- At a window of 1024 x 576 the viewer posts the picture as drawn; at larger windows it posts an area average, which the repaint
+  changes less. From 1280 wide up the reading is the same.
+- Predictions: 11 of 17 inside. The browser's offset is smaller than predicted (+0.93 against +1.2 to +2.2): the couch view, the one
+  place I had extrapolated from, sits near the top of the offsets (+1.69 and +1.74).
+
+**Post hoc, no rule attached.** No station changes side of the line at any window size (0 of 11 at each). The 26 pairs at or below the
+highest gap view read 4.53 to 6.95 (room to the line: 0.82); the 10 pairs at 8.0 or more read 8.88 to 12.29. Inside the
+gate's scope the offset is +0.72 and a line fitted there alone would be 7.42; beyond it +1.55. So the bound of step 4 was tighter
+than the decision needs. It was set before the data and is not loosened after it: the gate is not merged in this step.
+
+**Next:** one confirmation on readings not yet taken, judged on decisions (the side of the line), then merge with the line 7.77 and
+a stated domain (kappa <= 0.373, a drawing buffer at least 1.25 times the service's work size), or drop the gate.
 
 ## 5. G3: route distillation (pilot)
 

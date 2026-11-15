@@ -1226,3 +1226,57 @@ twice the seed noise is 0.51 dB.
 - **Next.** Put the line in the browser's units: the same views through both routes (about a dozen poses from just outside the band
   to far away, the start and the taught bundle), with the conversion rule and the scatter that would forbid a conversion fixed
   before the data; then merge with the converted line, or drop the gate.
+
+## G2d. The gate's line in the browser's own units (loop iteration after G2c; design `DESIGN_G2D.md` 18:56, two amendments by 18:58, all before any value; one real-service session 19:00 to 19:03; recorded 19:08; NOT merged by the pre-set rule: the small-window check failed; label "plausible, unverified")
+
+- **Question.** G2c's gate was held back because at one view the browser read about 1.7 of 255 more than the batch route. What browser
+  reading corresponds to the fold's line 6.791, is the correspondence tight enough to carry the gate, and does the reading depend on
+  the size of the window?
+- **Design and rule, before data** (`.pq/pq-20261114-guess/DESIGN_G2D.md`, 18:56:45; amendments 18:57:14 and 18:58:06 on the camera
+  check only; not in git, so file times show the order). One session of the real repaint service; the batch side is what G6 and the
+  fold already stored. Four parts: **K** six stored G6 renders through the service · **A** 40 of the fold's own pictures (all 24 gap
+  views, 16 off-path) through the service · **B** the browser at G6's 30 check stations on the start and the taught bundle, window
+  1280 x 720 · **S** 12 of those stations at 1024, 1920 and 2560 wide. Rule: merge with the converted line only if K holds, A's
+  residual SD is at most 0.30, B has at least 40 pairs with a residual SD of at most 0.59 (a third of the room between the line and
+  the highest gap view) and each bundle's mean residual within 0.40, AND at each other window size the mean |difference| to 1280 x 720
+  is at most 0.30. Written at the same time, before any value, prompted by G2c's couch observation and so post hoc with respect to
+  G2c: **the gate may withhold only where kappa <= 0.373**, the largest kappa among the 199 fold views it was fitted and tested on;
+  beyond that the viewer keeps today's rule (the couch view, 0.697, lies beyond).
+- **Known answers.** Every station camera has no roll (rebuilt from its yaw and pitch to 3e-15; from the four-decimal text the viewer
+  receives to 2.2e-04). The service gives the stored value at all six renders (0.00000 apart) and the stored repaint itself
+  (0.00000): the service IS the batch route, and it is deterministic. My own reading from the saved files equals the viewer's
+  (0.00000). Every posted picture shows the stored view (lowest thumbnail correlation 0.868; none dropped). The probe
+  was run against the stand-in service first (no GPU).
+- **Result** (`runs/guess/owner_room4/g2d_calib/verdict.txt`).
+  - **A:** the fold's pictures through the service give the stored q1 (brought back to 957 x 537: within 0.0000; on the service's own grid
+    -0.0031 on average, residual SD 0.0037). Batch units and service units are the same; the line there is 6.788.
+  - **B:** 56 pairs, 28 per bundle (4 of the 60 stand on the filmed path, where no repaint is asked for). Browser minus stored:
+    mean +0.931 (SD 0.516, -1.07 to +2.03); start +0.942, taught +0.920; around the couch view +1.26 / +1.30,
+    at the two step-back views +0.88 / +0.70 and +0.65 / +0.72. Least squares w = 0.557 + 1.063 b, residual SD 0.503
+    (limit 0.59), mean residuals -0.066 and +0.066: holds. **Line in the browser's units: 7.77.** 55 of 56 pairs fall on the
+    same side of the two lines.
+  - **S:** 11 stations with a reading (the twelfth stands on the path). Against 1280 x 720: 1920 wide -0.052 (mean |difference|
+    0.137), 2560 wide +0.102 (0.164): inside the bound. **1024 wide +0.539 (0.539): outside.** At a
+    window of 1024 x 576 the viewer posts the picture as drawn; at larger windows it posts an area average, and the repaint changes
+    the averaged picture less.
+  - **Rule: step 4 fails alone -> NOT merged.** By the bound I set, one line does not hold for every window.
+- **Predictions:** 11 of 17 inside. Outside: the service's grid adds nothing (-0.003 against 0.0 to +0.5); the browser's offset is smaller
+  than I thought (+0.93 against +1.2 to +2.2, so the line is 7.77, not 8.0 to 9.3); the reading does not keep falling as the window
+  grows (-0.05 at 1920 against -1.0 to -0.1). The one view I had extrapolated from, the couch, sits near the top of the offsets (+1.69 and +1.74; the largest of all is +2.03, taught bundle at v1_side_m; the mean is +0.93).
+- **Post hoc, no rule attached** (`g2d_calib/posthoc.txt`). No station changes side of the line 7.77 at any window size (0 of 11 at each
+  of the three). The 26 pairs at or below the highest gap view (5.02) read 4.53 to 6.95 in the browser (room to the line 0.82); the
+  10 pairs at 8.0 or more read 8.88 to 12.29. The offset grows with the distance from the filmed path: inside the gate's scope
+  (kappa <= 0.373, 42 pairs) +0.723 and the line would be 7.42 (residual SD 0.383); beyond it (14 pairs) +1.554. G2c's two couch
+  readings repeat (12.11 and 6.47 against 12.12 and 6.48). So the bound of step 4 was tighter than the decision needs; I may not
+  loosen it after the number, and the gate stays unmerged in this step.
+- **Pictures looked at** (`g2d_calib/sheet_crops.png`: the stored batch render beside what the browser posted at 1024, 1280 and 2560
+  wide, 1:1 centre crops, four stations). The same view each time. The browser's picture is softer and a little brighter, and framed
+  a few pixels differently; a smear is a smear in both; the three window sizes look alike to the eye. That agrees with the numbers:
+  another renderer, not another view.
+- **What stands.** The cause of G2c's mismatch is measured: the service equals the batch tool exactly and the browser's own picture is
+  what differs. The line in the browser's units is 7.77. The gate branch is unchanged (`guess-repaint-gate` 3cf703f; it has no scope by
+  kappa yet). The viewer on main is unchanged. GPU: 178 s (one service job, peak 10,446 MiB); the run has used 8,788 of 10,800 s.
+- **Next.** One last step for the gate, then the close-out: a confirmation on readings not yet taken, judged on DECISIONS (the side of
+  the line), written before the data: the taught bundle, window sizes not yet measured, the stations not used in part S; the gate's
+  domain = kappa <= 0.373 and a drawing buffer at least 1.25 times the service's work size. Then merge with the line 7.77 and that
+  domain, or drop the gate.
