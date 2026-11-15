@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-15 06:40 — X19 closed: MIXED (stock 0.31 to 0.66 dB better on the filmed path at full resolution, no difference shown off it); both showcase bundles are in the viewer, the default is the owner's call; X20 and X21 run in the queue; next: read them, then launch X19b and the viewer-parity run.
+**Last updated:** 2026-11-15 06:55 — X20 depth curve read (gate open: real pixels need a smooth depth within 2 % on most of the picture; on disk 38 to 50 %); stage 2, X19b, viewer parity and the fast path are in preparation or review; X21 is scoring; next: X21 reading, then launch X19b.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -360,6 +360,32 @@ instead of inventing it, and a benchmark ("OffPath") plus a written report of wh
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
 
+## Current state (2026-11-15 06:55 — X20 stage 1 (the depth sensitivity curve) is READ: gate OPEN; stage 2 (depth candidates from the footage on disk, pre-screened before any score) is being built by a workflow; X21 is scoring; X19b, the viewer-parity check and the fast-path fixes are in their second reviews; record: `docs/research/LOG.md` "X20 stage 1 result" (ce34835, 456cfeb); NEXT = the X21 reading, then commit the X19b note and launch it once its second review says OK)
+- **Asked** (owner): about 04:15 "no limit, keep going dont stop"; the hourly loop "see progress and continue it".
+- **X20 stage 1 result** (leave4, the 25 off-path views of X18, the oracle depth made wrong on purpose; known answers at 0.0; 0.20 GPU-hours): real photo
+  pixels keep +1.5 dB colour-fitted over the model with a smooth depth error up to 2 % (+1.56 [+0.99, +2.13]) or with the oracle on three quarters of the
+  picture (+1.51 [+0.84, +2.14]); under the pass mark at half of the picture (+0.95 / -0.04 raw) and at 4 % (+0.64, +0.68; 3 dB below the model on the
+  path); pixel-level noise fails on the look (LPIPS). Pass profile: 85 % of the pixels within 2 % of the oracle's depth, or 68 % within 2 % with 99 %
+  within 5 %; the depths on disk have 38 to 50 % within 2 %. Three pictures looked at; they agree. My noise prediction was wrong by about 1 dB.
+- **X20 stage 2, fixed before data** (in the workflow's brief; its note is committed BEFORE the pre-screen runs): candidates C0 (the fold model's own
+  depth at its 344 training cameras, fused by the median vote), C1 (stereo cleaned + planes), C2 (stereo + posed MapAnything), C3 (C1, then C0); pre-screen
+  at the 25 off-path cameras, depth only, missing = not within: door 1 within-2 % >= 0.8525; door 2 within-2 % >= 0.6840 AND within-5 % >= 0.9864 (door 2
+  widens the stage-1 note's sentence; the note must say so); only admitted candidates are scored (X18 tool, pass mark and guards unchanged). Folder
+  `runs/investigate/15-depth-stage2/` (`p/`, `c1/`, `c2/`, `PREDATA_NOTE.md`, `NOTE_HANDBACK.md`, `review_note/`). Owner's figure: `runs/investigate/13-depth/figure/x20_curve.png`.
+- **Running in this session** (they die with it; their files stay): workflows `wqlfif922` (stage 2: three builders, reviews, note, figure) · `wu3wguoyu`
+  (viewer parity: second review, `runs/investigate/13-viewer-parity/review/REVIEW.md`) · `wozb3kxjp` (X19b: fix round done 06:45, second review;
+  `runs/investigate/14-recipe-fullsize-b/`) · `w1gj2ners` (fast path: second fix round, `RD/steps/FAST.fix.handback.md`) · the X21 watcher
+  (`cd runs/investigate/13-next/ceiling && bash scripts/submit.sh reading` once `rec/DONE` exists).
+- **To do, in order:** (1) X21: reading, look at two off_odd renders of `half` and `stock`, replace the "+13.2" sentences in `OFFPATH_CAUSES.md` as its
+  note fixes. (2) X19b, once its second review says OK: add my prediction, commit `PREDATA_NOTE.md` into `LOG.md`, `bash
+  runs/investigate/14-recipe-fullsize-b/submit_full_b.sh t1`, then `rest`; close with `known2c`, `verdict`, the full-resolution score. Its photo-set check
+  failed by its letter on 1 of 48 frames (0.1013 against 0.1 px) and the set was accepted on a second tool's reading (0.036 px): a decision, not a pass.
+  (3) Viewer parity, once its second review says OK: commit its note, run the four jobs of its hand-back. (4) Stage 2, when the workflow ends: read
+  hand-backs and reviews, add my prediction, commit the note, `bash runs/investigate/15-depth-stage2/p/submit_stage2.sh prescreen`, then `score` for
+  admitted candidates only. (5) Fast path: the full-fold proof job from its hand-back; merge only after it.
+- **Unchanged:** both showcase bundles are in the viewer (`?bundle=owner_room4_all3` the default, `?bundle=owner_room4_all3_stock`); the default is the
+  owner's call. Not merged: `rvv-imp-reset` d9ca802 · `rvv-pilot-reset` 6506cb1 (never) · `rvv-eval-fast` · `viewer-parity`.
+
 ## Current state (2026-11-15 06:40 — X19 is CLOSED: MIXED by the readings fixed before data; BOTH showcase bundles are in the viewer and the default is the owner's call; two defects of the run were found and recorded before its verdict was read; X20 and X21 run in the queue, X22 closed on its CPU gate, X19b and the viewer-parity check are being prepared; record: `docs/research/LOG.md` "X19" to "X22"; NEXT = read X20 and X21, then commit and launch X19b and the viewer-parity run once their reviews say OK)
 - **Asked** (owner): about 04:15 "no limit, keep going dont stop"; about 04:20 "have we learned anything?"; the hourly loop "see progress and continue it".
 - **X19 result** (current recipe minus stock, full-size models, three folds; known answers at 0 dB): off the path +0.25 dB [+0.01, +0.50] on three seeds
@@ -430,30 +456,6 @@ only tester · static places first (moving scenes = measurement-only lane).
 - **Next (take 1):** (1) Close X19 as above: the one step here that can change what the viewer shows. (2) Only with a new design written first, and a
   measurement only: real pixels that keep the splat's own depth and take stereo where both agree (X18 caps it at about +0.5 dB colour-fitted on the
   stereo pixels). (3) The owner's scribble clip + couch arc, if filmed.
-
-## Current state (2026-11-15 00:25 — real pixels through the stereo maps are MEASURED against held-out photos (X18): IN BETWEEN by the rule fixed before data: +0.21 dB colour-fitted [-0.42, +0.79] and -0.59 raw off the path, 2 dB BELOW the model on it; no render path follows; record: `docs/research/LOG.md` "X18"; NEXT = recipe against stock at full size, in a FRESH session)
-- **Asked** (owner, 14 November about 22:36, after the X14 report): "Do what u would do" = the recommended reprojection test. Design committed before the tool
-  existed (d044e98), two amendments before any score (503be71, e0992fe), launch note (824cab5), then one scored run and the result.
-- **By the rule** (leave4, 25 off-path + 11 on-path views, lane scorer, model seed 0): stereo with the model's depth elsewhere +0.207 dB colour-fitted
-  [-0.424, +0.792], raw -0.589, on 87 % of the picture, LPIPS 0.499 against the model's 0.452, on-path -1.99 dB. Stereo with single-photo depth elsewhere
-  -0.030 / -0.725, on-path -3.12. The same run reproduces the oracle's +2.047 / +0.560 and the splat's own depth at +0.110 / -0.514 exactly. None of
-  2,000 resamplings reaches +1 dB. Not DEAD by the letter (the first arm is above 0).
-- **What it means:** off the path stereo carries real pixels no better than the splat's own depth does (+0.10 dB [-0.34, +0.60] between them); on the
-  path it is 4.2 dB worse. Where the carried depth is within 2 % of the oracle's (43 % of the claimed pixels) the gain is +1.20 dB colour-fitted: the
-  route is open only for a depth that is right on most of the picture, and none on disk is.
-- **Found on the way** (training cameras and synthetic scenes, before any score): the tool's known answers stopped the first form twice. The 13 November
-  "front surface" rule reads the near tail of a merged cloud (worth 1.3 dB off the path and 4 dB on it); a median vote of the 96 nearest photos replaced
-  it. Asking 5 video frames to agree kept 92 % of the values: neighbours share their errors. Three of my first known answers tested the method, not the tool.
-- **Files** (`runs/investigate/11-stereo-reproj/`, git-ignored): `scripts/realpixel_stereo.py`, `stereo_lib.py` (`confirm_stereo`, `MedianSurface`),
-  `verdict.py`, `test_synthetic.py` · `job_full1/realpixel.json`, `pic_off_{5,12,20}.png` (5 and 20 looked at) · `verdict_full1/verdict.json` ·
-  `review/REVIEW.md` (independent review: OK) · `HANDBACK.md`, `HARVEST.md`.
-- **GPU:** 851 s for the lane (cap 900). Queue idle, nothing of mine on the card, owner's viewer on port 5391 untouched (checked 00:25). The owner's own
-  program was on the card during the run.
-- **Not merged (unchanged):** `rvv-imp-reset` d9ca802 · `rvv-eval-fast` 14cdba9 · `rvv-pilot-reset` 6506cb1 (a pilot, never to be merged).
-- **Next (take 1), in a fresh session:** (1) Recipe against stock at full size on the three folds, then the owner decides the default (stock is 0.63 to
-  0.74 dB better on the filmed path and not worse off it): the one step here that changes what the viewer shows. (2) Only with a new design written
-  first, and a measurement only: real pixels that keep the splat's own depth and take stereo where both agree; today's evidence caps it at about +0.5 dB
-  colour-fitted on the stereo pixels. (3) The owner's scribble clip + couch arc, if filmed.
 
 ## Run it
 ```bash
