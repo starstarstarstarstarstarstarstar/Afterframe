@@ -379,7 +379,8 @@ only tester · static places first (moving scenes = measurement-only lane).
   BESIDE `owner_room4_all3`; `CHECK=1 bash …` passes; submit line: `.venv/bin/python -I tools/gpuq.py submit --name x19_showcase_stock --cwd
   /home/star/Projects/Afterframe --timeout 3600 --priority normal -- bash runs/make/owner_room4/job_stock_showcase.sh`) ·
   `runs/investigate/12-recipe-fullsize/viewer_pair/shot_pair.mjs` (the same poses on two bundles; tried on `owner_room4_all3`, both pictures looked at).
-- **GPU:** budget cap 6 GPU-hours (estimate 4.1); the owner's own program shares the card; owner's viewer on port 5391 untouched.
+- **GPU:** the card is shared with the owner's own programs and jobs run about 1.5 times slower; cap restated before any score (02:34, `LOG.md`): the
+  fixed job list and 9 hours of queue time (was 6); about 1.2 hours used at 02:34; owner's viewer on port 5391 untouched.
 - **Not merged (unchanged):** `rvv-imp-reset` d9ca802 · `rvv-eval-fast` 14cdba9 · `rvv-pilot-reset` 6506cb1 (a pilot, never to be merged).
 - **Next (take 1):** (1) Close X19 as above: the one step here that can change what the viewer shows. (2) Only with a new design written first, and a
   measurement only: real pixels that keep the splat's own depth and take stereo where both agree (X18 caps it at about +0.5 dB colour-fitted on the
