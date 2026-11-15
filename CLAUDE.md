@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-15 01:39 — X19 launched and running in the queue (current recipe against stock at full size, three folds; nothing read yet; end about 05:20); next: close it with `submit_full.sh known1c` then `verdict`.
+**Last updated:** 2026-11-15 01:39 — X19 launched and running in the queue (current recipe against stock at full size, three folds; route-check known answers pass, no full-size score read; end about 06:40); next: close it with `submit_full.sh known1c` then `verdict`.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -360,7 +360,7 @@ instead of inventing it, and a benchmark ("OffPath") plus a written report of wh
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
 
-## Current state (2026-11-15 01:39 — X19 is LAUNCHED and runs detached in the GPU queue: current recipe against stock at FULL size (1914 x 1074) on the three folds, 10 trainings + 4 scoring jobs, expected end about 05:20; NO score is read yet; record: `docs/research/LOG.md` "X19" (pre-data note 4929e83); NEXT = close it by the readings fixed there: `bash runs/investigate/12-recipe-fullsize/submit_full.sh status`, then `known1c`, then `verdict`)
+## Current state (2026-11-15 01:39 — X19 is LAUNCHED and runs detached in the GPU queue: current recipe against stock at FULL size (1914 x 1074) on the three folds, 10 trainings + 4 scoring jobs, expected end about 06:40 (re-projected 02:21); NO full-size score is read yet; route-check known answers PASS at 0 dB; record: `docs/research/LOG.md` "X19" (pre-data note 4929e83); NEXT = close it by the readings fixed there: `bash runs/investigate/12-recipe-fullsize/submit_full.sh status`, then `known1c`, then `verdict`)
 - **Asked** (owner, 15 November about 01:00, after the X18 report): "i want you to continue, dont stop" plus an hourly loop in the session (cron `7 * * * *`, "see
   progress and continue it"; it dies with the session, the queue does not).
 - **Design, fixed before data** (4929e83): `stock` = `train_gsplat`; `cur` = `train_a2 --thin 1.0 --needle 1.0 --depth-inv <the fold's clean depth>`; code pinned
@@ -437,27 +437,6 @@ only tester · static places first (moving scenes = measurement-only lane).
   `docs/research/OFFPATH_CAUSES.md` section 8 item 2 (+1 dB off-path, raw and colour-fitted of one sign); design before data; no new stereo
   job. It is a measurement: nothing changes in the viewer until a new render path exists. (2) Recipe against stock at full size on the three
   folds, then the owner decides the default (stock is 0.63 to 0.74 dB better on the filmed path). (3) The owner's scribble clip + couch arc, if filmed.
-
-## Current state (2026-11-14 19:30 — RUN pq-20261114-guess is CLOSED: the labelled guess layer is built, measured and merged (main 6ebc94b + docs); close-out at the top of `docs/research/GUESS_LAYER.md`; the loop is stopped; NEXT = the faithful program, in a FRESH session: `docs/research/PROGRAM.md` "Next experiments")
-- **What exists for the owner:** the guess layer in the viewer (`&guess=owner_room4_guess_taught`, keys G / X; every AI-made pixel marked magenta, the share
-  printed) · repaint on rest (`bash tools/guess_repaint.sh start`, `&repaint=1`, key R; shown only where the faithful model has no say, and near the filmed
-  path only if it changes the picture by at least 7.77 of 255) · the teach tool for views saved with key P (`tools/guess_teach.sh`; three lines in
-  `docs/research/GUESS_LAYER.md` section 7). Everything generated is a SEPARATE, LABELLED layer ("plausible, unverified"): never in the faithful bundle,
-  tables, verdict or RVV. Research-only licence: nothing of it can ship.
-- **What the photos say** (fold leave4, held-out views, against the plain model): guess model +0.36 dB colour-fitted [+0.19, +0.46], raw +0.05; repaint on
-  rest +0.78 dB colour-fitted [+0.43, +1.12], raw +0.12; a guess helps when made for the view being looked at, not when made blind in advance; no form is
-  closer in raw colour by more than 0.12 dB; the gate +0.245 dB [+0.051, +0.640] on views with reliability 0.
-- **Failed or abandoned:** blind route models (G5) · repair with more photo steps (G7) · the first repaint rule (blend by reliability, 0.39 dB worse
-  beside the path). **Not done:** G8 "a rule in space" · the gate on a taught model against photos (about 400 GPU-s) · a second room.
-- **GPU:** 8,922 s of the run's 10,800 used. Queue idle, no Python process on the card, no test server of mine running, owner's viewer on port 5391 (checked 19:27).
-- **Link (couch view, taught guess):**
-  `http://localhost:5391/?bundle=owner_room4_all3&guess=owner_room4_guess_taught&tidy=0&fov=photo&pose=-0.1062%2C0.8852%2C-4.8479%2C-4.9059%2C-0.7182%2Cf`
-- **Not merged:** `rvv-imp-reset` d9ca802 · `rvv-eval-fast` 14cdba9 · `rvv-pilot-reset` 6506cb1 (a pilot, never to be merged). Worktrees of merged branches remain under `.pq/wt/`.
-- **Outside this project, seen in the status script all day:** `kervyxa-verifier-worker` logs "Your account or project has exceeded the quota" from its
-  database (167 such lines in 30 minutes at 18:47); the unit is active; only its journal was read, nothing was touched.
-- **Next (take 1), in a fresh session:** (1) From footage on disk: the stereo-depth adequacy check (`runs/investigate/8-mvs/`, about 35 GPU-minutes, rule
-  fixed; `docs/research/OFFPATH_CAUSES.md` section 8), a measurement that gates the real-pixel hybrid renderer. (2) The owner's scribble clip + couch arc,
-  if filmed: measures the reliable volume directly. (3) Recipe against stock at full size on the three folds, then the owner decides the default.
 
 ## Run it
 ```bash
