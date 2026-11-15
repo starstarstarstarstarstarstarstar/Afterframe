@@ -101,14 +101,17 @@ async function main() {
   const qSortZ = qSort === "z" || (qSort !== "radial" && !STUDY);
   // Test switches (2026-11-15, viewer parity): ?stddev= ?maxpx= ?minalpha= set the library's footprint cut-offs (maxStdDev,
   // maxPixelRadius, minAlpha). Absent = the library's own defaults (sqrt 8 sigma, 512 px, 0.5/255), exactly as before.
+  // ?clipxy= (X23 addendum 3) sets clipXY: the library does not draw a piece centred more than (clipXY - 1) of the half-picture
+  // outside the view (default 1.4). Absent = the library's value.
   const qNum = (k: string) => { const v = q.get(k); return v !== null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : undefined; };
-  const cut: { maxStdDev?: number; maxPixelRadius?: number; minAlpha?: number } = {};
+  const cut: { maxStdDev?: number; maxPixelRadius?: number; minAlpha?: number; clipXY?: number } = {};
   if (qNum("stddev") !== undefined) cut.maxStdDev = qNum("stddev");
   if (qNum("maxpx") !== undefined) cut.maxPixelRadius = qNum("maxpx");
   if (qNum("minalpha") !== undefined) cut.minAlpha = qNum("minalpha");
+  if (qNum("clipxy") !== undefined) cut.clipXY = qNum("clipxy");
   const spark = new SparkRenderer({ renderer, preBlurAmount: drawAA ? 0.0 : 0.3, blurAmount: drawAA ? 0.3 : 0.0,
                                     accumExtSplats: qExt, sortRadial: !qSortZ, ...cut });
-  A.cut = { maxStdDev: spark.maxStdDev, maxPixelRadius: spark.maxPixelRadius, minAlpha: spark.minAlpha };
+  A.cut = { maxStdDev: spark.maxStdDev, maxPixelRadius: spark.maxPixelRadius, minAlpha: spark.minAlpha, clipXY: spark.clipXY };
   A.raster = drawAA ? "antialiased" : "classic"; A.ext = qExt; A.sort = qSortZ ? "z" : "radial";
   const threeScene = new THREE.Scene();
   threeScene.add(spark);
