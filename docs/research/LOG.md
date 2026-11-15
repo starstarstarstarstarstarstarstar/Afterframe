@@ -1605,3 +1605,91 @@ twice the seed noise is 0.51 dB.
   - **What stands.** (1) At full size, as at the benchmark size, the current recipe is not shown better than stock off the path (+0.25 dB [+0.01, +0.50] on three seeds, inside twice the seed noise; the two other folds +0.37 and +0.06 with intervals through 0 and raw of the other sign on leave2) and it is worse on the filmed path: 0.66 dB [0.50, 0.85] on leave4, 0.31 and 0.45 dB on the others, at full resolution. (2) Scoring full-size models against the benchmark-size photos caps the on-path score near 35 to 36 dB and prints about half of a real on-path difference. (3) The fold trainings of this run were told a camera 0.157 % and half a pixel off; both arms alike.
   - **Limits.** One room: descriptive. Both arms carry the camera defect, and its interaction with either recipe is unknown: X19b repeats the run with the photo set repaired. One seed on leave2 and leave3. Off-path views of leave4 are 6 time blocks. The pictures were looked at reduced.
   - **Decision by the note.** Mixed: both showcase bundles are built so that the owner can look (the stock build is running; its links and the same-pose pictures follow below); the default changes only on the owner's word.
+
+## X20 stage 1 (pre-data note, written 2026-11-15 05:19 EST before any perturbed arm is rendered at a held-out camera; known-job result and cost added 05:47): how right must the carried depth be for real training-photo pixels to beat the splat model off the path?
+
+Spec: `runs/investigate/13-next/proposals/depth.md` "Stage 1" (design panel 19.5 of 30). Code: `runs/investigate/13-depth/scripts/`
+(git-ignored): `curve.py` sha256 46a072a1f98e09d8 (the known job ran c9dd34366952ce2f: one docstring line differs, the
+VRAM figure), `perturb.py` 1eb602ea363beccf, `gate.py` 7b62fafc5427b61d, `test_curve.py` 2edb954aabdb55ea, `submit_curve.sh` 7510346e4f87ea02. Renderer and scorer code pinned at 2063dc2 (worktree `.pq/wt/pin-recipe`); main at e154623 when this note was committed.
+MEASUREMENT ONLY: nothing here changes the viewer.
+
+**Question.** X18 measured real pixels through ONE depth at a time: the all-photo model's depth (the "oracle", a ruler, not ground truth)
+gains +2.047 dB colour-fitted [+1.311, +2.774] / +0.560 raw off the path; the fold model's own depth gains +0.110 / -0.514; stereo
++0.207 / -0.589. Nobody has varied the carried depth in a controlled way, so nothing says how right a depth must be, on how much of the
+picture, with what error shape. Stage 1 draws that curve with the oracle as the known world.
+
+**Why it could matter.** If the route survives only near-oracle depth, no depth build on disk or in the literature (MapAnything posed
+~5-7 % rel., stereo 47 % coverage) is worth a night, and the route is closed for this capture. If it survives a quarter of the picture
+wrong, stage 2 (two candidate depths, own design) is worth up to ~1 GPU-hour.
+
+**What is run (exactly).** Fold leave4, X18's 36 views (25 off-path `off[::8]`, 11 on-path `on[::8]`, 957 x 537), RayAll of
+`runs/investigate/9-expnorm/scripts/realpixel_gpu.py` unchanged, 96 pose-nearest training photos, SOURCE maps = the oracle's own
+(`d_or`, the list `ray_oracle` uses), visibility test DEPTH_TOL 0.05 (`afterframe/eval/nulls.py`). Only the TARGET depth is perturbed:
+- I: oracle x exp(s n), n iid N(0, 1) per 2 x 2 cell, s = 0.5, 1, 2, 4 %. Not renormalised (KP1 checks the realised std).
+- S: the same with n = white noise filtered by a Gaussian of sigma 24 px (scipy, reflect, truncate 4), divided by its std over the pixels
+  where the oracle has a value at that camera; the mean is NOT removed. s = 1, 2, 4 %.
+- M: oracle on round(p x 510) of the 17 x 30 blocks of 32 x 32 px (459 / 382 / 255 blocks: p = 0.9, 0.749, 0.5), the fold model's depth
+  elsewhere; NaN stays NaN. One permutation per view, its first blocks oracle, so the masks are nested (0.5 inside 0.75 inside 0.9).
+- Seeds: view index vi = position in the job list (off 0-24 in time order, then on 25-35); noise seed 1000 + vi (I and S of one view
+  share it, so the field is nested in s), block seed 2000 + vi. A camera not registered under a view index raises.
+- Known arms `ray_oracle`, `ray_model`; X18's fields and bootstrap (6 time blocks 4,4,4,4,4,5, 2,000 draws, seed 0) through X18's
+  `verdict.arm_reading` imported unchanged (KG: it reproduces all 9 stored X18 arm readings exactly through `gate.py`).
+- curve.py runs its whole known pass first and exits 1 on any failure before any perturbed arm is rendered at a held-out camera.
+
+**Reading (no pass mark of mine).** meets(arm) = X18's pass mark (gain_cc >= +1.0 and gain_raw > 0) AND no X18 guard failed (interval
+lower end > 0, claimed share >= 0.40, LPIPS on claimed pixels not worse than the model's, on-path hybrid not more than 0.5 dB below
+the model; fewer than 20 colour-fitted views = no reading). Family reading: I, S the largest s, M the smallest p, such that this level
+AND every milder level meet; "none" if the mildest fails. A level that meets after a milder one failed is flagged NON-MONOTONE.
+**Gate of record:** the proposal says "stage 2 runs only if M passes at p = 0.75 or lower OR I passes at s = 2 % or higher" (a necessary
+condition) and, in its kill criterion, "Stage-1 gate closed (M fails at p = 0.75 and I fails at s = 2 %) -> stop". Both hold only if
+**OPEN = meets(mix_0.75) or meets(iid_2pct)**; otherwise CLOSED. Printed beside it, never instead: the first sentence read level by
+level (also mix_0.50, iid_4pct) and the gate from the family readings; they differ only for a non-monotone family, and any
+difference is printed (CPU truth table, 14 cases, pass). Command: `gate.py job_full1/curve.json` (refuses unless done and every known
+answer passed).
+
+**Known answers (each fails only on a tool error).** K1, K2: ray_oracle, ray_model on the 36 views equal the stored X18 figures
+(`runs/investigate/4-alternatives/out/clean_leave4/realpixel.json`) within 5e-4, same view counts. KP0: iid / smooth s = 0 and mix p = 1
+render bit for bit as ray_oracle (rgb, claimed, frames used, median angle; every score field difference 0.0) at the three training
+cameras `train[::114][:3]`, the training photo standing as truth. KP2: mix p = 0 renders bit for bit as `SL.TargetDepth(model, AllNaN,
+hide=False)` with oracle sources there. KP0, KP1, KP2 on the TARGET DEPTH at those 3 cameras and at the 36 held-out cameras (depth only:
+no held-out photo read, no render; a gate refuses a perturbed render at a held-out camera until the known pass ends). KP1: |std log(T /
+oracle) / s - 1| <= 0.02; M: no mixed block, no block against the declared draw, drawn share within 0.01 of p (blocks NaN in both depths
+cannot be classified from the output: counted as drawn, the classified-only share kept as a reading); the same seed gives the same array.
+CPU tests: 23 of 23 pass (synthetic maps). **Known job (05:46, before any perturbed arm met a held-out photo): ALL PASS**: K1 (7 summary
+values) and K2 (5) differ from the stored figures by 0.0, every per-view field 0.0; KP0 9 of 9 and KP2 3 of 3 renders bit for bit, score
+fields 0.0; KP1 worst |std/s - 1| 0.0060 and worst |share - p| 0.0010 over 39 cameras, 0 mixed, 0 against the draw, 0 ambiguous blocks.
+
+**Prediction (mine, +-0.5 dB).** M by linear mixing of the stored MSE ratios (oracle 10^-0.205, model 10^-0.011 colour-fitted; 10^-0.056,
+10^+0.051 raw): mix_0.90 +1.8 / +0.4, mix_0.75 +1.5 / +0.25, mix_0.50 +1.0 / 0.0 -> M reading 0.75. I and S by parallax: shift ~ f sin(theta)
+s with f = 439 px at 957 wide and theta 15-30 deg: 0.6-1.1 px at 0.5 %, 2.3-4.4 px at 2 %, 4.6-8.8 px at 4 % (plus the 5 % test dropping
+~21 % of pixels at s = 4 %): iid_0.5 +1.7 / +0.4, iid_1 +1.2 / +0.2, iid_2 +0.4 / -0.2, iid_4 -0.4 -> I reading 1 %; smooth_1 +1.1 / +0.2,
+smooth_2 +0.5, smooth_4 -0.3 -> S reading 1 % or none. Gate OPEN through mix_0.75 (probability about 0.7), I fails at 2 %. The proposal's
+own prediction: below the pass mark once more than about a quarter of the picture is wrong, iid errors up to 2 % tolerated; stage 2 fails.
+
+**Cost.** Known job: 396 s wall, peak 6,184 MiB (queue reading). Its timing smoke (all 12 arms at one training camera: 41.5 s, then 19.9 s)
+puts the run of record at about 1,107 s (18.5 min) on the shared card; timeout 2,700 s, VRAM request 8,000 MiB. X20 so far 0.11 GPU-hours
+of its 1.5 cap; after the run of record about 0.42.
+
+**Limits.** The oracle is a ruler, not truth (1.5 % off the sparse points, trained on the held-out photos): the curve measures closeness
+to the oracle, whose depth suits the held-out photo better than any true depth would, so every bar it gives is optimistic. Oracle
+SOURCE maps favour the 5 % test; real candidates have noisy sources too. M's p is a BLOCK share: where the model's depth is already within
+2 % of the oracle (about 41 % of pixels in X18 D1) a model block is right too, so the right-pixel share of mix_p is about p + 0.41 (1 - p);
+curve.json records each arm's measured within-2 % share beside its score (`target_pooled_off`), and stage 2's pre-screen must compare a
+candidate with that measured share, not with p. One room, one fold, one model seed, 6 time blocks: a curve, not a verdict.
+
+**What follows.** CLOSED: X20 ends; "route needs near-oracle depth" goes to `OFFPATH_CAUSES.md` section 8 item 2 as closed for deployable
+depth on this capture; no candidate is built. OPEN: stage 2 (C1 stereo cleaned + planes, C2 stereo + posed MapAnything) under its own design
+written before data, with p* = the M reading and its measured within-2 % share as the pre-screen bar. Any known answer failing in the run of
+record: no reading; one fix and one rerun; a second failure stops X20 with the tool fault recorded. NON-MONOTONE: the gate of record stands,
+the curve is recorded as noise-limited at one seed. Either way the owner gets the figure: gain against depth error by error type.
+
+**Commands.** Known job (executor): `bash runs/investigate/13-depth/scripts/submit_curve.sh known` (queue id 20261115-101713-779b52, exit 0).
+Run of record (orchestrator, after this note is in LOG.md; refused unless job_known1 is DONE with every known answer passing):
+`bash runs/investigate/13-depth/scripts/submit_curve.sh full`, i.e. `.venv/bin/python -I tools/gpuq.py submit --name x20_full1 --cwd
+/home/star/Projects/Afterframe/.pq/wt/pin-recipe --timeout 2700 --priority normal -- bash .pq/pq-20261113-rvv/bin/pinned_job.sh
+<pin-recipe> 2063dc212b223c5d9bc5e4aacf58e0f9e6ad0d16 runs/investigate/13-depth/job_full1 8000 -- nice -n 10 .venv/bin/python
+runs/investigate/13-depth/scripts/curve.py --out runs/investigate/13-depth/job_full1` (absolute paths in the script). Reading:
+`bash runs/investigate/13-depth/scripts/submit_curve.sh verdict` (= `gate.py job_full1/curve.json --out verdict_full1/gate.json`), then
+look at `job_full1/pic_off_{5,12,20}.png` before any claim.
+
+- **Committed by the orchestrator 06:34 EST, 15 November, after an independent review of the tool and of this note returned OK (`runs/investigate/13-depth/review/REVIEW.md`); the run of record is submitted only after this commit.**
