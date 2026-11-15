@@ -2096,3 +2096,25 @@ within 5,400 s, otherwise an amendment is written first; a second failure stops 
 ends without DONE (timeout, crash, FAILED) is not a reading: its partial prescreen.json / score.json is not opened for doors, labels or scores;
 the cause is read from its `log.txt` and recorded, and the rerun rule applies; exit 75 (ENVIRONMENT: not enough free memory, pinned_job.sh
 line 21, folder not created) is resubmitted unchanged and is not a rerun.
+
+## X20 stage 2 result (15 November, recorded 10:50 EST): NO candidate is admitted by the pre-screen; X20 ends without any held-out score, as its kill criterion says
+- **Run.** Job `x20s2_prescreen1` (queue `20261115-143042-28cc0f`): DONE, exit 0, started 10:47:58, 15.8 s inside the run (queue record `wall_s` 18.77 s, bar 1,550 s). Depth only, at X18's 25 off-path cameras of leave4; no photo was read. The note's step-2 checks, on the CPU: `skipped` is empty; the candidates are exactly C0, C1, C2, C3; every file's sha256 equals the one printed before the run; `meta.code` equals the known job's for the three files named; the doors recomputed from the stored strict shares equal the stored doors. `submit_stage2.sh score` then answered "REFUSED: no candidate admitted" (exit 3): the kill, not a tool fault.
+- **Result** (strict: a pixel with no depth counts as not within; mean over the 25 views; pooled median relative difference from the oracle's depth):
+
+| candidate | within 2 % | within 5 % | median | door 1 (>= 85.25 %) | door 2 (>= 68.40 % and >= 98.64 %) |
+|---|---|---|---|---|---|
+| C0, the fold model's own depth at its training cameras, median vote | 42.76 % | 69.51 % | 2.80 % | no | no |
+| C1, stereo cleaned + planes | 29.79 % | 55.02 % | 4.46 % | no | no |
+| C2, stereo + posed MapAnything | 34.61 % | 58.32 % | 3.91 % | no | no |
+| C3, C1 with C0 where C1 has no value | 30.48 % | 56.92 % | 4.16 % | no | no |
+
+  The best candidate is 26 points short of door 2's first bar and 29 points short of its second.
+- **Predictions against outcome.** Mine (acc5b84): C0 0.40 / 0.66 (read 0.43 / 0.70, inside my range), C1 0.34 / 0.60 (0.30 / 0.55), C2 0.30 / 0.58 (0.35 / 0.58), C3 0.37 / 0.63 (0.30 / 0.57); no door opens: correct. I had C1 above C2; it is the other way round. The note writer's C0 0.52 / 0.82 was too high; "no door opens" was correct there too.
+- **What stands.**
+  1. No depth that can be built from these training photos with the tools on disk comes near either profile that stage 1 measured. The route "real photo pixels through a deployable depth" is closed for this capture by the depth alone, before any picture is rendered.
+  2. The model's own geometry is the least wrong: every candidate that brings in stereo, planes or the posed single-pass model is further from the oracle off the path than the fold model's own depth (30 to 35 % within 2 % against 43 %). X18 had read the same for stereo on the pictures (+0.10 dB between the two carriers); here it is read on the depth.
+  3. Voting over the model's training-view depths helps a little: 42.9 % / 69.8 % within 2 % / 5 % in the stage-1 convention, against 40.7 % / 65.7 % for the model's depth rendered directly at the held-out camera. Two to four points, against a gap of 26 or more.
+- **Limits.** The oracle is a ruler (the all-photo model, which saw the held-out photos), not truth: a true depth could fail these doors, and the doors themselves are optimistic. One fold, one model seed, 25 views in 6 time blocks. The doors are two pooled shares taken from stage 1's two passing error profiles; a depth with another error profile is not covered by them. C1's plane fill is twice as far off as the single-photo map that gated it, and C2's fill is 4.4 % off at held-back points with no known cause: better fills of the same kinds are conceivable, and none is on disk.
+- **Not done.** No held-out score (by design: nothing was admitted). No repeat on leave2 (owed only after an admission).
+- **Cost.** X20 in total: 845 s before the pre-screen + 18.8 s = 864 s = 0.24 GPU-hours of its 1.5 cap.
+- **Decision by the note's own text.** X20 ends. "No depth on disk reaches the bar" goes to `OFFPATH_CAUSES.md` section 8 item 2 with these figures. No further candidate or knob without a new design written first. What would reopen it is a depth of another kind (measured, not inferred from these photos), which is not something this footage holds.
