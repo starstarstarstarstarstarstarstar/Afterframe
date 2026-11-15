@@ -1923,3 +1923,165 @@ look at `job_full1/pic_off_{5,12,20}.png` before any claim.
   8. `... partb_verdict` (the two driver runs, then `partb_reading.py`)
   9. on a wrapper exit 75 (not enough free memory, OUT never made): `... retry PART`
 - **Orchestrator's addendum (09:29 EST, 15 November, before the first training is submitted).** (1) The second independent review (`review/REVIEW2.md`) says OK; the note is committed as it stands, with the two orchestrator bullets filled. (2) **Part B's base is stock seed 0 alone: accepted** (the frozen driver gives no per-fold number for unequal seed sets, shown by the fixer on stored scores); its only statement stays "below -0.5 dB with the interval's upper end below 0", which is also this program's floor for reading a one-seed difference. (3) **The cap and a slow card, decided now:** if the trainings run so long that the `score` submit is refused by part A's 10,800 s cap, the one scoring job (750 s nominal) is still run and the overrun is recorded: the cap bounds what is spent on trainings, it does not discard trained models. No further training is submitted past the cap. (4) **Queue:** the four trainings go in at normal priority; X19b's remaining jobs were queued at low priority at 08:25 and wait behind them (queue order: priority, then submission). (5) Seen so far of X24: the known answers and the reviews. No X24 model exists.
+
+## X20 stage 2 (pre-data note, written 2026-11-15 09:07 EST; six rules added at 09:28 EST after its skeptic review `runs/investigate/15-depth-stage2/review_note/REVIEW.md`, no code changed; both before the pre-screen is run on any candidate and before any stage-2 score exists): does a depth built from the training photos alone come close enough to the oracle, off the path, for real training-photo pixels to beat the splat model?
+
+Spec: `runs/investigate/13-next/proposals/depth.md` "Stage 2", "Known answers", "Risks"; the X20 stage 1 result above (ce34835). Code (git-ignored,
+`runs/investigate/15-depth-stage2/`), sha256 first 8 hex, recomputed 09:00 EST: lane p `p/stage2.py` 8576ab4d, `p/stage2lib.py` 118de8dc,
+`p/test_stage2.py` 381c2f15, `p/ka6.py` c7773b81, `p/c0_maps.py` 272112dc, `p/write_stereo_cand.py` 2b5ec080, `p/submit_stage2.sh` 2058dd4e; lane c1
+`c1/planes.py` 3a4f44a6, `c1/test_planes.py` b961d7ee, `c1/readings.py` 55a70033; lane c2 `c2/ma_posed.py` dc2fc91b, `c2/test_ma_posed.py` e5227d06,
+`c2/job.sh` b9ef9c7c. Called unchanged: X18 `realpixel_stereo.py` b32904d8, `stereo_lib.py` 726c6b35, `verdict.py` 86f1b9ba (X18's
+`confirmed/kept.npz` 6b3f6749); stage 1 `perturb.py` 1eb602ea, `gate.py` 7b62fafc; wrapper `pinned_job.sh` 52678b02 at pin 2063dc2 (worktree
+`.pq/wt/pin-recipe`). main at 607cdb1 when this note was written. Lanes: p READY (08:26:50, review OK 08:58:37), c1 READY (07:28:45, review OK
+07:41), c2 READY (08:05, review OK 08:20:36); no lane missing, so no candidate is left out. MEASUREMENT ONLY: nothing here changes the viewer.
+
+**Question, and why stage 2 runs.** Stage 1 made the oracle's depth wrong on purpose at X18's 25 off-path views and found the gate of record
+OPEN through mix_0.75 alone: the oracle on three quarters of the picture (the fold model elsewhere) +1.514 dB colour-fitted [+0.837, +2.144] /
++0.273 raw, meets X18's mark; smooth 2 % +1.562 [+0.992, +2.125] / +0.321, meets; iid 2 % +1.562 / +0.306 fails on LPIPS only (0.543 against
+0.451); mix_0.50 +0.954 / -0.038 and both 4 % arms (+0.64, +0.68) under the mark; oracle +2.047, fold model's own depth +0.110 / -0.514.
+Readings I 0.5 %, S 2 %, M 0.75; no family non-monotone. Measured on the depth itself (`runs/investigate/13-depth/verdict_full1/gate.json`,
+sha256 24aa6ee3, `target_pooled_off`, mean over the 25 views): mix_0.75 has 85.25 % of pixels within 2 % of the oracle (91.59 % within 5 %);
+smooth 2 % has 68.40 % within 2 % and 98.64 % within 5 %. The depths X18 carried at the same views, re-aggregated from stored numbers the same
+way: fold model 40.7 % / 65.7 %, stereo + model 38.3 % / 62.9 %. The proposal runs stage 2 only if M passes at p = 0.75 or lower or I at 2 % or
+higher: it did (M). Stage 2 asks whether any of four depths built from the 344 training photos alone reaches one of the two measured profiles
+at the off-path cameras, and, only for one that does, whether real pixels through it beat the model by X18's mark on held-out photos.
+
+**What is run (exactly).** Each candidate is a `cand.npz`: `names` = the 344 training names in `lists/train.txt` order; `depth` float32
+[344, 359, 640] at `SL.stereo_Km` (0 = no value); `origin` uint8 (1 confirmed stereo, 2 plane fill, 3 MapAnything, 4 fold model); `meta`.
+The list is closed, in this order (the stage-1 note named C1 and C2; C0 and C3 were added by the stage-2 brief before any of them was built):
+- C0 `p/c0/cand.npz` 7132b35f: the fold model (`runs/rvv/owner_room4/models/cur/2063dc2/leave4_s0/model`) through `nulls.SplatDepth`
+  (alpha_min 0.5) at each training camera; value where finite and > 0; origin 4. Share 0.99999913 (69 of 79,037,440 cells empty), z 0.604 to
+  13.084. Job `x20s2_c0` 3.7 s; KA4: three cameras re-rendered equal the file bit for bit.
+- C1 `c1/cand.npz` 2d0685d5 (CPU, 3 min 37.6 s): X18's confirmed stereo (`kept.npz` AND raw d > 0) cleaned of 8-connected components of <= 97
+  cells (64 px at 518 wide); then RANSAC planes over the cleaned stereo points and the fold scene's EVEN-id sparse points (17,818 of 35,759):
+  512 hypotheses a round (least squares in a 9 x 9 window, >= 40 values), scored on 1,000,000 points, inlier = within 1 % of depth along the
+  point's own ray, 3 total-least-squares refits, accept >= 5,000 inliers from >= 20 photos, stop at 12 planes / best < 5,000 / 24 rounds,
+  seed 20261115; extent = 0.5 to 99.5 percentile rectangle; fill only cells without stereo, only where the hit is within +-10 % of the photo's
+  single-photo map, nearest hit; fill components <= 97 cells dropped. 12 planes (7 near-horizontal, 5 near-vertical). Origin 1 42.79 %,
+  origin 2 25.37 %, none 31.84 %.
+- C2 `c2/cand.npz` 2fe9b5b6 (job `x20c2_full` 37.0 s, peak 15,822 MiB, no network): confirmed stereo where present (origin 1, 43.5 %), else
+  MapAnything (Apache checkpoint, snapshot 00f9c245, env `third_party/envs/mapanything`), posed with the given training cameras, 3 chunks 115 /
+  115 / 114 (seed = farthest from the mean centre, plus its nearest), 518 x 294 Lanczos, K per axis, cx, cy -0.5, bf16, seed 0, `depth_z`; one
+  scale per photo in inverse depth, Huber (8 rounds, 1.345) on EVEN sparse ids (344 of 344 reliable, median scale 1.334); bilinear in inverse
+  depth to 640 x 359, edge guard 1.05 (origin 3, 56.5 %).
+- C3 = C1+C0, built at load: C1 where its depth > 0, C0 elsewhere (share 0.99999991).
+- `p/stereo_confirmed/cand.npz` 6a449801 (X18 arm A's input, 43.53 % share) is used by known answers only and is never a candidate.
+Fusion at a held-out camera (P4, X18 amendment 2 unchanged): target = `SL.TargetDepth(Cached(MedianSurface(world points of every candidate map,
+offset 0.5; training c2w; extent 6.090274572710693; 96 nearest voters, >= 3 votes, one vote per photo, 2 x 2 cells)), fallback = the fold
+model's own depth at that camera, hide True)`. Score sources (P5): the candidate maps nearest-resized to 957 x 537, combined with the fold model's
+depth stack; the rest of X18's RayAll unchanged (96 pose-nearest training photos, DEPTH_TOL 0.05). Ruler (P7): the all-photo model ("oracle",
+`runs/make/owner_room4/all3/model`), SplatDepth alpha_min 0.5. Views (P6): pre-screen = X18's 25 off-path views `off[::8]`, depth only, no
+photo read; score = those 25 + the 11 on-path `on[::8]`, 957 x 537, asserted equal to X18's stored lists.
+
+**Pre-screen and its two doors.** Per candidate, per view: target D against ruler R on the pixels where R is finite and > 0; D missing there =
+not within (error inf, the strict convention); within 2 % and 5 % relative; mean over the 25 views (`gate.target_pool`, the stage-1 pooling).
+The stage-1 convention is printed beside, never a door. Bars read from gate.json: **door 1** within-2 % >= 0.8525373533758038 (mix_0.75);
+**door 2** within-2 % >= 0.6839909738298448 AND within-5 % >= 0.986381532495937 (smooth_2pct). A value at the bar opens; None, NaN or fewer than
+25 views opens none; admitted = door 1 or door 2. **Door 2 widens the stage-1 note's sentence** "p* = the M reading and its measured within-2 %
+share as the pre-screen bar": that sentence names one bar, door 1. Why: stage 1 found two error profiles that meet X18's mark, most pixels
+exact with the rest model-wrong (M) and every pixel a little wrong (S), and a real depth looks more like the second; the stage-1 result also
+read, after the fact, that the within-5 % share orders the arms better than the within-2 % share (mix_0.50 has 70.2 % within 2 % and failed;
+smooth 2 % has 68.4 % and met, at 98.6 % within 5 % against 82.8 %). Door 2 is that measured arm's profile, taken before any candidate was
+compared. What the widening can cost: GPU minutes to score a candidate that then fails; it cannot make a candidate pass, because the verdict is
+X18's mark and guards on held-out photos, unchanged. Not admitted by either door: the iid 2 % profile (68.26 % / 98.74 %, just under door 2 on
+within 2 %; it failed on LPIPS). The pre-screen reads the oracle at held-out cameras to decide WHETHER a candidate is scored, never how one is
+built: the four files are frozen by sha256 before it, none is rebuilt after it, and the score refuses a changed sha (P15).
+
+**Verdict (unchanged from X18).** Per admitted candidate, through `verdict.arm_reading` imported unchanged: meets = gain_cc >= +1.0 dB AND
+gain_raw > 0 against the fold model's own reading, AND no guard failed: interval lower end > 0 (6 time blocks 4, 4, 4, 4, 4, 5; 2,000 draws;
+seed 0), claimed share >= 0.40, masked LPIPS on claimed pixels not worse than the model's, on-path hybrid not more than 0.5 dB below the model;
+fewer than 20 colour-fitted views = no reading. WORKS (a candidate meets): nothing is adopted; a new LOG entry with its own pre-data note
+repeats it on leave2 before any render path or viewer work. DEAD (gain_cc <= 0 for every scored candidate) closes the real-pixel route for
+this capture only for a candidate whose S holds (`S_training_cameras.holds` in prescreen.json; X18 amendment 2 item 5); otherwise it is recorded
+as "this depth through this fusion fails; the route is not closed" (C0's S already reads `holds: false` at the 12 training cameras: merged
+surface 1.12 % from the ruler against its own maps' 1.01 %, known.json `readings.C0_S`). IN BETWEEN (otherwise) is recorded as it reads, and no
+further candidate or knob is tried without a new design written first. **No candidate admitted:** X20 ends with no held-out score (no held-out photo is read), and "no depth on disk
+reaches the bar" goes to `OFFPATH_CAUSES.md` section 8 item 2 with each candidate's strict within-2 % / 5 % against the doors. Claim gate: the
+three pictures `score1/pic_off_{5,12,20}.png` are looked at before any reading is written.
+
+**Known answers and results (each fails only on a tool error).** Lane p's known job `x20s2_known1` (queue 20261115-132443-f0099e, 39 s,
+peak 6,530 MiB): 12 of 12 PASS: KREF; GUARD (an open of a training photo and PIL.Image.open refused under the prescreen's own build order); KSO
+(splat_only depth = SplatModel depth, bit for bit); KX (extent 6.090274572710693, diff 0); KA1a (pooling = gate.json, 1e-9); KA1b (stage-1
+targets at the 25 off cameras = stored, 1e-6, equal n); KA1c (fold model depth = X18 ray_model depth, 1e-6); KA1d (stereo_confirmed through the
+candidate path = X18 ray_stereo_model depth; strict within-count = stage-1 within-count, diff 0); KA2 (candidate path = X18's build_stereo path
+at `train[::114][:3]`, 344 of 344 parts and maps equal); KA3 (one photo's own voters against its own map, median rel 0.0006 to 0.0014 for C0,
+0.0016 to 0.0018 for stereo; bound 0.01); KA4; KAS (stereo S = stored). Every reproduction differs by 0.0. In the score job, before any
+candidate arm exists: K1 ray_oracle and K2 ray_model against X18's stored summary (5e-4, equal n), KS ray_stereo_model through the candidate
+path against X18's per-view rows (5e-4); any failure exits 1. CPU: lane p 18 of 18 tests; KA6 19 of 19 one-change mutants caught (reviewer
+20 of 20); lane c1 26 of 26 synthetic known answers; lane c2 KA1 to KA6 pass (scale 1 recovered to 1.2e-9, poses handed to the model = an
+independent pycolmap read within 8.1e-8).
+Readings at TRAINING cameras only, no pass mark (the ruler there is the oracle, which saw those photos): C0 at `train[::29][:12]`, merged
+surface against the ruler 70.1 % within 2 % / 92.1 % within 5 % / median 1.12 %; the photo's own map 73.9 % / 94.6 % / 1.01 % (the merge is
+not closer than the own map); prescreen-path smoke at 3 training cameras, strict 64.7 % / 91.3 %. C1 against the all-photo build: cleaned
+stereo median 2.33 % (73.3 % within 5 %), plane fill 5.20 % (48.2 %), C1 all 3.23 % (64.0 %), single-photo map 2.95 % (70.2 %); at held-back
+odd sparse ids 0.89 % / 7.63 % / 1.14 %. C2: MapAnything against odd ids 4.39 %, its fill cells 4.38 % (single-photo stand-in 4.76 %), stereo
+cells 0.89 %, against the all-photo build 3.35 % (65.0 % within 5 %; stand-in 2.79 %). Review c2 N1: reading the depth along the model's
+returned rays doubles the error (8.09 % against 4.39 %), so the returned intrinsics (fx, fy 12 to 17 % short) are NOT the cause of the 4.4 %;
+the cause stays open.
+
+**Prediction (mine, strict within 2 % / within 5 %, before any stage-2 data).** C0 0.52 (0.42 to 0.62) / 0.82 (0.72 to 0.90); C1 0.38 / 0.62;
+C2 0.33 / 0.62; C3 0.45 / 0.74. No door opens for any candidate; probability that any is admitted under 5 %; most likely outcome: X20 ends
+with no held-out score. Reasons: even at its own training cameras, where the model saw the photo, C0's own map sits at 73.9 % / 94.6 %, under
+both doors, and off the path the depths on disk sit at 38 to 41 % / 63 to 66 %; C1's fill is twice as far off as the single-photo map that
+gated it, and C2's fill is 4.4 % off at held-back points against the 2 % the doors count. If one were admitted (C0 the likeliest), IN BETWEEN.
+**Orchestrator's prediction (written 09:30 EST, 15 November, before the pre-screen; strict within 2 % / within 5 %).** C0 0.40 (0.33 to 0.50) / 0.66 (0.58 to 0.76): I expect the median vote of the fold model's training-view depths to land where the model's directly rendered depth already sits (40.7 % / 65.7 %), not above it as the note's writer expects. C1 0.34 / 0.60; C2 0.30 / 0.58; C3 0.37 / 0.63. No door opens; probability that any candidate is admitted 3 %. X20 then ends with no held-out score, and the statement of record is "no depth that can be built from these training photos with the tools on disk reaches either measured profile". What would surprise me: any candidate above 0.60 within 2 %.
+**Orchestrator's addendum (09:30 EST).** The three lane reviews say OK; this note's own review asked for six fixes in words (F1 to F6), applied before this commit, no code changed. The pre-screen is submitted at normal priority behind X24's four trainings, which were queued at 09:29; X19b's remaining jobs wait at low priority behind both. Seen so far of stage 2: training-camera readings and known answers only.
+
+**Cost and cap.** Stage 2 so far (queue wall): c2 smoke 25.08 s + c2 full 37.04 s + C0 7.28 s + known job 42.62 s + reviewer recompute 3.44 s
+= 115.5 s; CPU builds besides (C1 3 min 37.6 s). X20 so far: 722 s (stage 1) + 7.9 s (stage-1 reviewer) + 115.5 s = 845 s = 0.235 GPU-hours
+of its 1.5 cap. Pre-screen: not measured; estimate 5 to 15 min (four candidates x 25 views, each a 344-map median surface plus two renders);
+timeout 1,800 s, request 8,000 MiB. Score, only for admitted candidates: smoke 3.1 to 4.2 s per view, so about 2 to 2.5 min per arm over 36
+views, three known arms first; estimate 10 min for one candidate, 20 for four; timeout 3,000 s, request 12,000 MiB. Worst case by the timeouts:
+0.235 + 0.50 + 0.83 = 1.57 GPU-hours, 0.07 over the cap. Rule written now: if the pre-screen's wall time exceeds 1,550 s (5,400 - 845 - 3,000 = 1,555, rounded down),
+the score is not submitted without an amendment written before its submission; wall time = `wall_s` in the job's queue record
+`runs/queue/done/<id>.json`, the same measure as the 845 s (the known job: `wall_s` 42.62 s, not known.json's `meta.seconds` 38.98 s). One job at a time, normal priority, nice 10.
+
+**Limits known in advance.** The oracle is a ruler trained on the held-out photos, not truth: the doors measure closeness to it, so a true
+depth could fail them and every bar is optimistic. Stage 1's source maps were the oracle's own, which favour the 5 % visibility test; here
+the sources are the candidates' maps and the model's, noisier, so a candidate at a door can lose more on the score than its stage-1 twin did.
+The pre-screen looks at held-out geometry (never photos): a pass here is one fold and must be repeated on leave2. The doors are two pooled
+shares at 25 views of one fold; where the errors fall (edges, texture) is not in them. One room, one fold, one model seed, 6 time blocks.
+C0 cannot add information the fold model lacks; at most the median vote over training views removes geometry seen from no training camera.
+C1's plane fill is about twice as far off as the map that gated it (the +-10 % gate is wider than the relief of furniture). C2's 4.4 % has no
+known cause. Neighbouring video frames agree with each other, errors included, so many votes are not confirmation. Lane p's review: six
+mutants at the pre-screen's fallback and ruler construction, its door pooling and the score loop pass every test (two of them oracle leaks);
+the lines were read and are right as they stand; the CPU recompute of the doors below covers the pooling part. The photo guard patches
+open, io.open and PIL only; nothing on the path uses os.open, cv2, imageio or torchvision.io.
+
+**What follows (orchestrator, in order; one queue job at a time).**
+0. Add the prediction above; commit this note into `docs/research/LOG.md` (explicit path). Before submitting anything, on the CPU:
+   `sha256sum runs/investigate/15-depth-stage2/p/c0/cand.npz runs/investigate/15-depth-stage2/c1/cand.npz runs/investigate/15-depth-stage2/c2/cand.npz`
+   must print 7132b35f..., 2d0685d5..., 2fe9b5b6...f110; and the five files in `p/job_known1/known.json` meta.code (stage2.py, stage2lib.py,
+   stereo_lib.py, realpixel_stereo.py, perturb.py) must hash to their recorded values. Any difference: stop, no pre-screen.
+1. `bash runs/investigate/15-depth-stage2/p/submit_stage2.sh prescreen` (job `x20s2_prescreen1`, -> `runs/investigate/15-depth-stage2/prescreen1/
+   prescreen.json`). Refused (exit 2) unless `p/job_known1` is DONE with every item passing; refused (exit 65) if `prescreen1` exists.
+2. On the CPU, once `prescreen1` ended DONE (otherwise the rule for an unfinished run, last paragraph): confirm in `prescreen.json` that
+   `skipped` is `{}`; `candidates` holds exactly C0, C1, C2, C3; each one's `files[].sha256` equals the sha256 step 0 printed for that file (C3:
+   C1's, then C0's); `meta.code` equals known.json's `meta.code` for stage2.py, stage2lib.py and stereo_lib.py. A skipped or missing candidate,
+   or any difference, is a tool fault (last paragraph), never "no depth reaches the bar". Then recompute each candidate's doors from
+   `candidates.<name>.pooled.strict` (within-2 %, within-5 %, n_views) with the three bars from gate.json; they must equal the stored doors.
+   Check the pre-screen's wall time (`wall_s` in its queue record `runs/queue/done/<id>.json`, the same measure as the 845 s) against 1,550 s.
+3. `bash runs/investigate/15-depth-stage2/p/submit_stage2.sh score` (job `x20s2_score1`, -> `score1/`). Refused (exit 2) unless prescreen1 is
+   DONE (and known1 passing); exit 3 "no candidate admitted" = the kill: open prescreen.json, confirm `done: true` and `admitted: []`, and
+   also step 2's checks (`skipped` is `{}`; `candidates` exactly C0, C1, C2, C3; every `files[].sha256` as step 0 printed; `meta.code` equal to
+   known.json's for stage2.py, stage2lib.py and stereo_lib.py), record, X20 ends; if any of these fails, exit 3 is a tool fault (last
+   paragraph), not the kill; refused (exit 65) if `score1` exists; inside, a changed sha or a failed K1 / K2 / KS stops it before any candidate arm.
+4. `bash runs/investigate/15-depth-stage2/p/submit_stage2.sh verdict` (CPU, -> `verdict1/verdict.json`). Refused unless score1 is DONE with its
+   known pass passed; refused if verdict1 exists. Then `verdict.json` `ray_stereo_model_largest_diff_from_stored_x18_reading` must be <= 1e-3
+   (twice TOL_K12); a larger value, or null, is a tool fault and no label is read. Why this bar: KS holds every numeric field of
+   ray_stereo_model's per-view rows to 5e-4 (the model's same-pixel figures are fields of that row), and each compared field of the reading is a
+   mean of one such field or of a difference of two, so a correct tool stays within 1e-3 (CPU, X18's stored rows through run_verdict's own
+   comparison: 0.0 as stored; 0.00099999999999996 with every row field moved to the KS bound; `review_note/fix_scratch/f6_check.py`). One input
+   is held by no known check: the fold model's whole-picture PSNR at the 11 on-path views (row field `model_whole`, inside `on_hybrid_minus_model`
+   and so inside every candidate's on-path guard; K2 holds the model's off-path summary only), so this bar is the run's one check of it (moved by
+   2e-3 with KS passing, the field reads 0.002).
+5. Look at `score1/pic_off_{5,12,20}.png`; then record in LOG.md and `OFFPATH_CAUSES.md`. Watch: `bash runs/investigate/15-depth-stage2/p/submit_stage2.sh status`.
+Never rerun the c1 or c2 build commands (their meta clock changes the sha and the score refuses). A known answer failing in the run of record:
+no reading; the fix and the new folder names are one recorded tool change with new sha256s (stage2.py hard-codes `job_known1`, `prescreen1`,
+`score1` at lines 42 to 44 and submit_stage2.sh the same folders plus `verdict1`; an existing folder is refused, exit 65, by submit_stage2.sh
+`fresh`, pinned_job.sh line 8 and stage2.py's verdict mode); the known job is rerun on the changed code first; no rerun is submitted unless
+X20's queue wall so far (`wall_s` summed over X20's queue records, `runs/queue/done/` and `runs/queue/failed/`) plus the rerun's timeout stays
+within 5,400 s, otherwise an amendment is written first; a second failure stops X20 with the tool fault recorded. A pre-screen or score that
+ends without DONE (timeout, crash, FAILED) is not a reading: its partial prescreen.json / score.json is not opened for doors, labels or scores;
+the cause is read from its `log.txt` and recorded, and the rerun rule applies; exit 75 (ENVIRONMENT: not enough free memory, pinned_job.sh
+line 21, folder not created) is resubmitted unchanged and is not a rerun.
