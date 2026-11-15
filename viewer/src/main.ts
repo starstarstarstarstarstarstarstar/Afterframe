@@ -99,8 +99,16 @@ async function main() {
   // (default: 16-bit floats): a further 0.2, twice the splat memory, so opt-in.
   const qExt = q.get("ext") === "1", qSort = q.get("sort");
   const qSortZ = qSort === "z" || (qSort !== "radial" && !STUDY);
+  // Test switches (2026-11-15, viewer parity): ?stddev= ?maxpx= ?minalpha= set the library's footprint cut-offs (maxStdDev,
+  // maxPixelRadius, minAlpha). Absent = the library's own defaults (sqrt 8 sigma, 512 px, 0.5/255), exactly as before.
+  const qNum = (k: string) => { const v = q.get(k); return v !== null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : undefined; };
+  const cut: { maxStdDev?: number; maxPixelRadius?: number; minAlpha?: number } = {};
+  if (qNum("stddev") !== undefined) cut.maxStdDev = qNum("stddev");
+  if (qNum("maxpx") !== undefined) cut.maxPixelRadius = qNum("maxpx");
+  if (qNum("minalpha") !== undefined) cut.minAlpha = qNum("minalpha");
   const spark = new SparkRenderer({ renderer, preBlurAmount: drawAA ? 0.0 : 0.3, blurAmount: drawAA ? 0.3 : 0.0,
-                                    accumExtSplats: qExt, sortRadial: !qSortZ });
+                                    accumExtSplats: qExt, sortRadial: !qSortZ, ...cut });
+  A.cut = { maxStdDev: spark.maxStdDev, maxPixelRadius: spark.maxPixelRadius, minAlpha: spark.minAlpha };
   A.raster = drawAA ? "antialiased" : "classic"; A.ext = qExt; A.sort = qSortZ ? "z" : "radial";
   const threeScene = new THREE.Scene();
   threeScene.add(spark);
@@ -118,6 +126,7 @@ async function main() {
   threeScene.onBeforeRender = syncPad;
   const up = new THREE.Vector3(...(scene.up as [number, number, number])).normalize();
   camera.up.copy(up);
+  let applyExact: () => void = () => { /* replaced below by the viewer-parity test hook */ };
   addEventListener("resize", () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 
   // ---- per-splat support texture: RG8UI, texel (i % W, i / W) = (n_views, spread_deg) ----
@@ -226,7 +235,9 @@ async function main() {
     return { gsplat: dyno.combineGsplat({ gsplat: gsplat!, rgb, opacity }) };
   });
 
-  const mesh = new SplatMesh({ url: dir + "scene.spz", objectModifier: modifier, extSplats: qExt });
+  const splatFile = q.get("file") === "ply" ? "scene.ply" : "scene.spz";   // test switch: ?file=ply = the unquantised pieces
+  A.splatFile = splatFile;
+  const mesh = new SplatMesh({ url: dir + splatFile, objectModifier: modifier, extSplats: qExt });
   mesh.objectModifier = modifier;
   mesh.enableViewToObject = true;   // redo the per-splat pass when the view moves (the aim-aware fade depends on it)
   mesh.updateGenerator();
@@ -568,6 +579,39 @@ async function main() {
   }
   Object.assign((window as any).__afterframeApi, { pose: poseText, loadPose });
 
+  // ---- test hooks (2026-11-15, viewer parity; runs/investigate/13-viewer-parity). setCameraExact puts the camera on a pose with
+  // the full pinhole K, principal point included (COLMAP c2w, pixels with (0,0) the top-left CORNER of the picture, as gsplat reads
+  // K), and keeps it there every frame until clearCameraExact. readRGB draws once and returns the whole drawing buffer as RGB
+  // rows from the top (base64). Without these calls nothing below runs. ----
+  let exact: { M: THREE.Matrix4; fx: number; fy: number; cx: number; cy: number; w: number; h: number } | null = null;
+  applyExact = () => {
+    if (!exact) return;
+    const { M, fx, fy, cx, cy, w, h } = exact;
+    M.decompose(camera.position, camera.quaternion, new THREE.Vector3());
+    camera.fov = 2 * Math.atan(h / 2 / fy) * 180 / Math.PI;   // syncPad reads the focal from fov and the buffer height
+    const n = camera.near;
+    camera.projectionMatrix.makePerspective(-n * cx / fx, n * (w - cx) / fx, n * cy / fy, -n * (h - cy) / fy, n, camera.far);
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    camera.updateMatrixWorld(true);
+  };
+  Object.assign((window as any).__afterframeApi, {
+    setCameraExact: (m: number[][], fx: number, fy: number, cx: number, cy: number, w: number, h: number) => {
+      unsnap(); exact = { M: c2w(m).multiply(flip), fx, fy, cx, cy, w, h }; applyExact();
+      const b = renderer.getDrawingBufferSize(new THREE.Vector2());
+      return { bufferW: b.x, bufferH: b.y, fov: camera.fov, near: camera.near };
+    },
+    clearCameraExact: () => { exact = null; camera.aspect = innerWidth / innerHeight; setFov(exploreFov); ypr.sync(); },
+    readRGB: () => {
+      applyExact(); syncPad(); renderer.render(threeScene, camera);
+      const gl = renderer.getContext(); const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+      const px = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      const rgb = new Uint8Array(w * h * 3);
+      for (let y = 0; y < h; y++) { const src = (h - 1 - y) * w * 4, dst = y * w * 3; for (let x = 0; x < w; x++) { rgb[dst + 3 * x] = px[src + 4 * x]; rgb[dst + 3 * x + 1] = px[src + 4 * x + 1]; rgb[dst + 3 * x + 2] = px[src + 4 * x + 2]; } }
+      let s = ""; for (let i = 0; i < rgb.length; i += 0x8000) s += String.fromCharCode.apply(null, rgb.subarray(i, i + 0x8000) as unknown as number[]);
+      return { w, h, pad: spark.preBlurAmount, b64: btoa(s) };
+    },
+  });
+
   // ---- "tidy" style (2026-11-12, owner: "clean the artifacts up or put it in a style where noise is less apparent").
   // Away from the filmed path the noise is mostly splats that were only ever seen from a narrow range of directions: their depth
   // was never pinned down, so from a new spot they show as spikes, smears and bright blobs. As the viewer leaves the path those
@@ -682,10 +726,11 @@ async function main() {
   addEventListener("keydown", (e) => { if (e.code === "KeyT" && !STUDY) { tidyOn = !tidyOn; A.tidyOn = tidyOn; } });
   A.tidyOn = tidyOn;
   const guess = await initGuess({ q, scene, renderer, threeScene, spark, camPos, line, A, api: (window as any).__afterframeApi });
-  const t0 = performance.now(); let last = t0; const stamps: number[] = [];
+  const t0 = performance.now(); let last = t0; const stamps: number[] = [];   // (applyExact: a no-op unless a test set a pose)
   renderer.setAnimationLoop((now) => {
     const wall = Math.min(0.5, (now - last) / 1000), dt = Math.min(0.1, wall); last = now;
     update(dt, keys, wall);
+    applyExact();
     const pa = photoForce ?? photoAlpha;
     photo.style.opacity = String(pa); photo.style.display = pa > 0.001 ? "block" : "none";
     syncTidy();
