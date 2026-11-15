@@ -97,7 +97,10 @@ async function main() {
   // 255 for the solid-wall build, 6.3 -> 5.4 for the first build. So: the trainer's order, except in the study viewer (its
   // settings are fixed with the study); ?sort=radial|z overrides. ?ext=1 keeps splat centres at full precision in the library
   // (default: 16-bit floats): a further 0.2, twice the splat memory, so opt-in.
-  const qExt = q.get("ext") === "1", qSort = q.get("sort");
+  // X23 adoption (2026-11-15): ext defaults ON (and file defaults to scene.ply, below); ?ext=0 and ?file=spz give the old behaviour
+  // exactly. The study viewer (?study=1) keeps the old defaults: its settings are fixed with the study.
+  const qExtRaw = q.get("ext");
+  const qExt = qExtRaw === null ? !STUDY : qExtRaw === "1", qSort = q.get("sort");
   const qSortZ = qSort === "z" || (qSort !== "radial" && !STUDY);
   // Test switches (2026-11-15, viewer parity): ?stddev= ?maxpx= ?minalpha= set the library's footprint cut-offs (maxStdDev,
   // maxPixelRadius, minAlpha). Absent = the library's own defaults (sqrt 8 sigma, 512 px, 0.5/255), exactly as before.
@@ -239,8 +242,13 @@ async function main() {
     return { gsplat: dyno.combineGsplat({ gsplat: gsplat!, rgb, opacity }) };
   });
 
-  const splatFile = q.get("file") === "ply" ? "scene.ply" : "scene.spz";   // test switch: ?file=ply = the unquantised pieces
-  A.splatFile = splatFile;
+  // Which file: default scene.ply (the unquantised pieces; X23 arm B2). ?file=spz = the compressed file. A bundle without a scene.ply
+  // falls back to scene.spz (existence check: 4 bytes of the ply header, because the dev server answers a missing file with the page).
+  const fileRaw = q.get("file");
+  const hasPly = await fetch(dir + "scene.ply", { headers: { Range: "bytes=0-3" } })
+    .then(async (r) => r.ok && new TextDecoder().decode((await r.arrayBuffer()).slice(0, 3)) === "ply", () => false);
+  const splatFile = (fileRaw === "ply" || (fileRaw === null && !STUDY)) && hasPly ? "scene.ply" : "scene.spz";
+  A.splatFile = splatFile; A.splatFileFallback = (fileRaw === "ply" || (fileRaw === null && !STUDY)) && !hasPly;
   const mesh = new SplatMesh({ url: dir + splatFile, objectModifier: modifier, extSplats: qExt });
   mesh.objectModifier = modifier;
   mesh.enableViewToObject = true;   // redo the per-splat pass when the view moves (the aim-aware fade depends on it)
@@ -258,6 +266,7 @@ async function main() {
   A.fadedShare = countWeak();
 
   // order check: Spark's splat i must be the PLY record i (support.bin is in PLY order)
+  if (hasPly) {
   const head = new Uint8Array(await (await fetch(dir + "scene.ply", { headers: { Range: "bytes=0-4095" } })).arrayBuffer());
   const hdrEnd = new TextDecoder().decode(head).indexOf("end_header\n") + 11;
   const nProps = (new TextDecoder().decode(head.slice(0, hdrEnd)).match(/property float/g) || []).length;
@@ -270,6 +279,7 @@ async function main() {
     maxErr = Math.max(maxErr, Math.abs(c.x - f[0]), Math.abs(c.y - f[1]), Math.abs(c.z - f[2]));
   }
   A.orderCheckMaxErr = maxErr;
+  } else A.orderCheckMaxErr = null;   // no scene.ply to check the order against
 
   // ---- filmed path as a line + camera ----
   const c2w = (m: number[][]) => new THREE.Matrix4().set(...(m.flat() as [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number]));
