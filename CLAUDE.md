@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-15 11:07 — X24 read: longer training helps (+1.56 dB, no blank views); X20 ended (no depth admitted); 90,000-step showcase build and part B queued, then X23's pages; X19b at low priority; next: check the new bundle in the viewer.
+**Last updated:** 2026-11-15 11:39 — X25 closed (no blank position in any showcase bundle); 90,000-step bundle built: crisper near the path, no better off it; next: part B's verdict.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -360,6 +360,31 @@ instead of inventing it, and a benchmark ("OffPath") plus a written report of wh
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
 
+## Current state (2026-11-15 11:39 — X25 CLOSED: no blank position in any showcase bundle (1,200 filmed frames and 1,197 midpoints each); the blank stretches belong to X24's two test models only; the 90,000-step showcase bundle is BUILT and was looked at in the viewer: a little crisper near the path, no better off it, so NO default advice before part B reads; record: `docs/research/LOG.md` "X25" (amendment 1, records 1 and 2, 4f9b4c7) and "X24 addendum"; NEXT = part B's verdict, then X23 record 2, then X19b)
+- **Asked** (owner): loop ticks "see progress and continue it" (last at 11:33). Standing: "no limit, keep going dont stop".
+- **X25** (`runs/investigate/17-blank-census/`; rule amended before any count, cd4cb2f): the first rule (neighbouring frames as the reference) failed its own known
+  answers: this clip's consecutive frames differ by 18 to 21 dB in a sound model. New rule: three models at the SAME camera, plus the photo at filmed frames;
+  it found 58 of 58 photo-truth blank cases on X24's models and misnamed no sound one. Census: BLANK 0 in `all3`, `all3_stock`, `all3_stock90k`; lowest filmed
+  frame against its photo 25.2 / 25.3 / 27.2 dB. `all3` (the default) is about 3 dB under stock on frames 1258 to 1279 by BRIGHTNESS (looked at), not by geometry.
+- **X24's blank stretches, corrected:** A30 is under 18 dB on 22 filmed frames in a row (1486 to 1507), A30b on 36 (401 to 436), trained frames included; A90 and
+  the three showcase bundles on none: 2 of 4 thirty-thousand-step models. Cause by a deletion test with pictures: a cloud of a few thousand small pieces close to
+  the camera path (silencing 3,083 of 844,027 pieces takes A30's stretch from 13.4 to 23.9 dB); large pieces play no part.
+- **90,000-step showcase bundle:** `http://localhost:5391/?bundle=owner_room4_all3_stock90k` (1,060,406 pieces, beside the others). Viewer pictures at the four
+  saved poses against `_stock` (`runs/investigate/16-train-length/viewer_pair90k/`, sent to the owner): `saved2` (near the path) a little crisper; `couch`, `p3`,
+  `p4` (off the path) not better, `p3` hazier. The measured +1.56 dB (+1.1 dB on sound views) is for views ON the filmed path.
+- **Queue now:** `x24_s90` (running since about 11:35) → `x24_s90s` → X23's nine pages + snap (ids `20261115-160639-*`) → X19b low (ids `20261115-132549-*`).
+  Watchers (die with the session): `btgbjtf1s` part B (submits `submit_x24.sh partb_score`), `bz11v2166` X23 (submits `submit_rec2.sh score`), `bke8cfuc5` X19b.
+- **Part B close** (`runs/investigate/16-train-length/`): `bash submit_x24.sh partb_score` if the watcher is gone, then `partb_known`, `partb_verdict`. A statement only
+  if the off-path colour-fitted difference is under -0.5 dB with the interval's upper end under 0 (base stock seed 0). My prediction, written before the viewer
+  pictures: s90 -0.15, s90s -0.2, no statement 0.75. Then tell the owner which bundle the numbers and the pictures favour; the default stays the owner's call.
+- **X23 record 2 and X19b:** steps unchanged, in the 11:07 block below (X23: `score_record2/gates.json`, criterion (d) overlap check, `verdict.json`, LOOK and write
+  criterion (e) before naming an arm, snap score, then `serve_lane.sh stop`; X19b: `submit_full_b.sh verdict`, the full-resolution job, pictures).
+- **Candidate, not designed:** removing pieces that sit close to where a camera stood. X25's deletion test supports it; X24's held-out photos in those stretches are
+  used up, so a design needs a distance rule fixed in advance and the benchmark folds as held-out data.
+- **Unchanged:** the default bundle is the owner's call (links: `owner_room4_all3` default, `_stock`, `_range`, now `_stock90k`). Not merged: `rvv-imp-reset` d9ca802 ·
+  `rvv-pilot-reset` 6506cb1 (never) · `viewer-parity` (1e37b7c) · `rvv-train-len` (2d734df). Kervyxa worker's database over quota since 14 Nov 06:15: the owner's
+  decision, never touch the worker. This session is very long (the context-cost hook asks for a fresh one); this card and `LOG.md` carry everything.
+
 ## Current state (2026-11-15 11:07 — X24 part A READ: LONGER HELPS, +1.56 dB at 90,000 steps on photos never trained on, and the 30,000-step models have blank-screen views the long ones do not; X20 stage 2 READ: no depth admitted, X20 ended; the 90,000-step showcase build and part B are QUEUED ahead of X23's nine remaining pages; record: `docs/research/LOG.md` "X24 part A result" (5c5a0db), "X20 stage 2 result" (f2df823), "X23" addendum 2 (4b872e5); NEXT = check the new bundle in the viewer when its watcher reports, then part B's verdict, then X23's score)
 - **Asked** (owner): about 04:15 "no limit, keep going dont stop"; the hourly loop "see progress and continue it".
 - **X24 part A** (150 held photos, whole picture, full size): A30 33.06 dB · A30b (seed 1) 33.15 · A90 34.62 (+1.56 [+0.86, +2.65], SSIM +0.011, LPIPS -0.016) ·
@@ -422,32 +447,6 @@ only tester · static places first (moving scenes = measurement-only lane).
   the status script's "lower this project's load" line is about that. Reported to the owner 08:53; never touch the worker.
 - **Unchanged:** the three viewer links; the default is the owner's call. Not merged: `rvv-imp-reset` d9ca802 · `rvv-pilot-reset` 6506cb1 (never) ·
   `viewer-parity` (1e37b7c) · `rvv-train-len` (2d734df).
-
-## Current state (2026-11-15 08:07 — X23 (viewer parity) record run 1 is VOID by its own gate: the browser capture wrote all-black pictures at 129 of 800 poses, no reading was printed; a fix-and-review workflow repairs the capture before the record is shot again; the fast path LANDED on main (bd28d33); X19b's 13 remaining jobs are queued at low priority since 08:25; X20 stage 2 and X24 still in preparation; record: `docs/research/LOG.md` "X23", bullet "Record run 1 is VOID" (ac5dc45); NEXT = read the capture fix's hand-back and review, write the addendum, shoot the record again)
-- **Asked** (owner): about 04:15 "no limit, keep going dont stop"; the hourly loop "see progress and continue it".
-- **X23:** `score_record/gates.json` has `fail = ["KA4b"]`; the first read after a camera change is black at 19 to 86 poses per page on the real bundles (rare on the
-  fixtures), and two black reads in a row were accepted. Cause not established (the hook renders and reads in one step, so the splat library drew nothing).
-  Workflow `we1uhfgbm` (builder, then independent reviewer, both opus): `runs/investigate/13-viewer-parity/HANDBACK_FIX.md`, `review/REVIEW_FIX.md`. It may use
-  browser-against-browser quantities only; it prepares per-page record jobs under 900 s (`submit_rec2.sh`, target `shots/record2/`) and does NOT shoot the record.
-  When it returns OK: write the addendum into `LOG.md` (X23) BEFORE any shot of record: the cause, the repaired rule, the new gates, and what was already seen
-  (the alignment gate printed PSNR(B0, R_ply) 32.7 to 34.6 dB at 13 on-path views). Then `submit_rec2.sh shots`, `snap`, `score`; gates, verdict, LOOK at the
-  sheets, write criterion (e) before naming an arm; `bash runs/investigate/13-viewer-parity/jobs/serve_lane.sh stop` at the very end (lane server 5397, pid 1857767; never 5391).
-  It also answers for the owner whether the frames ON SCREEN go black after a camera jump.
-- **Fast path: LANDED on main (08:51, bd28d33).** Proof: `cmp_rec2_fullA` JITTER (LPIPS leaves only, at most 1.8e-7), `cmp_fullA_fullB` EXACT; pre-merge items
-  507935b; 331 tests passed on the merged tree; smokes and seals ok (`.pq/pq-20261113-rvv/steps/FAST.landed.md`). Use: `SCORE_JOBS=2 REUSE_NULLS=<scored fold's
-  score folder> tools/rvv_baseline.sh ...` (off by default; any difference is a loud refusal, exit 5). Full fold: 806 s with two jobs, 594 s with nulls reused.
-  The frozen evaluator of record still runs from the pin `.pq/wt/pin-eval-b` (bb660df).
-- **LOOK, not this project's doing: the Kervyxa production worker's database refuses every query** ("Your account or project has exceeded the quota", Neon) since
-  2026-11-14 06:15 EST, about 337 errors an hour; unit active, pid 5592, 0 restarts. The status script prints "lower this project's load first": the cause is the
-  database quota, not load. Reported to the owner 08:51; never touch the worker.
-- **X19b: the 13 remaining jobs are QUEUED at LOW priority since 08:25** (ids `20261115-132549-*`; the launcher's priority is now `${PRIO:-normal}`, a scheduling
-  change only, noted in `runs/investigate/14-recipe-fullsize-b/ORCH_NOTES.md`): they fill the card, and any lane's normal or high job goes ahead of those not
-  started. t1 was 495 s, 851,126 pieces, `verify/t1_ok.json` PASS. Watchers: `bngq46z0k` runs `submit_full_b.sh known2c` after the first scoring job;
-  `bke8cfuc5` reports the end of the block. Close: `verdict`, the full-resolution job (`fullres_b/fullres_job_b.sh`), the driver on `runs/rvv/full2_fr`, pictures.
-- **X20 stage 2** (workflow `wqlfif922`) and **X24** (workflow `wfpwss8uu`): as in the block below; X24's builder was PARTIAL at 07:54 (known-answer job), no review yet;
-  stage 2 has C1 ready (plane fill poor), C2 inference done, the pre-screen tool in progress.
-- **Unchanged:** the three viewer links (`?bundle=owner_room4_all3` default, `_stock`, `_range`); the default is the owner's call. Not merged: `rvv-imp-reset`
-  d9ca802 · `rvv-pilot-reset` 6506cb1 (never) · `viewer-parity` · `rvv-train-len`.
 
 ## Run it
 ```bash
@@ -513,7 +512,8 @@ Rebuild steps and every version: `docs/PINS.md`.
 - **Merging depth from many photos** (added 2026-11-15): never take "the nearest supported points" of a merged cloud: it reads the near tail (stereo 1.6 % too near, single-photo 13 %). Take a median over photos, one vote per photo (`runs/investigate/11-stereo-reproj/scripts/stereo_lib.py`, `MedianSurface`). Neighbouring video frames agree with each other, errors included: "5 photos agree" is not confirmation.
 - **A known answer must test the tool, not the method** (added 2026-11-15): write each check so that only a tool error can fail it (a photo through its OWN depth returns the photo), and keep method-quality readings beside it without a pass mark of your own.
 - **Never pair a fold scene with the full-size photo folder** (added 2026-11-15, X19): `prepared_full` went through its own undistortion canvas, so its camera is 0.157 % shorter in focal length and 0.5 px off in centre against twice the benchmark camera. The trainer silently doubles the fold's camera. Use a photo set built at exactly twice the benchmark camera (`prepared_full2x`, X19b); the showcase builds (scene = `prepared_full` with its own cameras) are fine.
-- **30,000 steps undertrain a full-size build of 1,000+ photos** (added 2026-11-15, X24): +1.56 dB at 90,000 steps on photos never trained on, and each 30,000-step model has a seed-dependent stretch of the path where the view is one blank piece (4.6 to 17 dB). A mean over views hides it: read the per-view minimum, and look at the worst view.
+- **30,000 steps undertrain a full-size build of 1,000+ photos** (added 2026-11-15, X24): +1.56 dB at 90,000 steps on photos never trained on, and 2 of the 4 thirty-thousand-step models looked at (X24's two, not the showcase bundles) have a stretch of 22 to 36 filmed frames, trained ones included, where a cloud of small stray pieces close to the camera path blanks the view (X25). A mean over views hides it: read the per-view minimum against the photo at every filmed frame, and look at the worst view (`runs/investigate/17-blank-census/`). The gain was measured ON the filmed path; in the viewer the 90,000-step bundle looks no better off it.
+- **A photo-free check of a render needs a reference at the SAME camera** (added 2026-11-15, X25): this clip's consecutive filmed frames differ by 18 to 21 dB even in a sound model, so a neighbouring frame cannot tell a blank view from fast motion. Compare three independently trained models at one camera (two agree, the third is off), use the photo wherever one exists, and validate the rule on models that have photo truth first.
 - **Reading a WebGL canvas while a library reads back asynchronously** (added 2026-11-15, X23): three.js keeps a PIXEL_PACK buffer bound while it awaits a GPU fence (Spark's sort uses it); a `gl.readPixels` into an array in that window fails with error 1282 and returns ZEROS, so a black screenshot or an absurd frame rate (16,129 fps) is a failed read, not a black render. Unbind the pack buffer before reading, check `gl.getError()`, and wait for the library's own "sort settled" state, not a fixed delay (`runs/investigate/13-viewer-parity/scripts/parity_shots2.mjs`).
 - **Give a capture or scoring tool a known answer at the SIZE of the real data** (added 2026-11-15, X23): the black read was 0 of 32 on the tiny fixtures and 19 to 86 per page on the real bundles; timing-dependent defects hide on small scenes.
 - **Score the photo itself through a scoring route before trusting the route** (added 2026-11-15, X19): the full-size photo reduced 2 x 2 reads only 35 dB against the benchmark-size photo, so the evaluator's `x2` arm form caps on-path scores and halves on-path differences. For full-size models use `runs/investigate/12-recipe-fullsize/fullres/` (full-resolution on-path score, reviewed).
