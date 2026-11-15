@@ -1384,7 +1384,7 @@ twice the seed noise is 0.51 dB.
   median and the single-photo maps 4.24 %, the latter in-sample because their scale was fitted on these points; on the 4,900 pairs outside
   that fit 7.09 % and 3.26 %) · `verify/s5_sheet/sheet.py`. So the reference's own floor at textured pixels is about 1.6 %: the 2 % bar is
   tight against it, as noted before data.
-- **RESULT (filled 21:12 EST; fold leave4, one room, one stereo configuration; every figure below was computed after 20:56:29, when the job
+- **RESULT (filled 21:05 EST; fold leave4, one room, one stereo configuration; every figure below was computed after 20:56:29, when the job
   ended): IN BETWEEN by the fixed rule.** Job `20261115-010651-9733c8`: exit 0, 344 of 344 geometric and photometric maps, **2,978
   GPU-seconds** (49.6 minutes; 3.9 s per photo in the first pass, 5.3 s in the second), COLMAP 4.2.1, 640 x 359 maps.
 
@@ -1412,8 +1412,8 @@ twice the seed noise is 0.51 dB.
   **the rule's reference depth 1.55 %** (signed -0.51 %; 36.0 % / 80.8 %), **single-photo 4.11 %** (13.1 % / 57.2 %). Points seen by 10
   photos or more: 0.84 / 1.46 / 3.96 %; points with reprojection error under 1 pixel: 0.75 / 1.32 / 3.81 %; the 3,959 pairs outside the
   single-photo fit: 2.07 / 3.21 / 6.88 %. The reviewer's own parser gives the same three figures; shifting the read-out by a quarter of a
-  map pixel changes the stereo figure by less than 0.0001, so the maps are registered. So at textured pixels stereo is closer to the
-  triangulated points than the rule's reference is: there, the 2 % bar measured mostly the reference.
+  map pixel changes the stereo figure by less than 0.0001, so the maps are registered. At textured pixels stereo is closer to the
+  triangulated points than the rule's reference is; how much of the 2.60 % that explains was put to three skeptics (below).
 - **S4, stereo against single-photo** where both have a value: median difference 4.22 %, signed +1.43 %.
 - **S5, the sheet, looked at** (`runs/investigate/8-mvs/verify/s5_sheet/geometric/sheet_1.png`, `sheet_2.png`; 8 photos by rule; white =
   no value): stereo has values on furniture, clutter, shelves, the kitchen counter and the stair railing, and NONE on walls, ceiling, the
@@ -1425,3 +1425,39 @@ twice the seed noise is 0.51 dB.
 - **What this is and is not.** It is one classical stereo method at one setting (640 wide, COLMAP defaults, 12 sources per photo), one
   fold, one room, measured against a reference that is itself 1.5 % off at textured pixels. By the rule written before data the
   reprojection test does not follow from this verdict; the hybrid route is neither opened nor closed.
+- **Challenged by three skeptics** (workflow `wf_80b01f50-4ed`, Opus, each with its own code and told to refute one reading of mine; folders
+  `runs/investigate/8-mvs/verify/redteam/`; reported 21:16 EST; all three answered "partly"; each first reproduced the rule figures,
+  0.473598 / 2.603 % and 0.997093 / 2.949 %). Figures marked (1) come from one skeptic's code and were not recomputed by a second.
+  - **Is IN BETWEEN a near miss?** Not on the ADEQUATE side: resampling photos in blocks of 20 (2,000 draws) puts stereo's median at
+    [2.44, 2.80] % with no draw at or under 2.0 %; the lowest reading under any path, reference filter, clip, block or one global scale is
+    2.16 %; 41.8 % of stereo's pixels are within 2 % (the bar needs 50 %) (1). Under the rule as written stereo is below single-photo in
+    99.9 % of draws (difference [-0.56, -0.14] points) (1). **On the same pixels** (single-photo scored only where stereo has a value,
+    83.4 million; three skeptics agree) single-photo reads **2.72 %** against stereo's 2.60 %: the lead shrinks to 0.12 points
+    [-0.27, +0.02] and 4 to 8 % of draws read DEAD (1). About two thirds of stereo's lead under the rule comes from answering only on
+    easier pixels. Coverage is thinly clear of 40 %: lower bound 41.1 to 42.2 %, 92 of 344 photos under 40 %, 26 under 25 %; one of 8
+    natural segments reads DEAD on its own (frames 909 to 983) (1).
+  - **Where stereo has no value** (1). Coverage rises steadily with texture: 2.1 % in the flattest tenth of pixels, 79.3 % in the most
+    textured; the flattest three tenths hold 51 % of all holes; 14.7 % of holes are on clearly textured pixels (the bookshelf in
+    frame_00401; nearly half of them in the left third of the picture). The holes are made by the consistency filter: the first pass has
+    a value on 99.6 % of even the flattest tenth. **My sheet reading "the error sits at silhouettes" is refuted as a summary:** 17.2 % of
+    stereo's pixels are more than 10 % off the reference and only 40 % of those lie near a depth edge; 63 % lie within 4 pixels of a
+    hole, 35 % in the top third (on 22 % of the pixels), and the rate is 26 to 29 % on weakly textured pixels against 12 to 14 % on
+    textured ones (a flat upper wall in frame_00401 is 36 to 65 % off). On the same pixels stereo has more pixels within 1 % than
+    single-photo (23.6 against 20.6 %) and FEWER within 5 % (69.2 against 71.5 %; more than 10 % off: 17.2 against 11.8 %): a tighter
+    core and a heavier tail, against this reference.
+  - **Is the reference to blame for the 2.60 %?** (1) It does lean toward the single-photo maps, a little: it follows their local error
+    with slope about 0.1 (stereo control 0.015). At the sparse points stereo is closer to the points than the reference is (0.94 against
+    1.55 % on the rule's grid; 0.53 against 0.97 % on the best points; 2.13 against 3.20 % at points seen by only one training photo).
+    But stereo against the reference AT those pixels is 1.45 %, under the bar, and it rises with the distance to the nearest sparse
+    point: 1.77 % at 3 to 5 pixels, 2.89 % at 11 to 20, **4.11 % beyond 20 pixels, where a quarter of stereo's pixels lie.** Whose error
+    that rise is cannot be decided from what is on disk (no independent depth away from texture); a variance split leans toward stereo
+    (reference share 24 to 48 %). **My first reading, "there the 2 % bar measured mostly the reference", is not shown and is withdrawn.**
+  - Corrected fact (checked in the camera solve): the fold's 344 training photos come from two clips (c01 and c02, 172 each).
+- **What stands.** (1) IN BETWEEN by the rule, robustly not ADEQUATE. (2) Stereo at this setting is two things: at textured pixels the
+  most accurate depth on disk (0.90 % from the triangulated points; single-photo 4.11 %; the rule's reference 1.55 %), and elsewhere
+  absent (53 % of the pixels) or unreliable (17 % of its own pixels more than 10 % off the reference, mostly at the fringes of its
+  holes). (3) Against the rule's reference it is not shown better than the single-photo maps on the same pixels. (4) Nothing here says
+  what real photo pixels carried through this depth look like: only a reprojection test against held-out photos can, and the rule does
+  not call for one. **Next:** the owner's call on that test as a new step (leave4 maps exist, no new stereo job; arms and bar in
+  `OFFPATH_CAUSES.md` section 8, item 2).
+- **GPU:** 2,978 s (the one stereo job); every check after it on the CPU. Agents: 10 (7 building and reviewing, 3 skeptics).

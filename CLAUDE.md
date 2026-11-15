@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-14 19:30 — run pq-20261114-guess CLOSED (labelled guess layer built, measured, merged; close-out at the top of `docs/research/GUESS_LAYER.md`); loop stopped; next: the faithful program in a fresh session (`docs/research/PROGRAM.md` "Next experiments").
+**Last updated:** 2026-11-14 21:17 — stereo-depth adequacy check RUN: IN BETWEEN by the fixed rule (coverage 47.4 %, error 2.60 %; bar 2 %; single-photo 2.95 %); record in `docs/research/LOG.md` "X14 run"; next: the owner's call on a reprojection test against held-out photos.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -360,6 +360,35 @@ instead of inventing it, and a benchmark ("OffPath") plus a written report of wh
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
 
+## Current state (2026-11-14 21:17 — the stereo-depth adequacy check is RUN: IN BETWEEN by the rule fixed before data (stereo has a value on 47.4 % of the picture and is 2.60 % off the reference; bar 2 %; single-photo maps 2.95 %); record: `docs/research/LOG.md` "X14 run"; NEXT = the owner's call on ONE new measurement the rule does not call for: real pixels through these stereo maps, scored against held-out photos)
+- **Asked** (owner, about 20:00): "Run the stereo-depth adequacy check from footage already on disk". Job `mvs_pm_leave4` (queue id
+  `20261115-010651-9733c8`): COLMAP 4.2.1 patch-match on the 344 training photos of fold leave4, 640 wide: exit 0, 344 of 344 maps, **2,978 GPU-s**.
+  Pre-data note, amendment and result were committed in that order (30641ca, 08a7440, 10689b4), then the challenge.
+- **By the rule:** coverage 0.4736 (bar 0.40), pooled median error 2.603 % (bar 2 %; single-photo maps 2.949 %, read again in the same run):
+  neither ADEQUATE nor DEAD. A second measurement by an agent that never saw the prepared scripts: equal to five digits.
+- **Found before any stereo figure was read:** the prepared scorer counted errors of 200 % or more twice (two reviewers, independently). One
+  line corrected and recorded first; as prepared it reads 2.608 %, the same verdict.
+- **What three skeptics left standing:** robustly not ADEQUATE (no draw of 2,000 block resamplings at or under 2 %). At 327,764 sparse-point
+  pairs stereo is 0.90 % off, the rule's reference 1.55 %, single-photo 4.11 %: at textured pixels it is the most accurate depth on disk. It
+  has NO value on flat surfaces (coverage 2 % in the flattest tenth of pixels, 79 % in the most textured), and 17 % of its own pixels are more
+  than 10 % off the reference, mostly at the fringes of its holes. On the same pixels single-photo reads 2.72 %: stereo's lead there is 0.12
+  points [-0.27, +0.02].
+- **Withdrawn:** my first reading "the 2 % bar measured mostly the reference". Stereo against the reference is 1.45 % at sparse-point pixels
+  and 4.11 % more than 20 pixels from any; nothing on disk says whose error that is.
+- **Files** (under `runs/investigate/8-mvs/`, git-ignored): maps `workspace/stereo/depth_maps/` · `out/mvs_inv.npz`, `out/hybrid_inv.npz`,
+  `out/adequacy.json` · check tools `verify/s1_remeasure`, `verify/s3_sparse`, `verify/s5_sheet` (sheets looked at:
+  `verify/s5_sheet/geometric/sheet_1.png`, `sheet_2.png`) · skeptics `verify/redteam/` · re-run everything: `verify/run_all_after_job.sh`.
+- **GPU:** queue idle, no job of mine running, owner's viewer on port 5391 untouched (checked 21:16).
+- **Outside this project:** `kervyxa-verifier-worker` still logs "exceeded the quota" from its database (56 such lines in 10 minutes at 20:04);
+  only its journal was read, nothing was touched.
+- **Not merged (unchanged):** `rvv-imp-reset` d9ca802 · `rvv-eval-fast` 14cdba9 · `rvv-pilot-reset` 6506cb1 (a pilot, never to be merged).
+- **Next (take 1), in a fresh session:** (1) The owner's call, a NEW step the rule does not call for: real pixels through the stereo maps on
+  leave4, scored against held-out photos with the lane scorer behind the oracle figure (model 20.06 dB, oracle depth 22.11 dB colour-fitted;
+  `runs/investigate/4-alternatives/`); arms: stereo + the model's depth elsewhere, stereo + single-photo elsewhere; bar as in
+  `docs/research/OFFPATH_CAUSES.md` section 8 item 2 (+1 dB off-path, raw and colour-fitted of one sign); design before data; no new stereo
+  job. It is a measurement: nothing changes in the viewer until a new render path exists. (2) Recipe against stock at full size on the three
+  folds, then the owner decides the default (stock is 0.63 to 0.74 dB better on the filmed path). (3) The owner's scribble clip + couch arc, if filmed.
+
 ## Current state (2026-11-14 19:30 — RUN pq-20261114-guess is CLOSED: the labelled guess layer is built, measured and merged (main 6ebc94b + docs); close-out at the top of `docs/research/GUESS_LAYER.md`; the loop is stopped; NEXT = the faithful program, in a FRESH session: `docs/research/PROGRAM.md` "Next experiments")
 - **What exists for the owner:** the guess layer in the viewer (`&guess=owner_room4_guess_taught`, keys G / X; every AI-made pixel marked magenta, the share
   printed) · repaint on rest (`bash tools/guess_repaint.sh start`, `&repaint=1`, key R; shown only where the faithful model has no say, and near the filmed
@@ -490,6 +519,8 @@ Rebuild steps and every version: `docs/PINS.md`.
 - **Queue limits:** `--priority high` jobs are killed at 900 s; `--small` jobs are killed above 3000 MiB; `gpuq.py` has `status`, no `list`; `cancel` only on pending jobs.
 - **The Read tool on a file under a pinned worktree (`.pq/wt/*`) injects that worktree's whole CLAUDE.md:** use Bash or `git -C` there.
 - **Viewer screenshots:** the chrome-devtools MCP cannot launch here (no Chrome stable). Use node + playwright-core: `.pq/pq-20261113-rvv/steps/viewer_check/shot.mjs`.
+- **Time stamps in log entries:** take them from `date` inside the same command (added 2026-11-14: three typed stamps ran ahead of the clock in one evening).
+- **A reference depth is not ground truth** (added 2026-11-14): the all-photo build's depth is 1.5 % off the sparse points and leans a little toward the single-photo maps it was trained with; score a new depth also on the SAME pixels as its rival and against the sparse points (`runs/investigate/8-mvs/verify/s3_sparse/sparse_check.py`).
 
 ## Go deeper
 - `docs/PLAN.md` — the approved plan: metric, evidence rules, stages, gates, the user test.
