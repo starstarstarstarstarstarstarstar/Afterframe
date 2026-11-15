@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-15 00:25 — real pixels through the stereo maps measured against held-out photos (X18): IN BETWEEN (+0.21 dB colour-fitted, -0.59 raw off the path; 2 dB worse on it); no render path follows; next: recipe against stock at full size, in a fresh session.
+**Last updated:** 2026-11-15 01:39 — X19 launched and running in the queue (current recipe against stock at full size, three folds; nothing read yet; end about 05:20); next: close it with `submit_full.sh known1c` then `verdict`.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -360,6 +360,31 @@ instead of inventing it, and a benchmark ("OffPath") plus a written report of wh
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
 
+## Current state (2026-11-15 01:39 — X19 is LAUNCHED and runs detached in the GPU queue: current recipe against stock at FULL size (1914 x 1074) on the three folds, 10 trainings + 4 scoring jobs, expected end about 05:20; NO score is read yet; record: `docs/research/LOG.md` "X19" (pre-data note 4929e83); NEXT = close it by the readings fixed there: `bash runs/investigate/12-recipe-fullsize/submit_full.sh status`, then `known1c`, then `verdict`)
+- **Asked** (owner, 15 November about 01:00, after the X18 report): "i want you to continue, dont stop" plus an hourly loop in the session (cron `7 * * * *`, "see
+  progress and continue it"; it dies with the session, the queue does not).
+- **Design, fixed before data** (4929e83): `stock` = `train_gsplat`; `cur` = `train_a2 --thin 1.0 --needle 1.0 --depth-inv <the fold's clean depth>`; code pinned
+  at 2063dc2, 30,000 steps, photos `runs/make/owner_room4/prepared_full/images`; leave4 seeds 0, 1, 2, leave2 and leave3 seed 0. Scoring: frozen evaluator
+  bb660df, arm form `NAME=RUN,x2`, known-answer arms `bstock` and `bcur` in every scoring job; verdict by X15's driver.
+- **Readings for the default:** "stock confirmed" = the driver does not label the current recipe better or ahead AND the on-path guard fails on all three
+  folds · "recipe holds" = better or ahead on leave4 AND on-path loss at most 0.5 dB on every fold · anything else "mixed". No early stop. The default
+  changes only on the owner's word.
+- **State at 01:39:** first training (stock, leave4, seed 0) done: 578 s, 3.76 GiB, 862,422 pieces, trained size confirmed by the evaluator's own checks.
+  Second training running; 12 jobs pending in order (route-check scoring `full1c` third in line, the three scoring jobs of record `full1` last).
+- **To close** (`runs/investigate/12-recipe-fullsize/`: `submit_full.sh`, `LEDGER.md`, `HANDBACK.md`): (1) when `score full1c leave4` is done:
+  `bash submit_full.sh known1c` (stored figures must come back to 0.01 dB; if not, cancel my PENDING jobs and record the cause). (2) when the three `full1`
+  scoring jobs are done: `bash submit_full.sh verdict`, read by the readings above, look at renders, record in `LOG.md`, `OFFPATH_CAUSES.md` section 8
+  item 4, `PROGRAM.md` item 4. (3) on "stock confirmed" or "mixed": submit the prepared showcase build (below), check both bundles in the viewer.
+- **Prepared, NOT submitted:** `runs/make/owner_room4/job_stock_showcase.sh` (all 1,200 photos with the stock recipe, linked as `owner_room4_all3_stock`
+  BESIDE `owner_room4_all3`; `CHECK=1 bash …` passes; submit line: `.venv/bin/python -I tools/gpuq.py submit --name x19_showcase_stock --cwd
+  /home/star/Projects/Afterframe --timeout 3600 --priority normal -- bash runs/make/owner_room4/job_stock_showcase.sh`) ·
+  `runs/investigate/12-recipe-fullsize/viewer_pair/shot_pair.mjs` (the same poses on two bundles; tried on `owner_room4_all3`, both pictures looked at).
+- **GPU:** budget cap 6 GPU-hours (estimate 4.1); the owner's own program shares the card; owner's viewer on port 5391 untouched.
+- **Not merged (unchanged):** `rvv-imp-reset` d9ca802 · `rvv-eval-fast` 14cdba9 · `rvv-pilot-reset` 6506cb1 (a pilot, never to be merged).
+- **Next (take 1):** (1) Close X19 as above: the one step here that can change what the viewer shows. (2) Only with a new design written first, and a
+  measurement only: real pixels that keep the splat's own depth and take stereo where both agree (X18 caps it at about +0.5 dB colour-fitted on the
+  stereo pixels). (3) The owner's scribble clip + couch arc, if filmed.
+
 ## Current state (2026-11-15 00:25 — real pixels through the stereo maps are MEASURED against held-out photos (X18): IN BETWEEN by the rule fixed before data: +0.21 dB colour-fitted [-0.42, +0.79] and -0.59 raw off the path, 2 dB BELOW the model on it; no render path follows; record: `docs/research/LOG.md` "X18"; NEXT = recipe against stock at full size, in a FRESH session)
 - **Asked** (owner, 14 November about 22:36, after the X14 report): "Do what u would do" = the recommended reprojection test. Design committed before the tool
   existed (d044e98), two amendments before any score (503be71, e0992fe), launch note (824cab5), then one scored run and the result.
@@ -433,29 +458,6 @@ only tester · static places first (moving scenes = measurement-only lane).
 - **Next (take 1), in a fresh session:** (1) From footage on disk: the stereo-depth adequacy check (`runs/investigate/8-mvs/`, about 35 GPU-minutes, rule
   fixed; `docs/research/OFFPATH_CAUSES.md` section 8), a measurement that gates the real-pixel hybrid renderer. (2) The owner's scribble clip + couch arc,
   if filmed: measures the reliable volume directly. (3) Recipe against stock at full size on the three folds, then the owner decides the default.
-
-## Current state (2026-11-14 19:27 — RUN pq-20261114-guess: G2e is DONE and the repaint gate is MERGED with a stated domain (main 6ebc94b + the docs / card commit): with `&repaint=1` a repaint of a resting view is shown only if it changes the picture by at least 7.77 of 255, and the gate acts only near the filmed path (kappa <= 0.373) in a window at least 1280 wide; NEXT = the close-out of the guess run, in a FRESH session; START HERE: `docs/research/GUESS_LAYER.md` section 4e and section 0)
-- **Loop** (owner, 13:40: "i want you to /loop on what you will do next"; 15:46: "do g6 and dont stop"): one step per iteration, each to a number plus
-  pictures looked at. Everything generated is a SEPARATE, LABELLED layer ("plausible, unverified"); never in the faithful bundle, tables, verdict or RVV.
-- **G2e (19:12 to 19:27).** Design and rule 19:12, before any reading: the gate's domain (kappa <= 0.373 AND drawing buffer at least 1.25 times the
-  service's work size) and a confirmation judged on DECISIONS at window sizes not measured before. One service session, 134 GPU-s, both bundles, 17
-  stations: 1600 wide D1 15 of 15, D2 6 of 6, D3 34 of 34; 3840 wide 15 of 15, 6 of 6, 33 of 34 (the one change of side lies outside the domain).
-  Rule held -> implemented by a Sonnet executor (browser check 10 of 21 before, 21 of 21 after), independent review MERGE
-  (`.pq/pq-20261114-guess/steps/REVIEW_G2E.md`), merge protocol, **21 of 21 on the live viewer**, screenshot looked at
-  (`.pq/pq-20261114-guess/steps/G2E_scratch/live_near.png`).
-- **Limits to say with the gate:** a small gain on one fold (+0.245 dB [+0.051, +0.640], mostly 24 views in gaps of the filmed path); the line is a
-  conversion with residual SD 0.50; 3840 wide reads about 0.3 high (highest reading of a view the gate exists for: 7.33, line 7.77); never tested
-  against photos on a model taught on repaints; the kappa scope is post hoc with respect to G2c.
-- **Viewer switches:** `&repaint=1` (gate on inside its domain) · `&repaint_min=X` moves the line, 0 = every repaint shown · `&repaint=band` = the first
-  rule, no gate. `repaint.state().gate` says which case the last answer was.
-- **GPU:** 8,922 s of the run's 10,800 used. Queue idle, repaint service stopped, my test servers stopped by PID, owner's viewer on port 5391 (checked 19:26).
-- **Link (couch view, taught guess; add `&repaint=1` and `bash tools/guess_repaint.sh start` for repaint on rest; the couch view lies outside the gate's domain, so its repaint is shown):**
-  `http://localhost:5391/?bundle=owner_room4_all3&guess=owner_room4_guess_taught&tidy=0&fov=photo&pose=-0.1062%2C0.8852%2C-4.8479%2C-4.9059%2C-0.7182%2Cf`
-- **Not merged:** `rvv-imp-reset` d9ca802 · `rvv-eval-fast` 14cdba9. Worktree `.pq/wt/guess-repaint-gate` remains (its branch is merged).
-- **Next (take 1):** (1) Close-out of the guess run, in a fresh session (this one is large): one page that says what the guess layer is, what is
-  merged (G1 model and marking, G2 repaint on rest with the r = 0 rule and the gate, G6 teach tool), what was measured against photos, what failed
-  (G5 blind routes, G7 repair), what was NOT done (G8 "a rule in space"; the gate on a taught model against photos); wiki; the owner's
-  how-to in three commands. (2) Then back to the faithful program: `docs/research/PROGRAM.md` "Next experiments" 1 to 4.
 
 ## Run it
 ```bash

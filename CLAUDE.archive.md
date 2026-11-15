@@ -2,6 +2,32 @@
 
 Old state blocks moved out of `CLAUDE.md` verbatim, newest batch first. Not loaded into context; grep it.
 
+<!-- archived 2026-11-15 05:26Z by card-trim.py -->
+
+## Current state (2026-11-14 19:27 — RUN pq-20261114-guess: G2e is DONE and the repaint gate is MERGED with a stated domain (main 6ebc94b + the docs / card commit): with `&repaint=1` a repaint of a resting view is shown only if it changes the picture by at least 7.77 of 255, and the gate acts only near the filmed path (kappa <= 0.373) in a window at least 1280 wide; NEXT = the close-out of the guess run, in a FRESH session; START HERE: `docs/research/GUESS_LAYER.md` section 4e and section 0)
+- **Loop** (owner, 13:40: "i want you to /loop on what you will do next"; 15:46: "do g6 and dont stop"): one step per iteration, each to a number plus
+  pictures looked at. Everything generated is a SEPARATE, LABELLED layer ("plausible, unverified"); never in the faithful bundle, tables, verdict or RVV.
+- **G2e (19:12 to 19:27).** Design and rule 19:12, before any reading: the gate's domain (kappa <= 0.373 AND drawing buffer at least 1.25 times the
+  service's work size) and a confirmation judged on DECISIONS at window sizes not measured before. One service session, 134 GPU-s, both bundles, 17
+  stations: 1600 wide D1 15 of 15, D2 6 of 6, D3 34 of 34; 3840 wide 15 of 15, 6 of 6, 33 of 34 (the one change of side lies outside the domain).
+  Rule held -> implemented by a Sonnet executor (browser check 10 of 21 before, 21 of 21 after), independent review MERGE
+  (`.pq/pq-20261114-guess/steps/REVIEW_G2E.md`), merge protocol, **21 of 21 on the live viewer**, screenshot looked at
+  (`.pq/pq-20261114-guess/steps/G2E_scratch/live_near.png`).
+- **Limits to say with the gate:** a small gain on one fold (+0.245 dB [+0.051, +0.640], mostly 24 views in gaps of the filmed path); the line is a
+  conversion with residual SD 0.50; 3840 wide reads about 0.3 high (highest reading of a view the gate exists for: 7.33, line 7.77); never tested
+  against photos on a model taught on repaints; the kappa scope is post hoc with respect to G2c.
+- **Viewer switches:** `&repaint=1` (gate on inside its domain) · `&repaint_min=X` moves the line, 0 = every repaint shown · `&repaint=band` = the first
+  rule, no gate. `repaint.state().gate` says which case the last answer was.
+- **GPU:** 8,922 s of the run's 10,800 used. Queue idle, repaint service stopped, my test servers stopped by PID, owner's viewer on port 5391 (checked 19:26).
+- **Link (couch view, taught guess; add `&repaint=1` and `bash tools/guess_repaint.sh start` for repaint on rest; the couch view lies outside the gate's domain, so its repaint is shown):**
+  `http://localhost:5391/?bundle=owner_room4_all3&guess=owner_room4_guess_taught&tidy=0&fov=photo&pose=-0.1062%2C0.8852%2C-4.8479%2C-4.9059%2C-0.7182%2Cf`
+- **Not merged:** `rvv-imp-reset` d9ca802 · `rvv-eval-fast` 14cdba9. Worktree `.pq/wt/guess-repaint-gate` remains (its branch is merged).
+- **Next (take 1):** (1) Close-out of the guess run, in a fresh session (this one is large): one page that says what the guess layer is, what is
+  merged (G1 model and marking, G2 repaint on rest with the r = 0 rule and the gate, G6 teach tool), what was measured against photos, what failed
+  (G5 blind routes, G7 repair), what was NOT done (G8 "a rule in space"; the gate on a taught model against photos); wiki; the owner's
+  how-to in three commands. (2) Then back to the faithful program: `docs/research/PROGRAM.md` "Next experiments" 1 to 4.
+
+
 <!-- archived 2026-11-15 02:18Z by card-trim.py -->
 
 ## Current state (2026-11-14 19:08 — RUN pq-20261114-guess: G2d is MEASURED; the gate's line in the browser's units is 7.77 and the conversion is tight, but the reading is 0.54 higher in a 1024-wide window, which broke the bound set in advance: the gate is STILL NOT merged; the viewer on main is unchanged; NEXT = one confirmation judged on decisions, then merge with a stated domain or drop, then close-out; START HERE: `docs/research/GUESS_LAYER.md` section 4d, then `.pq/pq-20261114-guess/LOG_DRAFT.md` from "G2d")
