@@ -97,12 +97,17 @@ def snapshot(root):
     return snap
 
 
+BASE_COMMIT = "ff58e0b"            # the script before --share / SCORE_JOBS / REUSE_NULLS (never HEAD: HEAD is the script under test)
+
+
 def test_share_off_gives_the_outputs_and_calls_of_the_script_before(rig):
-    """Flags off: the same files, .ok signatures and stage commands as the script at HEAD (red if a default changed)."""
+    """Flags off: the same files, .ok signatures and stage commands as the script at ff58e0b (red if a default changed)."""
     tmp, _ = rig
     head = tmp / "head" / "tools"
     head.mkdir(parents=True)
-    (head / "rvv_baseline.sh").write_text(subprocess.check_output(["git", "-C", str(ROOT), "show", "HEAD:tools/rvv_baseline.sh"], text=True))
+    before = subprocess.check_output(["git", "-C", str(ROOT), "show", f"{BASE_COMMIT}:tools/rvv_baseline.sh"], text=True)
+    assert before != SCRIPT.read_text(), "the reference is the script under test"
+    (head / "rvv_baseline.sh").write_text(before)
     run(head / "rvv_baseline.sh", rig, tmp / "o_head")
     c_head = calls(rig)
     run(SCRIPT, rig, tmp / "o_new")
@@ -178,3 +183,27 @@ def test_score_flags_are_off_by_default_and_signed_when_set(rig):
     sc = [c for c in calls(rig) if c[2] == "score"][0]
     assert sc[sc.index("--jobs") + 1] == "2" and sc[sc.index("--reuse-nulls") + 1] == str(tmp / "o1" / "leaveX" / "score")
     assert "jobs=2 reuse_nulls=" in (tmp / "o2" / "leaveX" / "score" / ".ok_score").read_text()
+
+
+
+def test_share_misses_when_the_interpreter_or_its_packages_change(rig):
+    """The xsig holds the interpreter's content (fix 6 of the review): the resolved binary, every installed package's RECORD and
+    gsplat's JIT build. Before, it held only the path py=$PY, and a rebuilt gsplat or another package version hit the share."""
+    tmp, env = rig
+    rec = tmp / "lib" / "python3.11" / "site-packages" / "pkg-1.0.dist-info" / "RECORD"
+    rec.parent.mkdir(parents=True)
+    rec.write_text("pkg/__init__.py,sha256=aaa,1\n")
+    so = tmp / "ext" / "py311_cu130" / "gsplat_cuda" / "gsplat_cuda.so"
+    so.parent.mkdir(parents=True)
+    so.write_bytes(b"kernels v1")
+    e = {"TORCH_EXTENSIONS_DIR": str(tmp / "ext")}
+    run(SCRIPT, rig, tmp / "o1", "--share", str(tmp / "share"), env=e)
+    calls(rig)
+    run(SCRIPT, rig, tmp / "o2", "--share", str(tmp / "share"), env=e)
+    assert [c[2] for c in calls(rig)] == ["score"]                              # nothing changed: a hit
+    for i, change in enumerate((lambda: rec.write_text("pkg/__init__.py,sha256=bbb,1\n"),     # another package version
+                                lambda: so.write_bytes(b"kernels v2"),                         # gsplat rebuilt
+                                lambda: (tmp / "bin" / "python").write_text((tmp / "bin" / "python").read_text() + "# other build\n"))):
+        change()
+        run(SCRIPT, rig, tmp / f"m{i}", "--share", str(tmp / "share"), env=e)
+        assert [c[2] for c in calls(rig)] == ["refdepth", "masks", "score", "census", "geometry", "geometry"], i

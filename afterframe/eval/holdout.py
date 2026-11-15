@@ -914,16 +914,35 @@ def masks_signature(mask_dir, views, source) -> dict:
     return {"npz_sha256": h.hexdigest(), "reference_depth": source}
 
 
+def scene_content(es, names) -> dict:
+    """What the nulls are computed FROM besides masks, lists and settings (review blocker 1: the scene PATH alone let a moved
+    camera or another photo behind the same name through): sha256 over (name, K, w2c as float64 bytes) of every camera in
+    `names`, sha256 over (name, sha256 of the photo file photo_loader reads) of the same names, and the size."""
+    cams, photos = hashlib.sha256(), hashlib.sha256()
+    for n in names:
+        i = es.index(n)
+        cams.update(n.encode() + b"\0" + np.ascontiguousarray(es.K[i], dtype=np.float64).tobytes()
+                    + np.ascontiguousarray(es.w2c[i], dtype=np.float64).tobytes())
+        photos.update(f"{n} {sha256_file(Path(es.image_dir) / n)}\n".encode())
+    return {"names_sha256": sha256_lines(list(names)), "cameras_sha256": cams.hexdigest(), "photos_sha256": photos.hexdigest(),
+            "image_size": [int(es.height), int(es.width)]}
+
+
 def check_reuse(old_dir, key, nulls) -> list:
     """The records of the null arms `nulls` from the earlier score in old_dir, or ReuseRefused (exit 5) when its reuse key
-    is missing, either evaluator is dirty or unknown, or any field differs from `key` (fold lists, views, masks, evaluator,
-    settings, N1 depth model). The parts come back in score_own_core's record layout for merge_records."""
+    is missing, either evaluator is dirty or unknown, scores.json is not the file the key was written with (scores_sha256),
+    or any field differs from `key` (fold lists, views, masks, scene content: cameras + photos, evaluator, settings, N1 depth
+    model). The parts come back in score_own_core's record layout for merge_records."""
     from afterframe.eval.run_scene import CHECK_METHODS
     old_dir = Path(old_dir)
     kp, sp = old_dir / REUSE_KEY, old_dir / "scores.json"
     if not kp.exists() or not sp.exists():
         raise ReuseRefused(f"{old_dir} holds no {REUSE_KEY} + scores.json (only a score written by this evaluator version can be reused)")
     old = json.loads(kp.read_text())
+    bound = old.pop("scores_sha256", None)
+    if bound is None or bound != sha256_file(sp):
+        raise ReuseRefused(f"{sp} is not the scores.json its {REUSE_KEY} was written with (scores_sha256 {bound}): a run that "
+                           "died between the two writes, an edited file, or a key from before this check")
     for who, k in (("earlier", old), ("this", key)):
         ev = k.get("evaluator") or {}
         if ev.get("dirty") is not False or ev.get("commit") in (None, "unknown"):
@@ -954,7 +973,8 @@ def score_fold(es, fold, lists, arms, mask_dir, out_dir, *, lean=True, view_mask
     a view named twice is refused. `blocks` (view -> time block, time_blocks) needs the `block_s` it was cut with, recorded in
     meta (rvv draws its own blocks from the descriptors and never reads this column). views.json meta "mask_strata" = the mean
     observed share of the scored views at >= 2 / 5 / 10 seeing training frames (from the masks' summary.json).
-    Lossless speed-ups (defaults off = the behaviour of before; out_dir/reuse_key.json is always written beside):
+    Lossless speed-ups (defaults off = the behaviour of before; out_dir/reuse_key.json is always written beside, LAST and
+    atomically, with the sha256 of the scores.json it describes; an earlier key there is removed before scores.json is written):
     reuse_nulls=DIR takes floor / N0 / N1 / N1x4 from the earlier score in DIR (check_reuse: refused, exit 5, on any difference);
     jobs=N splits the methods still to score round-robin over N parts, part 0 here, the others through spawn(names) -> a
     callable returning that part's records (main: a worker process `score ... --worker-methods`); merge_records puts them back
@@ -1020,7 +1040,8 @@ def score_fold(es, fold, lists, arms, mask_dir, out_dir, *, lean=True, view_mask
                 "pose_nudge_lr": align.DEFAULT_LR, "pose_nudge_steps": align.MAX_REFINE_STEPS, "device": str(dev)}
     nulls = [m for m in methods if m in NULL_NAMES]
     key = dict(provenance(getattr(es, "root", None), {k: list(lists[k]) for k in ("train",) + VIEW_TYPES if k in lists}, source),
-               fold=fold, views=list(test), masks=masks_signature(mask_dir, test, source), settings=settings, nulls=nulls,
+               fold=fold, views=list(test), masks=masks_signature(mask_dir, test, source),
+               scene_content=scene_content(es, train + [v for v in test if v not in train]), settings=settings, nulls=nulls,
                n1_depth=None if n1_depth is None else dict(getattr(n1_depth, "identity", {}),
                                                            label=getattr(n1_depth, "label", type(n1_depth).__name__),
                                                            alpha_min=getattr(n1_depth, "alpha_min", None)))
@@ -1033,10 +1054,18 @@ def score_fold(es, fold, lists, arms, mask_dir, out_dir, *, lean=True, view_mask
     if not parts and len(groups) == 1:
         records = R.score_own_core(test, methods=methods, **core)          # the serial call of before
     else:
-        waits = [spawn(g) for g in groups[1:]]
-        if groups:
-            parts.append(R.score_own_core(test, methods={m: methods[m] for m in groups[0]}, **core))
-        parts += [w() for w in waits]
+        waits = []
+        try:
+            for g in groups[1:]:
+                waits.append(spawn(g))
+            if groups:
+                parts.append(R.score_own_core(test, methods={m: methods[m] for m in groups[0]}, **core))
+            for w in waits:
+                parts.append(w())
+        finally:                                # a part failed (here or in a worker): no worker outlives this call
+            for w in waits:
+                if getattr(w, "stop", None) is not None:
+                    w.stop()
         records = merge_records(parts, list(methods))
     arm_names = list(methods)
     if files is not None:
@@ -1087,13 +1116,16 @@ def score_fold(es, fold, lists, arms, mask_dir, out_dir, *, lean=True, view_mask
     scores = dict(prov, meta=meta, images=records, checks=instrument_checks(records))
     if control is not None:
         scores["nudge_control"] = control
-    _dump(out_dir / REUSE_KEY, key)
+    (out_dir / REUSE_KEY).unlink(missing_ok=True)          # never an earlier run's key beside the scores.json written now
     _dump(out_dir / "scores.json", scores)
     _dump(out_dir / "views.json", dict(prov, meta={k: meta[k] for k in ("fold", "lean", "nudge", "nudge_every", "n_views", "n_views_fold",
                                                                          "n_train", "view_masks", "methods", "arms", "n1_depth",
                                                                          "train_mean_rgb", "psnr_cap_db", "image_size", "block_s",
                                                                          "mask_strata")},
                                        row_keys=list(ROW_KEYS), row_doc=ROW_DOC, rows=rows))
+    tmp = out_dir / (REUSE_KEY + ".tmp")                     # last, atomically: a key exists only beside the scores it describes
+    _dump(tmp, dict(key, scores_sha256=sha256_file(out_dir / "scores.json")))
+    os.replace(tmp, out_dir / REUSE_KEY)
     return {"scores": scores, "rows": rows}
 
 
@@ -1191,12 +1223,48 @@ def _summary(rows):
                 print(f"{a:14}{t:>5}{len(rs):>5}{g('observed_share'):>10.3f}{g('psnr_raw'):>10.2f}{g('psnr_colour'):>9.2f}{g('lpips_raw'):>10.3f}{g('whole_psnr_raw'):>10.2f}")
 
 
+class _Worker:
+    """One score worker process of worker_spawner. Calling it waits for the worker and returns its records (a worker that failed
+    raises: never a silent gap); stop() ends it if it still runs (SIGTERM, then SIGKILL after `grace` s), closes its log and
+    removes its pickle. score_fold stops every worker in a finally, so a failing part never leaves the others running."""
+
+    def __init__(self, names, cmdline, pkl, log):
+        self.names, self.pkl, self.log, self.done = list(names), pkl, log, False
+        self._f = open(log, "w")
+        self.proc = subprocess.Popen(cmdline, stdout=self._f, stderr=subprocess.STDOUT, cwd=os.getcwd())
+
+    def __call__(self):
+        import pickle
+        rc = self.proc.wait()
+        self.done = True
+        self._f.close()
+        if rc != 0 or not self.pkl.exists():
+            raise RuntimeError(f"score worker {self.names} failed (exit {rc}); log {self.log}")
+        recs = pickle.loads(self.pkl.read_bytes())
+        self.pkl.unlink()
+        return recs
+
+    def stop(self, grace=30.0):
+        if not self.done:
+            if self.proc.poll() is None:
+                self.proc.terminate()
+                try:
+                    self.proc.wait(timeout=grace)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+                    self.proc.wait()
+            self.done = True
+        self._f.close()
+        self.pkl.unlink(missing_ok=True)
+
+
 def worker_spawner(argv, out_dir):
     """spawn(names) for score_fold(jobs=N): starts `python -m afterframe.eval.holdout <the same score argv> --worker-methods
-    NAMES --worker-out PKL` (same interpreter, same -I) at once and returns wait() -> that worker's records. A worker that
-    fails raises (never a silent gap); its stdout + stderr go to out_dir/worker_<i>.log."""
-    import pickle
-    keep, skip = [], 0
+    NAMES --worker-out PKL` (same interpreter, same -I) at once and returns a _Worker: calling it gives that worker's records.
+    A worker that fails raises (never a silent gap); its stdout + stderr go to out_dir/worker_<i>.log, i = 0, 1, ... in the
+    order of the spawns of this spawner."""
+    import itertools
+    keep, skip, count = [], 0, itertools.count()
     for x in argv:                              # the worker scores its part only: no --jobs / --reuse-nulls of its own
         if skip:
             skip -= 1
@@ -1206,23 +1274,12 @@ def worker_spawner(argv, out_dir):
             keep.append(x)
 
     def spawn(names):
-        i = len(list(Path(out_dir).glob("worker_*.log")))
+        i = next(count)
         pkl, log = Path(out_dir) / f".worker_{i}.pkl", Path(out_dir) / f"worker_{i}.log"
         pkl.unlink(missing_ok=True)
         cmdline = [sys.executable] + (["-I"] if sys.flags.isolated else []) + ["-m", "afterframe.eval.holdout", *keep,
                                                                                  "--worker-methods", ",".join(names), "--worker-out", str(pkl)]
-        f = open(log, "w")
-        p = subprocess.Popen(cmdline, stdout=f, stderr=subprocess.STDOUT, cwd=os.getcwd())
-
-        def wait():
-            rc = p.wait()
-            f.close()
-            if rc != 0 or not pkl.exists():
-                raise RuntimeError(f"score worker {names} failed (exit {rc}); log {log}")
-            recs = pickle.loads(pkl.read_bytes())
-            pkl.unlink()
-            return recs
-        return wait
+        return _Worker(names, cmdline, pkl, log)
     return spawn
 
 

@@ -2,8 +2,11 @@
 serial order) and --reuse-nulls DIR (floor / N0 / N1 / N1x4 from an earlier score of the same fold, refused on any difference).
 CPU, the synthetic room of test_eval_holdout."""
 import json
+import os
 import pickle
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -26,6 +29,7 @@ def arms_of():
 
 def score(room, out, **kw):
     es, root, _, _, _ = room
+    es = kw.pop("es", es)
     kw = dict(dict(n1_depth=PlaneDepth(), device="cpu", blocks={v: "s0_b000" for v in HO.test_views(LISTS)}, block_s=3.0), **kw)
     return HO.score_fold(es, kw.pop("fold", "leaveX"), kw.pop("lists", LISTS), kw.pop("arms", None) or arms_of(), kw.pop("masks", root / "masks"),
                          out, **kw)
@@ -111,6 +115,13 @@ def test_reuse_nulls_scores_only_the_arms(room, serial, tmp_path, monkeypatch):
     assert seen == [["dim", "perfect"]]
 
 
+def rebind(d):
+    """Re-bind d's reuse key to its (edited) scores.json, as if the key had been written for it: tests one check past the binding."""
+    k = json.loads((Path(d) / HO.REUSE_KEY).read_text())
+    k["scores_sha256"] = HO.sha256_file(Path(d) / "scores.json")
+    (Path(d) / HO.REUSE_KEY).write_text(json.dumps(k))
+
+
 def refused(room, out, why, **kw):
     with pytest.raises(HO.ReuseRefused) as e:
         score(room, out, **kw)
@@ -159,6 +170,7 @@ def test_reuse_nulls_refuses_every_kind_of_difference(room, serial, tmp_path, mo
     for r in s["images"]:
         del r["methods"]["N1"]
     (d3 / "scores.json").write_text(json.dumps(s))
+    rebind(d3)                                                   # (the scores_sha256 check would refuse first: test the next one)
     refused(room, tmp_path / "k", "no records", reuse_nulls=d3)                                  # key fine, records missing
 
 
@@ -169,6 +181,7 @@ def test_reuse_nulls_tripwire_on_tampered_records(room, serial, tmp_path):
     s = json.loads((d / "scores.json").read_text())
     s["images"][0]["view"]["check_shift2"]["raw"]["observed"]["psnr"] += 1.0
     (d / "scores.json").write_text(json.dumps(s))
+    rebind(d)                                                    # key re-bound to the edited file: the tripwire is what is tested
     with pytest.raises(ValueError, match="check method"):
         score(room, tmp_path / "t", reuse_nulls=d)
     assert not (tmp_path / "t" / "scores.json").exists()
@@ -198,3 +211,197 @@ def test_worker_argv_drops_the_parent_flags(tmp_path, monkeypatch):
     assert cmd[cmd.index("-m") + 1:] == ["afterframe.eval.holdout", "score", "--scene", "S", "--arm", "a=b", "--worker-methods", "N0,dim",
                                           "--worker-out", str(tmp_path / ".worker_0.pkl")]
     assert not (tmp_path / ".worker_0.pkl").exists()
+
+
+
+# ------------------------------------------------------------------------------------------------ the review's fixes (FAST.review.handback.md)
+REPO = Path(HO.__file__).resolve().parents[2]
+BASE_COMMIT = "ff58e0b"            # the evaluator before the fast path (holdout.py there = the frozen evaluator bb660df's)
+
+
+def blocks_of():
+    return {v: "s0_b000" for v in HO.test_views(LISTS)}
+
+
+def moved_train_cameras(es, dx=0.3):
+    """The review's attack (blocker 1): the same scene folder, photos and masks; every TRAIN camera moved dx sideways."""
+    from test_eval_holdout import Scene, w2c_at
+    cams = dict(CENTRES)
+    for f in LISTS["train"]:
+        x, y, z = cams[f]
+        cams[f] = (x + dx, y, z)
+    return Scene(es.names, [w2c_at(*cams[f]) for f in es.names], es.root)
+
+
+def test_fix1_reuse_refuses_moved_train_cameras(room, serial, tmp_path):
+    es, _, _, _, _ = room
+    moved = moved_train_cameras(es)
+    score(room, tmp_path / "fresh", es=moved)                   # the attack bites: fresh N0 on the moved cameras is another number
+    v = "frame_00004.png"
+    n0 = lambda o: next(r for r in json.loads((o / "scores.json").read_text())["images"] if r["image"] == v)["methods"]["N0"]
+    assert _canon_psnr(n0(tmp_path / "fresh")) != _canon_psnr(n0(serial))
+    refused(room, tmp_path / "r", "scene_content", reuse_nulls=serial, es=moved)
+
+
+def _canon_psnr(m):
+    return json.dumps(m, sort_keys=True)
+
+
+def test_fix1_reuse_refuses_other_photo_content_behind_the_same_names(room, serial, tmp_path):
+    """A test photo replaced (same name, same folder layout, another --images folder): the train mean colour does not move."""
+    from test_eval_holdout import Scene
+    es, root, _, _, _ = room
+    img = tmp_path / "images"
+    shutil.copytree(root / "images", img)
+    a, b = LISTS["off"]
+    shutil.copyfile(img / b, img / a)
+    other = Scene(es.names, list(es.w2c), es.root)
+    other.image_dir = img
+    refused(room, tmp_path / "p", "scene_content", reuse_nulls=serial, es=other)
+
+
+def test_fix1_the_key_names_the_scene_content(serial):
+    k = json.loads((serial / HO.REUSE_KEY).read_text())["scene_content"]
+    assert set(k) == {"cameras_sha256", "photos_sha256", "image_size", "names_sha256"} and k["image_size"] == [48, 64]
+
+
+def test_fix2_a_scores_dump_that_dies_leaves_no_key_a_later_reuse_accepts(room, serial, tmp_path, monkeypatch):
+    """Run 1 leaves key A + scores A; run 2 (another N1 depth model) dies while writing scores.json. Before the fix key B sat
+    beside scores A and a reuse with B's settings took A's N1 rows silently."""
+    d = tmp_path / "d"
+    shutil.copytree(serial, d)
+
+    class FarDepth(PlaneDepth):
+        label = "the plane 0.5 further"
+
+        def depth(self, K_, w2c, width, height):
+            return super().depth(K_, w2c, width, height) + 0.5
+    real = HO._dump
+
+    def dies(path, obj):
+        if Path(path).name == "scores.json":
+            raise OSError("disk full (simulated)")
+        return real(path, obj)
+    monkeypatch.setattr(HO, "_dump", dies)
+    with pytest.raises(OSError, match="simulated"):
+        score(room, d, n1_depth=FarDepth())
+    monkeypatch.setattr(HO, "_dump", real)
+    refused(room, tmp_path / "r", "holds no", reuse_nulls=d, n1_depth=FarDepth())    # no key: the dead run left none
+
+
+def test_fix2_the_key_is_bound_to_the_scores_beside_it(room, serial, tmp_path):
+    """scores.json edited after its key was written (a do-nothing row, which no tripwire reads): refused."""
+    d = tmp_path / "edited"
+    shutil.copytree(serial, d)
+    s = json.loads((d / "scores.json").read_text())
+    s["images"][0]["view"]["N0"]["raw"]["observed"]["psnr"] += 1.0          # the number views.json's N0 row is made from
+    (d / "scores.json").write_text(json.dumps(s))
+    refused(room, tmp_path / "r", "scores.json", reuse_nulls=d)
+
+
+def test_fix2_the_key_is_written_last(room, tmp_path, monkeypatch):
+    """A stale key from an earlier run in the same folder is gone before scores.json is written; the new key comes last."""
+    order, real = [], HO._dump
+    o = tmp_path / "o"
+    monkeypatch.setattr(HO, "_dump", lambda path, obj: order.append((Path(path).name, (o / HO.REUSE_KEY).exists())) or real(path, obj))
+    o.mkdir()
+    (o / HO.REUSE_KEY).write_text("{}")
+    score(room, o)
+    assert [n for n, _ in order] == ["scores.json", "views.json", HO.REUSE_KEY + ".tmp"] and not any(k for _, k in order), order
+    assert json.loads((o / HO.REUSE_KEY).read_text())["scores_sha256"] == HO.sha256_file(o / "scores.json")
+    assert not (o / (HO.REUSE_KEY + ".tmp")).exists()
+
+
+def _sleeper_popen(monkeypatch, fail_names):
+    """Popen for worker_spawner: real child processes; the worker of `fail_names` exits 3 at once, every other one sleeps."""
+    procs, real = [], subprocess.Popen
+
+    def popen(cmd, **kw):
+        names = cmd[cmd.index("--worker-methods") + 1]
+        code = "import sys; sys.exit(3)" if names == fail_names else "import time; time.sleep(120)"
+        p = real([sys.executable, "-I", "-c", code], **kw)
+        procs.append(p)
+        return p
+    monkeypatch.setattr(HO.subprocess, "Popen", popen)
+    return procs
+
+
+@pytest.mark.parametrize("who", ["worker", "parent"])
+def test_fix3_a_failure_stops_every_worker_still_running(room, tmp_path, monkeypatch, who):
+    """jobs=3: groups [floor, N1x4] (parent), [N0, perfect], [N1, dim]. A failing worker, or the parent's own part failing:
+    afterwards no worker process is left running (before the fix the others kept their GPU memory and wrote after the parent)."""
+    procs = _sleeper_popen(monkeypatch, "N0,perfect" if who == "worker" else "none")
+    if who == "parent":
+        from afterframe.eval import run_scene as R
+
+        def boom(*a, **k):
+            raise RuntimeError("parent part failed (simulated)")
+        monkeypatch.setattr(R, "score_own_core", boom)
+    out = tmp_path / "j"
+    out.mkdir()
+    try:
+        with pytest.raises(RuntimeError, match="failed"):
+            score(room, out, jobs=3, spawn=HO.worker_spawner(["score", "--jobs", "3"], out))
+        assert len(procs) == 2
+        assert [p.poll() is not None for p in procs] == [True, True], "a worker outlived the parent's failure"
+        assert not list(out.glob(".worker_*.pkl")) and not (out / "scores.json").exists()
+    finally:
+        for p in procs:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+
+
+DRIVER = r"""
+import sys
+from pathlib import Path
+code, room, out, nudge_every = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), int(sys.argv[4])
+sys.path[:0] = [str(code), str(code / "tests")]
+from afterframe.eval import holdout as HO
+import test_eval_holdout as T
+assert Path(HO.__file__).resolve().is_relative_to(code.resolve()), HO.__file__
+HO.evaluator_commit = lambda: {"commit": "0" * 40, "dirty": False}
+files = sorted(T.CENTRES)
+es = T.Scene(files, [T.w2c_at(*T.CENTRES[f]) for f in files], room)
+c = [T.CENTRES[f] for f in T.LISTS["train"]]
+HO.score_fold(es, "leaveX", T.LISTS, {"perfect": T.PlaneModel(c), "dim": T.PlaneModel(c, gain=0.8)}, room / "masks", out,
+              nudge_every=nudge_every, n1_depth=T.PlaneDepth(), device="cpu", blocks={v: "s0_b000" for v in HO.test_views(T.LISTS)},
+              block_s=3.0)
+"""
+
+
+@pytest.fixture(scope="module")
+def base_code(tmp_path_factory):
+    """afterframe/ + tests/test_eval_holdout.py of the BASE commit, exported from git: never HEAD (HEAD is the code under test)."""
+    d = tmp_path_factory.mktemp("base")
+    tar = subprocess.run(["git", "-C", str(REPO), "archive", BASE_COMMIT, "afterframe", "tests/test_eval_holdout.py"], capture_output=True,
+                         check=True).stdout
+    subprocess.run(["tar", "-x", "-C", str(d)], input=tar, check=True)
+    assert (d / "afterframe/eval/holdout.py").read_bytes() != (REPO / "afterframe/eval/holdout.py").read_bytes(), "reference = code under test"
+    return d
+
+
+def _comparable(out):
+    """views.json + scores.json as text with key order, the wall-clock fields (seconds, seconds_per_view, peak_vram_gib) left out."""
+    docs = []
+    for f in ("views.json", "scores.json"):
+        d = json.loads((out / f).read_text())
+        for k in ("seconds", "seconds_per_view", "peak_vram_gib"):
+            d["meta"].pop(k, None)
+        docs.append(json.dumps(d))
+    return docs
+
+
+@pytest.mark.parametrize("nudge_every", [0, 2])
+def test_fix4_flags_off_equals_the_base_commit(room, base_code, tmp_path, nudge_every):
+    """Flags off: views.json and scores.json of THIS code equal those of ff58e0b's code, run now on the same room (pinned, not
+    new against new); the only new file is the reuse key."""
+    _, root, _, _, _ = room
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+    for code, o in ((base_code, "base"), (REPO, "new")):
+        p = subprocess.run([sys.executable, "-I", "-c", DRIVER, str(code), str(root), str(tmp_path / o), str(nudge_every)],
+                           capture_output=True, text=True, env=env)
+        assert p.returncode == 0, p.stderr[-3000:]
+    assert _comparable(tmp_path / "base") == _comparable(tmp_path / "new")
+    assert sorted(p.name for p in (tmp_path / "new").iterdir()) == sorted([p.name for p in (tmp_path / "base").iterdir()] + [HO.REUSE_KEY])
+    assert ("nudge_control" in json.loads((tmp_path / "new" / "scores.json").read_text())) == (nudge_every > 0)

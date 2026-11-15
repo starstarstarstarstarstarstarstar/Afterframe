@@ -33,8 +33,9 @@
 #   link to /usr/bin/python3.11; resolving that would drop the venv), so a worktree's .venv link loads the same gsplat build.
 # --share DIR (or env RVV_SHARE; default off = as before): a cache of the method-independent stages refdepth, masks, census and
 #   geometry across OUT roots. Each entry DIR/<stage>/<key>/ holds xsig (the full input signature: the stage's own signature
-#   plus content hashes of the fold scene, the reference run, frames.json, the code under afterframe/, the interpreter and the
-#   device; never OUT), files/ and MANIFEST.sha256. A hit: refdepth / masks become a link to files/, census / geometry files are
+#   plus content hashes of the fold scene, the reference run, frames.json, the code under afterframe/, the device, and the
+#   interpreter: py_env = its resolved binary, the venv's pyvenv.cfg, every installed package's RECORD (the venv's lib/) and
+#   gsplat's JIT build (gsplat*.so under ${TORCH_EXTENSIONS_DIR:-~/.cache/torch_extensions}); never OUT), files/ and MANIFEST.sha256. A hit: refdepth / masks become a link to files/, census / geometry files are
 #   copied in, after the manifest checks out (a bad manifest is refused, exit 6). A miss runs the stage and publishes it.
 #   masks / census / geometry are shared only when OUT/FOLD/refdepth is itself a share entry (their key names that entry).
 # score: SCORE_JOBS=N (default 1) -> holdout score --jobs N; REUSE_NULLS=DIR (default off) -> --reuse-nulls DIR (both lossless,
@@ -81,6 +82,15 @@ want() { [[ ,$ONLY, == *,$1,* ]]; }
 sha() { cat "$@" | sha256sum | cut -c1-16; }
 now() { date +%s.%N; }
 tree_sha() { (cd "$1" && find -L . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum) | sha256sum | cut -c1-16; }
+# py_env: content hash of the interpreter the stages run (see --share above); a missing part hashes as absent, never an error.
+py_env() {
+  local venv ext; venv=$(dirname "$(dirname "$PY")"); ext=${TORCH_EXTENSIONS_DIR:-$HOME/.cache/torch_extensions}
+  { sha256sum "$(readlink -f "$PY")"
+    if [ -f "$venv/pyvenv.cfg" ]; then sha256sum "$venv/pyvenv.cfg"; fi
+    if [ -d "$venv/lib" ]; then find -L "$venv/lib" -path '*.dist-info/RECORD' -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum; fi
+    if [ -d "$ext" ]; then find -L "$ext" -name 'gsplat*.so' -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum; fi
+  } | sha256sum | cut -c1-16
+}
 
 # stage NAME DIR SIGNATURE CMD... : run CMD unless DIR/.ok_NAME holds SIGNATURE; refuse a different one.
 stage() {
@@ -169,7 +179,7 @@ if [ -n "$FOLD" ]; then
   if [ -n "$SHARE" ]; then
     mkdir -p "$SHARE"; SHARE=$(cd "$SHARE" && pwd -P)
     CODE=$(cd afterframe && find . -name '*.py' -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)
-    XB="code=$CODE py=$PY scene_dir=$(cd "$F" && pwd -P) scene_tree=$(tree_sha "$F")"
+    XB="code=$CODE py=$PY py_env=$(py_env) scene_dir=$(cd "$F" && pwd -P) scene_tree=$(tree_sha "$F")"
     XREF="ref_dir=$(cd "$REF" && pwd -P) ref_tree=$(tree_sha "$REF")"
     XFR="frames_path=$(readlink -f "$FRAMES") frames_sha=$(sha "$FRAMES")"
   fi
