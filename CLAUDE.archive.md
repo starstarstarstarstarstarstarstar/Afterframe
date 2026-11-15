@@ -2,6 +2,47 @@
 
 Old state blocks moved out of `CLAUDE.md` verbatim, newest batch first. Not loaded into context; grep it.
 
+<!-- archived 2026-11-15 19:15Z by card-trim.py -->
+
+## Current state (2026-11-15 12:51 — X24 part B READ: longer training COSTS off the path (-0.59 dB) while it gains on it; X26's tool PASSED its known answers, the held-out gate (arm R2b) and its review (one defect, fixed); the cleaned bundles are being EXPORTED and the off-path check of the clean-up is RUNNING (workflow `wf_a3365e41-9dd`); NEXT = LOOK at the owner's four views in the cleaned bundles and write what is seen BEFORE opening the off-path numbers, then give the owner the links)
+- **Asked** (owner, about 11:55, after walking `owner_room4_all3_stock90k`): the ceiling "cleaner and not smeared"; "what bother me the most is the smeared streaks and the thin needle spikes and the holes". Since then loop ticks "see progress and continue it".
+- **X24 part B** (`LOG.md` "X24 part B result", a0d1f8d): stock at 90,000 steps against 30,000 on fold leave4: off the path colour-fitted -0.587 dB [-0.785, -0.426], on the path +0.771 [+0.586, +0.949]:
+  "Longer training costs off the path" by the fixed rule; the stretched schedule -0.411 (no statement). The 90,000-step bundle is better where the camera went and worse away from it; the owner called
+  it "kinda cleaner"; the default stays their call.
+- **X26 so far** (`LOG.md` "X26 record 1", 053f653; lane `runs/investigate/19-clean-export/`): 45.4 % of the 90,000-step showcase model's pieces were never drawn in a training photo. Gate on 150 photos
+  never trained on: R1 0.000 dB, R2a 0.000, R2b -0.021 dB (worst photo -0.155): all pass, so the clean-up is R2b (drop never-drawn pieces, then squeeze depth extent seen from one side only; 73,869 pieces).
+  Review: one defect (`showcase.sh` used the bundle's rounded evidence), fixed 12:47 (`--evidence-cache`; old file kept as `showcase.sh.before_fix`). Flat ceiling, floor, walls: NOT supported by the
+  model's pieces (ceiling 3.2 % thick against the rule's 1.5 %).
+- **Running now** (workflow task `w41ge215s`, dies with the session): (1) job `x26_showcase` (`20261115-174753-27fdb0`, high) → bundles `owner_room4_all3_stock90k_r1` and `..._stock90k_clean`; then
+  `scripts/showcase30.sh` → `owner_room4_all3_stock_clean`; then the owner's four views in five bundles (`19-clean-export/shots/`, sheets `19-clean-export/sheets/view_*.png`, `crop_*.png`). (2) the
+  clean-up on both leave4 fold models (stock at 30,000 steps, and s90) through the frozen route of part B: `19-clean-export/fold/RESULT.md` (stub `fold/HANDBACK.md`), scoring root `runs/rvv/clean1`.
+- **If the session died:** `gpuq.py status`; when `runs/make/owner_room4/all3_stock90k_clean/DONE` exists, check `model/filter_stats.json` against `review/show_compare.json` (evidence computed, about
+  481,356 never drawn, about 73,869 squeezed); shoot with `node runs/investigate/12-recipe-fullsize/viewer_pair/shot_pair.mjs OUT http://localhost:5391 <bundles, comma-separated>
+  "$(cat runs/investigate/18-owner-views/poses.txt)" ""`; LOOK and write what is seen for spikes, streaks, holes and ceiling BEFORE reading `fold/RESULT.md`.
+- **Then:** links and pictures to the owner (the default is their call) · X26 record 2 · X23 record 2 resubmit once X26's GPU work is done (`bash runs/investigate/13-viewer-parity/jobs/submit_rec2.sh shots`,
+  then `snap`, then `score`; steps in the 11:07 block) · X19b closes when its low-priority jobs end (`submit_full_b.sh verdict`, the full-resolution job, pictures).
+- **Unchanged:** viewer links `owner_room4_all3` (default), `_stock`, `_range`, `_stock90k`. Not merged: `rvv-imp-reset` d9ca802 · `rvv-pilot-reset` 6506cb1 (never) · `viewer-parity` (1e37b7c) ·
+  `rvv-train-len` (2d734df). Kervyxa worker's database over quota since 14 Nov 06:15: the owner's decision, never touch the worker.
+
+## Current state (2026-11-15 12:13 — the OWNER WALKED the 90,000-step bundle and named what bothers them (smeared ceiling, streaks, thin needle spikes, holes, fog; worst looking down from near the ceiling); X26 (clean-up of matter the footage never constrained, no retraining) is DESIGNED (4c5b9cf) and its workflow is RUNNING; X23's nine remaining jobs are CANCELLED and must be resubmitted after X26; part B's score job is queued; NEXT = read the X26 workflow's hand-back, LOOK at its sheets, give the owner the links)
+- **Asked** (owner, about 11:55, after walking `owner_room4_all3_stock90k`): "it looks kinda cleaner"; "the ceiling needs to be cleaner and not smeared"; "there still alot of streaks and fogginess"; "the walk
+  breakdowns when I look down form the ceiling"; "what bother me the most is the smeared streaks and the thin needle spikes and the holes". Their four saved views: `runs/investigate/18-owner-views/poses.txt`.
+- **Seen at those views** (`runs/investigate/18-owner-views/owner_views_3bundles.png`, `owner_views_modes.png`, sent to the owner): the current-recipe bundle has fewer thin spikes and is softer and greyer; the
+  90,000-step stock bundle is crispest and has the most spikes around the ceiling lamps; the ceiling is a smear in all three. `&tidy=1` (key T) clears much of the ceiling smear at two of the four views;
+  `mode=clean` tears holes; `mode=honest` greys most of the picture. The viewer draws no haze of its own at default settings: the fog is the bundle's pieces.
+- **X26** (`docs/research/LOG.md` "## X26"; lane `runs/investigate/19-clean-export/`; workflow run `wf_574f9e37-2ae`, task `wj2253wzn`, dies with the session): arms R1 (drop pieces never drawn in a training
+  photo: 45.4 % of the 90,000-step bundle by its own evidence file), R2a / R2b (squeeze depth extent that every camera saw end-on). Order: known answers → gate on X24's A90 against its 150 held photos
+  (within 0.10 dB, no photo worse by 0.5 dB) → independent review → bundles `owner_room4_all3_stock90k_r1` and `..._clean` BESIDE the others → the owner's four views shot as walked
+  (`19-clean-export/sheets/owner_views_clean.png`). THEN, by me: LOOK and write what I see BEFORE any off-path number; the same filter on the leave4 fold's stock model scored off the path; links to the owner.
+  If the session died: read `19-clean-export/HANDBACK.md`, `known/known.json`, `gate/gate.json`, `review/REVIEW.md`; `scripts/showcase.sh` is ONE queue job (`--priority high`, not small).
+  Flat-surface census (measurement only): `19-clean-export/planes/planes.json`. Records pass on what was tried before: `runs/investigate/18-owner-views/levers_map.json`.
+- **X23 record 2: NINE JOBS CANCELLED at 12:11** (eight pages + snap; page leave4 B0 ran alone; page all3 B0 is from 11:01) so that X26's render jobs do not overlap the all3 pages' frame-rate reads. Resubmit when
+  X26's GPU work is done: `bash runs/investigate/13-viewer-parity/jobs/submit_rec2.sh shots`, then `snap`, then `score` when ten `shots/record2/*/*/shots.json` exist (`ORCH_NOTES.md`, last section).
+  No viewer screenshots and no small GPU jobs while an all3 page runs.
+- **X24 part B:** both trainings done (12:06:59); `x24_partb_score` (queue `20261115-170659-fed73f`) is queued at normal priority; then `bash runs/investigate/16-train-length/submit_x24.sh partb_known`,
+  `partb_verdict`. X19b's low-priority jobs follow.
+
+
 <!-- archived 2026-11-15 18:27Z by card-trim.py -->
 
 ## Current state (2026-11-15 11:39 — X25 CLOSED: no blank position in any showcase bundle (1,200 filmed frames and 1,197 midpoints each); the blank stretches belong to X24's two test models only; the 90,000-step showcase bundle is BUILT and was looked at in the viewer: a little crisper near the path, no better off it, so NO default advice before part B reads; record: `docs/research/LOG.md` "X25" (amendment 1, records 1 and 2, 4f9b4c7) and "X24 addendum"; NEXT = part B's verdict, then X23 record 2, then X19b)
