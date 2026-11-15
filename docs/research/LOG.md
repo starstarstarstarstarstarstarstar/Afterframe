@@ -1362,3 +1362,25 @@ twice the seed noise is 0.51 dB.
   separate step; success = +1 dB off-path, raw and colour-fitted of one sign). DEAD: the real-pixel hybrid is closed for this capture
   style. IN BETWEEN: reported as that; no reprojection test by this rule; any further knob (a cross-view consistency mask, another image
   size, other source lists) would be a new step and is labelled post hoc.
+- **Amendment 1 (20:40 EST; the job's second pass was running, 131 of 344 geometric maps written; no geometric coverage or error figure had
+  been computed or displayed by anyone).** While the job ran, a workflow (`wf_46a50422-009`, 7 agents) built the three check tools and
+  reviewed them and the prepared scripts. The script review (`runs/investigate/8-mvs/verify/script_review/REVIEW.md`) found ONE defect in
+  the scorer `scripts/adequacy.py` (sha 23872d82...), and the reviewer of the second measurement met the same defect from the other side
+  (`verify/s1_remeasure/review/`): line 42 clips every relative error >= 2.0 into the last regular bin and line 44 counts it again in the
+  overflow bin. The script then reads the (1 + f) / 2 quantile instead of the median (f = share of compared pixels with an error >= 2),
+  always upward, against stereo; in the reviewer's synthetic case with 8.6 % such errors it printed IN BETWEEN where the rule gives ADEQUATE.
+  On the single-photo maps f = 0.026 % (45,099 of 176,270,542 pixels): the median stays 0.02949, within 1 % 0.18664 -> 0.18669, within 5 %
+  0.70145 -> 0.70163. **Decision:** the rule's figure is the pooled median, so line 42 becomes `np.histogram(err[err < 2.0], bins=EDGES)`;
+  the script as prepared is kept beside it (`scripts/adequacy.as_prepared.py`) and is run too; both readings are reported; if their verdicts
+  differ, the corrected one is the rule's. No threshold, quantity, map or stereo parameter changes.
+- **Review notes with no change made:** the scorer's median is the lower edge of a 0.00001 bin (it matters only for a true median in
+  [0.02, 0.02001)) · `after_pm.sh` prints a verdict with fewer than 344 maps (the count is checked first) · a filtered depth under 1 / 65504
+  becomes an infinite inverse in float16 and counts as covered with error 1.0 (the number of such cells is reported) · the scorer's row index
+  differs from torch's at 2 of 537 rows (single-photo median 0.0294900 against 0.0294918).
+- **The check tools, all three reviewed OK by an agent that did not write them:** `verify/s1_remeasure/remeasure.py` (its author never
+  opened the prepared scripts; known answer reproduced: coverage 0.997093, 343 reliable photos, exact pooled median 0.029492; wrong-pairing
+  control 0.30139, ten times worse) · `verify/s3_sparse/sparse_check.py` (426,690 true feature observations of sparse points inside the 344
+  training photos, frames identical to 4e-15, projection known answer 0.53 pixels; against these points the reference depth reads 1.60 %
+  median and the single-photo maps 4.24 %, the latter in-sample because their scale was fitted on these points; on the 4,900 pairs outside
+  that fit 7.09 % and 3.26 %) · `verify/s5_sheet/sheet.py`. So the reference's own floor at textured pixels is about 1.6 %: the 2 % bar is
+  tight against it, as noted before data.
