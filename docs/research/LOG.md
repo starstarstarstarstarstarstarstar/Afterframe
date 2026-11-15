@@ -1334,7 +1334,7 @@ twice the seed noise is 0.51 dB.
 - **GPU:** 134 s; the run has used 8,922 of 10,800 s.
 - **Next:** the close-out of the guess run (what was built, what is merged, what failed, what was not done), in a fresh session.
 
-## X14 run. The stereo-depth adequacy check is run (owner, 2026-11-14 about 20:00 EST: "Run the stereo-depth adequacy check from footage already on disk"; this entry written 20:12 EST, before any stereo depth map exists; the job cancelled at 04:03 never started)
+## X14 run. The stereo-depth adequacy check is run (owner, 2026-11-14 about 20:00 EST: "Run the stereo-depth adequacy check from footage already on disk"; this entry written 20:06 EST, before any stereo depth map exists; the job cancelled at 04:03 never started)
 - **Question** (unchanged from X14, and from `OFFPATH_CAUSES.md` section 8 item 2): is depth from multi-view stereo on the 344 training photos
   of fold leave4 good enough, at the training cameras, to carry real photo pixels to other views?
 - **Job** (the prepared one, nothing changed): COLMAP 4.2.1 `patch_match_stereo` on `runs/investigate/8-mvs/workspace`, geometric consistency
