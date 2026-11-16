@@ -612,3 +612,80 @@ def test_report_f_cli_end_to_end_on_stand_in_roots(tmp_path):
     rc = RE.main(["report-f", "--new-root", str(new), "--old-root", str(J2), "--repaintg-root", str(rep), "--fold", "leave4",
                   "--render", str(render), "--difix-f", str(dF), "--difix-g", str(dG), "--out", str(out), "--n-boot", "300"])
     assert rc == 2                                                      # an existing output folder is refused
+
+
+# -- X42 lead ruling on F1file (only its LPIPS line missed) ---------------------------------------------------------------------
+RULING = {"path": "/lane/known/lead_ruling_x42_f1file.json", "sha256": "ab" * 32}
+
+
+def _lpips_miss():
+    Fn, Fo, Fr = _toy()
+    for v in VIEWS:
+        Fn["rows"]["F1file"][v]["lpips_raw"] += 0.01                                      # the file route's LPIPS shifts; PSNR holds
+    return Fn, Fo, Fr
+
+
+def test_lead_ruling_absent_leaves_an_lpips_only_miss_as_no_reading():
+    doc = _rf(*_lpips_miss())
+    assert doc["failed"] == ["F1file"] and doc["readings"] is None and "F1file" in doc["no_reading"] and "lead_ruling" not in doc
+
+
+def test_lead_ruling_with_only_the_lpips_line_missed_gives_descriptive_tables():
+    doc = _rf(*_lpips_miss(), ruling=RULING)
+    assert doc["failed"] == ["F1file"] and doc["known_answers"]["F1file"]["pass"] is False          # the gate stays failed
+    assert "F1file" in doc["no_reading"]                                                              # and keeps saying so
+    assert doc["lead_ruling"] == {"file": RULING["path"], "sha256": RULING["sha256"], "honoured": True}
+    assert doc["descriptive"].startswith("DESCRIPTIVE (NO READING by the tool's rule: F1file missed its LPIPS line; lead ruling ")
+    assert RULING["path"] in doc["descriptive"] and doc["readings"] is not None
+    c = doc["comparisons"]
+    assert abs(c["repaintF - F1file"]["off"]["psnr_raw"]["gain"] - 0.996) < 1e-9               # file against file
+    assert abs(c["F1file - cur@s0"]["off"]["psnr_raw"]["gain"] - 0.004) < 1e-9 and abs(c["F1file - cur@s0"]["gap"]["lpips_raw"]["gain"] - 0.01) < 1e-9
+    b = doc["bands"]["raw"]["off"][0]
+    assert abs(b["repaintF - F1file"]["psnr_raw"]["gain"] - 0.996) < 1e-9 and abs(b["repaintF - cur@s0"]["psnr_raw"]["gain"] - 1.0) < 1e-9
+
+
+def test_lead_ruling_is_refused_when_the_nulls_differ():
+    Fn, Fo, Fr = _lpips_miss()
+    Fr["recs"]["frame_c.jpg"]["methods"]["N0"]["raw"]["primary"]["psnr"] += 1e-6
+    Fr["rows"]["N0"]["frame_c.jpg"]["psnr_raw"] += 1e-6
+    doc = _rf(Fn, Fo, Fr, ruling=RULING)
+    assert doc["readings"] is None and doc["lead_ruling"]["honoured"] is False and "nulls" in doc["failed"]
+
+
+def test_lead_ruling_is_refused_when_a_psnr_line_is_missed():
+    off = lambda lb, v: _fv(lb, v) + (0.2 if lb == "F1file" and v == "frame_b.jpg" else 0.0)
+    doc = _rf(*_toy(val=off), ruling=RULING)
+    assert doc["failed"] == ["F1file"] and doc["readings"] is None and doc["lead_ruling"]["honoured"] is False
+    assert "PSNR" in doc["lead_ruling"]["reason"]
+
+
+def test_lead_ruling_does_nothing_when_all_known_answers_hold():
+    doc = _rf(*_toy(), ruling=RULING)
+    assert doc["no_reading"] is None and doc["readings"] is not None and "descriptive" not in doc
+
+
+def test_per_view_tsv_carries_F1file_columns():
+    doc = _rf(*_lpips_miss(), ruling=RULING)
+    head = RE.per_view_tsv(doc["_M"], PIX, doc["_bands_of"]).splitlines()[0].split("\t")
+    assert all(f"F1file_{k}" in head for k in ("psnr_raw", "psnr_colour", "lpips_raw", "lpips_colour"))
+
+
+@need_j2
+def test_report_f_cli_lead_ruling_option(tmp_path):
+    new = _relabel_root(J2, tmp_path / "new", {"floor": "floor", "N0": "N0", "repaintF": "guess", "F1file": "cur@s0", "F1rs": "cur@s0"})
+    rep = _relabel_root(J2, tmp_path / "rep", {"floor": "floor", "N0": "N0", "repaintG": "guess"})
+    render, dF, dG = tmp_path / "render", tmp_path / "dF", tmp_path / "dG"
+    _j2_manifest(render)
+    names = [r["view"] for r in json.loads((J2 / "leave4/score/views.json").read_text())["rows"] if r["arm"] == "cur@s0"]
+    for dd, val in ((render / "F", 10), (render / "G", 20), (dF / "repaintF", 13), (dG / "repaintG", 30)):
+        for v in names:
+            _png(dd / f"{Path(v).stem}.png", np.full((3, 4, 3), val, np.uint8))
+    ruling = tmp_path / "ruling.json"
+    ruling.write_text(json.dumps({"x": 1}))
+    args = ["report-f", "--new-root", str(new), "--old-root", str(J2), "--repaintg-root", str(rep), "--fold", "leave4",
+            "--render", str(render), "--difix-f", str(dF), "--difix-g", str(dG), "--n-boot", "300"]
+    out = tmp_path / "out"
+    assert RE.main(args + ["--out", str(out), "--lead-ruling", str(tmp_path / "missing.json")]) == 2     # a ruling file that is not there
+    out2 = tmp_path / "out2"
+    assert RE.main(args + ["--out", str(out2), "--lead-ruling", str(ruling)]) == 0                       # all known answers hold: unchanged
+    assert "DESCRIPTIVE" not in (out2 / "RESULT.md").read_text()
