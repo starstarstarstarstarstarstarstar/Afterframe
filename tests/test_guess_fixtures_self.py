@@ -31,7 +31,7 @@ def test_writes_every_fixture_and_links_the_bundles(public, tmp_path):
     out = tmp_path / "out"
     names = T.build(public, out)
     assert names == sorted(["owner_room4_all3", "owner_room4_couch", "owner_land1_thin4", "guess_fixture_couch", "g_self", "g_self_spz",
-                            "g_nospz", "g_wrongbundle", "g_land_self"])
+                            "g_nospz", "g_wrongbundle", "g_land_self", "g_selfmode"])
     for n in T.BUNDLES:
         assert (out / n).is_symlink() and (out / n).resolve() == (public / n).resolve()
 
@@ -96,3 +96,15 @@ def test_refuses_out_under_runs_make(public):
 def test_refuses_a_public_folder_without_the_bundles(tmp_path):
     with pytest.raises(SystemExit, match="has no"):
         T.build(tmp_path / "empty", tmp_path / "out")
+
+
+def test_selfmode_fixture_is_a_self_bundle_without_splat_files(public, tmp_path):
+    out = tmp_path / "out"
+    T.build(public, out)
+    d = out / "g_selfmode"
+    doc = json.loads((d / "scene.json").read_text())
+    assert doc["self"] is True and doc["kind"] == "guess" and "file" not in doc and doc["splats"] == 10
+    assert doc["parent"]["bundle"] == "owner_room4_all3" and doc["cam_depth"]["names_sha256"] == doc["parent"]["camera_names_sha256"]
+    assert doc["cam_depth"]["depth"] == [0.5, 0.5] and "TEST FIXTURE" in doc["label"]
+    assert [p.name for p in d.iterdir()] == ["scene.json"]
+    assert "self" not in json.loads((out / "g_self/scene.json").read_text())

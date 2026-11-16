@@ -34,6 +34,14 @@
 // replaces G in the composite: shown = r F + (1 - r) P, marked exactly like G (the path line keeps F's own pixels). Since G2c P is
 // SHOWN only if it changes the posted picture by at least REPAINT_MIN_CHANGE (below); otherwise G stays and the readout says so. Any pose change
 // drops P at once, aborts a request in flight and ignores its late answer; one picture is held, nothing is cached or stored.
+//
+// SELF MODE (X43): a guess bundle whose scene.json carries `"self": true` holds no splats. No second mesh and no second SparkRenderer
+// are made; the "guess" IS the faithful picture F. Without ?repaint=1 the layer does nothing (every frame is main.ts's direct draw).
+// With it, the reliability is computed as above, and while no repaint is held (and none is being captured) active() says false, so
+// main.ts makes its own direct draw: no composite, no second picture. At rest where r = 0 the picture posted to the service is F as
+// drawn in the current mode with the path line hidden for that one render; the answer P is then shown over F with the same marking,
+// gate, share and drop rule as above (the path line keeps F's pixels; any pose change drops P at once). The readout never says
+// "AI guess" in this mode: while nothing generated is on screen it says so.
 import * as THREE from "three";
 import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
 
@@ -120,7 +128,7 @@ export async function namesSha256(names: string[]): Promise<string> {
 /** The refusal for a guess bundle opened as ?bundle (section 3). */
 export const refusal = (scene: any) => `guess layer: open it as ?bundle=${scene?.parent?.bundle ?? "<parent.bundle>"}&guess=NAME`;
 
-export interface GuessState { name: string; on: boolean; mark: boolean; r: number; kappa: number; share: number; composite: boolean; parentOk: boolean; error: string | null; [k: string]: unknown }
+export interface GuessState { name: string; self: boolean; on: boolean; mark: boolean; r: number; kappa: number; share: number; composite: boolean; parentOk: boolean; error: string | null; [k: string]: unknown }
 export interface GuessLayer { state: GuessState; active(camera: THREE.PerspectiveCamera): boolean; draw(camera: THREE.PerspectiveCamera): void; hud(): string; help(): string }
 export interface GuessInit {
   q: URLSearchParams; scene: any; renderer: THREE.WebGLRenderer; threeScene: THREE.Scene; spark: SparkRenderer;
@@ -200,7 +208,7 @@ export async function guessFile(named: unknown, fFile: string, hasPly: () => Pro
 export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
   const name = o.q.get("guess");
   if (name === null) return null;
-  const S: GuessState = { name, on: true, mark: true, r: 1, kappa: 0, share: 0, composite: false, parentOk: false, error: null };
+  const S: GuessState = { name, self: false, on: true, mark: true, r: 1, kappa: 0, share: 0, composite: false, parentOk: false, error: null };
   o.A.guess = S;
   const { renderer, threeScene, spark } = o;
   const fail = (why: string) => { S.error = why; S.on = false; S.parentOk = false; };
@@ -225,13 +233,14 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
     else S.parentOk = true;
   }
   S.label = gs?.label ?? null;
+  S.self = S.parentOk && gs?.self === true;   // X43: no splats of its own; F is drawn and repainted
   const centres = o.camPos.map((p) => [p.x, p.y, p.z]);
 
   // ---- the G picture: its own scene, its own SparkRenderer (own sort), the raster settings of F's ----
   const gScene = new THREE.Scene();
   let gSpark: SparkRenderer | null = null, gMesh: SplatMesh | null = null;
   const gLine = new THREE.Line(o.line.geometry, o.line.material);   // the filmed-path line is UI: drawn in both, so it is never "AI"
-  if (S.parentOk) {
+  if (S.parentOk && !S.self) {
     gSpark = new SparkRenderer({ renderer, preBlurAmount: spark.preBlurAmount, blurAmount: spark.blurAmount, accumExtSplats: spark.accumExtSplats, sortRadial: spark.sortRadial });
     gScene.add(gSpark); gScene.add(gLine);
     // G is read the way F was read (X41 steps 2b and 3). Before, G always came from scene.spz without extSplats while main.ts reads F
@@ -288,6 +297,7 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
     S.repaint = R;
   }
   const armed = R !== null && !R.refused;
+  if (S.self) { S.fFile = typeof o.A.splatFile === "string" ? o.A.splatFile : "scene.spz"; S.gFile = null; S.gSplats = 0; S.fileKindDiffers = false; }
   /** Where a repaint is asked for and shown: only where the filmed picture has no say (r = 0); with ?repaint=band wherever r < 1. */
   const rpHere = () => R !== null && (R.band ? S.r < 1 : S.r <= 0);
   let matP: THREE.ShaderMaterial | null = null, tLine: THREE.FramebufferTexture | null = null;
@@ -442,17 +452,19 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(null);
     try {
-      gSpark!.preBlurAmount = spark.preBlurAmount; gSpark!.blurAmount = spark.blurAmount; gLine.visible = o.line.visible;
+      if (gSpark) { gSpark.preBlurAmount = spark.preBlurAmount; gSpark.blurAmount = spark.blurAmount; }
+      gLine.visible = o.line.visible;
       if (wantKey !== null) {   // the repaint's input: G plain, without the path line, after today's clear; read back once, rows top-down
         const key = wantKey, [w, h] = captureSize(size.x, size.y, R!.workLong), gl = renderer.getContext();
         wantKey = null;
-        gLine.visible = false; renderer.render(gScene, camera); gLine.visible = o.line.visible;
+        if (S.self) { const lv = o.line.visible; o.line.visible = false; renderer.render(threeScene, camera); o.line.visible = lv; }   // F without the path line
+        else { gLine.visible = false; renderer.render(gScene, camera); gLine.visible = o.line.visible; }
         const px = new Uint8Array(w * h * 4), top = new Uint8ClampedArray(w * h * 4);
         if (w === size.x && h === size.y) gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);   // not larger than the work size: as it is
         else {   // larger: the area average at the work size, on the GPU, from a copy of the canvas (tG is drawn again below before it is used)
-          renderer.copyFramebufferToTexture(tG);
+          renderer.copyFramebufferToTexture(S.self ? tF : tG);   // (self: tF is drawn again below)
           if (!tCap || tCap.width !== w || tCap.height !== h) { tCap?.dispose(); tCap = makeTarget(w, h); }
-          matDown!.uniforms.tSrc.value = tG; matDown!.uniforms.ratio.value.set(size.x / w, size.y / h);
+          matDown!.uniforms.tSrc.value = S.self ? tF : tG; matDown!.uniforms.ratio.value.set(size.x / w, size.y / h);
           renderer.setRenderTarget(tCap); renderer.render(downScene, quadCam);
           renderer.readRenderTargetPixels(tCap, 0, 0, w, h, px); renderer.setRenderTarget(null);
         }
@@ -461,7 +473,9 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
         for (let i = 3; i < top.length; i += 4) top[i] = 255;
         void post(key, w, h, top);
       }
-      if (!held) { renderer.render(gScene, camera); renderer.copyFramebufferToTexture(tG); }   // G: the guess bundle, plain, on F's background
+      if (S.self) {   // G is F itself: nothing to draw here; a held P needs the path line alone, as below
+        if (held && o.line.visible) { const ca = renderer.getClearAlpha(); renderer.getClearColor(clear); renderer.setClearColor(0x000000, 1); renderer.render(lineScene, camera); renderer.copyFramebufferToTexture(tLine!); renderer.setClearColor(clear, ca); }
+      } else if (!held) { renderer.render(gScene, camera); renderer.copyFramebufferToTexture(tG); }   // G: the guess bundle, plain, on F's background
       else if (o.line.visible) {   // P is held: G is not drawn; the path line alone, white on black, marks the pixels that stay F's
         const ca = renderer.getClearAlpha(); renderer.getClearColor(clear);
         renderer.setClearColor(0x000000, 1); renderer.render(lineScene, camera); renderer.copyFramebufferToTexture(tLine!);
@@ -490,6 +504,7 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
   const draw = (camera: THREE.PerspectiveCamera, shareNow = false) => {
     cam = camera;
     drawPictures(camera);
+    if (S.self && !held) { S.composite = false; S.share = 0; fresh = true; return; }   // a capture frame: the canvas already holds F (the direct draw)
     composite(null, 0);
     S.composite = true;
     const now = performance.now();
@@ -500,6 +515,12 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
   const active = (camera: THREE.PerspectiveCamera) => {
     cam = camera;
     updateR(camera);
+    if (S.self) {   // X43: composite only while a repaint is held or being captured; every other frame is main.ts's direct draw
+      tick(camera, S.parentOk && S.on && S.r < 1 && rpHere());
+      const use = S.parentOk && armed && (held !== null || wantKey !== null);
+      if (!use) { S.composite = false; S.share = 0; fresh = true; }
+      return use;
+    }
     const a = S.parentOk && S.on && (S.r < 1 || force);
     if (!a) { S.composite = false; S.share = 0; fresh = true; }   // no G on screen: 0 % is true; the next composite frame re-measures
     tick(camera, a && S.r < 1 && rpHere());
@@ -520,7 +541,26 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
     if (S.on && S.r < 1) return "\nAI repaint: on, rest the view to repaint it (showing the guess model)";
     return "\nAI repaint: on, nothing to repaint here";
   };
+  const NOTHING = "showing the filmed model, nothing generated";
+  const selfHud = () => {
+    if (S.error) return S.error;
+    if (!R) return `AI repaint not armed (add &repaint=1): ${NOTHING}`;
+    if (R.refused) return R.error!;
+    if (!S.on) return `AI repaint layer off (G): ${NOTHING}`;
+    if (!R.on) return `AI repaint off (R): ${NOTHING}`;
+    if (held) {
+      const ft = R.fake ? `   [FAKE repaint service${R.fakeMode ? ": " + R.fakeMode : ""}]` : "", pct = pctText(S.share);
+      return (S.mark ? `AI repaint of this resting view (Difix, research-only, not filmed): ${pct} % of view marked magenta   r ${S.r.toFixed(2)}`
+        : S.share > 0 ? `AI repaint shown, marking OFF (X): ${pct} % of view is AI-generated`
+        : `AI repaint shown, marking OFF (X): mixed in at ${((1 - S.r) * 100).toFixed(0)} %, no pixel changed by more than 5/255`) + ft + (S.mark ? "\nmagenta stripes = AI-generated, may be wrong" : "");
+    }
+    if (R.phase === "withheld") return `AI repaint not shown: it would change this picture by only ${(R.change ?? NaN).toFixed(1)} of 255 (shown from ${R.minChange} up; showing the filmed model)`;
+    if (R.phase === "error") return `AI repaint failed (${R.error}); move the view to try again (showing the filmed model)`;
+    if (R.available === false) return R.loading ? "AI repaint: the service is still loading its model (showing the filmed model)" : "AI repaint: service not running (tools/guess_repaint.sh start) (showing the filmed model)";
+    return `AI repaint on rest: ${NOTHING}`;
+  };
   const hud = () => {
+    if (S.self) return selfHud();
     const tag = S.label && S.label !== "plausible, unverified" ? `  [${S.label}]` : "";
     const kinds = S.fileKindDiffers ? `\nfile kinds differ: the guess is read from ${S.gFile}, the filmed model from ${S.fFile}: the AI-generated share reads too high` : "";
     if (S.error) return S.error;
@@ -577,5 +617,5 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
     } } : {}),
   };
   // the guess keys on their own HUD line (REVIEW_2: appended to the long help line they were cut off at 1280 px)
-  return { state: S, active, draw: (c) => draw(c), hud, help: () => (S.parentOk ? "\nG guess layer · X AI marking" + (armed ? " · R AI repaint on rest" : "") + " · the guess is drawn plain: H / C / T / B change the filmed picture only" : "") };
+  return { state: S, active, draw: (c) => draw(c), hud, help: () => (!S.parentOk ? "" : S.self ? "\nG repaint layer · X AI marking" + (armed ? " · R AI repaint on rest" : "") + " · nothing is drawn but the filmed model; H / C / T / B change it" : "\nG guess layer · X AI marking" + (armed ? " · R AI repaint on rest" : "") + " · the guess is drawn plain: H / C / T / B change the filmed picture only") };
 }

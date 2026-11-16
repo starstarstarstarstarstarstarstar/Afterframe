@@ -11,6 +11,7 @@ folders below. Every one is labelled TEST FIXTURE; nothing in them is generated.
   g_nospz              a valid scene.json whose named file is missing (check brokenSpz)
   g_wrongbundle        the couch fixture with parent.bundle renamed (check wrongBundle)
   g_land_self          G = owner_land1_thin4's own splats, a bundle with a base layer (check modesEq)
+  g_selfmode           a SELF bundle for owner_room4_all3 (X43): scene.json only, `self` true, no splat files, constant depth like the others
 Refuses an --out that is the public folder itself, lies inside it, or lies under runs/make/.
 """
 from __future__ import annotations
@@ -94,6 +95,8 @@ def build(public: Path, out: Path) -> list[str]:
     wrong["label"] = f"{fix} (wrong parent.bundle)"
     write(out, "g_wrongbundle", wrong, splat_files(real[couch]))
     write(out, "g_land_self", guess_doc(meta[land], land, f"{fix} (G = the parent's own splats)"), splat_files(real[land]))
+    write(out, "g_selfmode", guess_doc(meta[all3], all3, f"{fix} (self mode: no splats, the filmed model is repainted)", self=True,
+                                       provenance={"generator": "TEST FIXTURE: none (nothing generated, no splats stored)", "stores_splats": False}), {})
     return sorted(p.name for p in out.iterdir())
 
 
