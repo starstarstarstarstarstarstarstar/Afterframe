@@ -16,6 +16,9 @@
 // drawn on the same canvas right after the same clear, so empty space has F's background colour in the current mode. The marking
 // stays "where the shown picture differs from F as drawn in the current mode": "G = F gives share 0" therefore holds in raw mode;
 // in H / C / T the invariant is the r = 1 equality (in clean mode, for example, what C hides in F but G shows is marked).
+// G is READ the way F was read (X41 step 3): the same kind of file (scene.json's `file` when it names one, otherwise scene.ply when
+// main.ts read F from scene.ply and the guess bundle has one, else scene.spz) and the same extSplats setting. With either one
+// different the same pieces do not give the same canvas, and the marking counts that difference as AI-generated.
 //
 // AI repaint on rest (DESIGN_P section 2), armed only by ?repaint=1 together with a valid ?guess (and a repaint_url on this machine):
 // without it none of the code below runs, no request is made, the R key does nothing and every frame is the one above. Armed: when
@@ -185,6 +188,15 @@ const makeCopy = (w: number, h: number) => new THREE.FramebufferTexture(w, h);
 /** Share as a percentage that never reads "0" while some pixel is counted (the 64 x 36 readout's smallest step is 0.04 %). */
 export const pctText = (share: number) => (share > 0 && share < 0.005 ? "<1" : (share * 100).toFixed(0));
 
+/** "ply" (the unquantised pieces) or "spz" (the compressed file): the kind of splat file a name stands for, by its extension. */
+export const fileKind = (f: string): "ply" | "spz" => (/\.ply$/i.test(f) ? "ply" : "spz");
+/** The file the guess mesh reads (X41 step 3): scene.json's `file` when it names one, otherwise the SAME KIND as the faithful mesh's
+ *  file: scene.ply only when the faithful mesh was read from one and the guess bundle has one (`hasPly`), else scene.spz. */
+export async function guessFile(named: unknown, fFile: string, hasPly: () => Promise<boolean>): Promise<string> {
+  if (typeof named === "string" && named !== "") return named;
+  return fileKind(fFile) === "ply" && (await hasPly()) ? "scene.ply" : "scene.spz";
+}
+
 export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
   const name = o.q.get("guess");
   if (name === null) return null;
@@ -222,14 +234,23 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
   if (S.parentOk) {
     gSpark = new SparkRenderer({ renderer, preBlurAmount: spark.preBlurAmount, blurAmount: spark.blurAmount, accumExtSplats: spark.accumExtSplats, sortRadial: spark.sortRadial });
     gScene.add(gSpark); gScene.add(gLine);
-    gMesh = new SplatMesh({ url: gdir + (gs.file || "scene.spz"), extSplats: o.q.get("ext") === "1" });
+    // G is read the way F was read (X41 steps 2b and 3). Before, G always came from scene.spz without extSplats while main.ts reads F
+    // from scene.ply with extSplats (its defaults since the parity work): the SAME pieces then showed as 52 to 54 % "AI-generated"
+    // and speckled a flat surface (the file), and still differed by 1.5 of 255 when read from the same file (the precision). With
+    // both the same, G = F gives the same canvas (0 of 255). A difference in kind that remains (scene.json names the other kind, or
+    // the guess bundle has no scene.ply) is said in the readout, because the share is then over-read.
+    const fFile = typeof o.A.splatFile === "string" ? o.A.splatFile : "scene.spz";
+    const gFile = await guessFile(gs.file, fFile, () => fetch(gdir + "scene.ply", { headers: { Range: "bytes=0-3" } })
+      .then(async (r) => r.ok && new TextDecoder().decode((await r.arrayBuffer()).slice(0, 3)) === "ply", () => false));
+    S.fFile = fFile; S.gFile = gFile; S.fileKindDiffers = fileKind(gFile) !== fileKind(fFile); S.ext = o.A.ext === true;
+    gMesh = new SplatMesh({ url: gdir + gFile, extSplats: o.A.ext === true });
     gScene.add(gMesh);
-    // A guess .spz that does not load leaves the viewer drawing F with the layer off and the reason in the HUD (REVIEW_2: it used to
+    // A guess file that does not load leaves the viewer drawing F with the layer off and the reason in the HUD (REVIEW_2: it used to
     // throw into main() and kill the whole viewer).
-    try { await gMesh.initialized; } catch (e) { fail(`guess layer off: ${gdir}${gs.file || "scene.spz"} did not load (${String((e as Error)?.message ?? e).slice(0, 120)})`); }
+    try { await gMesh.initialized; } catch (e) { fail(`guess layer off: ${gdir}${gFile} did not load (${String((e as Error)?.message ?? e).slice(0, 120)})`); }
     if (S.parentOk) {
       S.gSplats = gMesh.numSplats;
-      if (Number(gs.splats) && gMesh.numSplats !== Number(gs.splats)) fail(`guess layer off: scene.spz has ${gMesh.numSplats} splats, scene.json says ${gs.splats}`);
+      if (Number(gs.splats) && gMesh.numSplats !== Number(gs.splats)) fail(`guess layer off: ${gFile} has ${gMesh.numSplats} splats, scene.json says ${gs.splats}`);
     }
     if (!S.parentOk) { gScene.remove(gMesh); try { gMesh.dispose(); } catch { /* nothing to free */ } gMesh = null; }
   }
@@ -501,6 +522,7 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
   };
   const hud = () => {
     const tag = S.label && S.label !== "plausible, unverified" ? `  [${S.label}]` : "";
+    const kinds = S.fileKindDiffers ? `\nfile kinds differ: the guess is read from ${S.gFile}, the filmed model from ${S.fFile}: the AI-generated share reads too high` : "";
     if (S.error) return S.error;
     if (!S.on) return "guess layer off (G)" + rpStatus();
     if (S.r >= 1) return "AI guess: none here (on the filmed path)" + tag + rpStatus();
@@ -510,13 +532,13 @@ export async function initGuess(o: GuessInit): Promise<GuessLayer | null> {
       const offP = S.share > 0 ? `AI repaint shown, marking OFF (X): ${pct} % of view is AI-generated`
                                : `AI repaint shown, marking OFF (X): mixed in at ${((1 - S.r) * 100).toFixed(0)} %, no pixel changed by more than 5/255`;
       return (S.mark ? `AI repaint of this resting view (Difix, research-only, not filmed): ${pct} % of view marked magenta   r ${S.r.toFixed(2)}` : offP) + ft + tag +
-             (S.mark ? "\nmagenta stripes = AI-generated, may be wrong" : "");
+             (S.mark ? "\nmagenta stripes = AI-generated, may be wrong" : "") + kinds;
     }
     // marking OFF never says "0 %": G is mixed in at weight 1 - r even where it changes no pixel by more than 5/255
     const off = S.share > 0 ? `AI guess shown, marking OFF (X): ${pct} % of view is AI-generated`
                             : `AI guess shown, marking OFF (X): mixed in at ${((1 - S.r) * 100).toFixed(0)} %, no pixel changed by more than 5/255`;
     return (S.mark ? `AI guess (Difix3D+, research-only, not filmed): ${pct} % of view marked magenta   r ${S.r.toFixed(2)}` : off) + tag +
-           (S.mark ? "\nmagenta stripes = AI-generated, may be wrong" : "") + rpStatus();
+           (S.mark ? "\nmagenta stripes = AI-generated, may be wrong" : "") + kinds + rpStatus();
   };
 
   addEventListener("keydown", (e) => {
