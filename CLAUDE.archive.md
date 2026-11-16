@@ -2,6 +2,17 @@
 
 Old state blocks moved out of `CLAUDE.md` verbatim, newest batch first. Not loaded into context; grep it.
 
+<!-- archived 2026-11-16 22:10Z by card-trim.py -->
+
+## Current state (2026-11-16 15:51 — THE SHEET LINE IS FINISHED AT THE OWNER'S FOUR VIEWS: ceiling built (X34), wall 0 built twice and with the owner in two colourings (X36 record 3), wall 1 cannot take a sheet (record 3), the window wall has too little bare wall (X39 record 1, 7ff9985: stopped before its build by my ruling), the floor is 0 to 3 % of the views (X38); nothing is running; NEXT = the furniture and cabinets, which are 45 and 47 % of views A and C: read `docs/research/OFFPATH_CAUSES.md` and `docs/LANDSCAPE.md` FIRST, then write a design note (X40) before any build; or act on the owner's answer if one comes)
+- **Asked** (owner, 15 Nov 21:52, unchanged): walls like the ceiling; continue. Sent 14:42: wall 0's second build in two colourings (grey `..._wall0_b2c3`, cream `..._wall0_b2`); 14:55: the tinted census picture. No answer yet. Default bundle unchanged.
+- **X39 in one line:** the window wall's region is 15.6 % of view A but its bare wall is a thin frame round the windows: 1,624 sheet cells after the rules (9 % of the wall's grid = 1.4 % of view A; 2.6 % with the fronted rule repaired). No build, no bundle. Files: `28-walls/x39/` (`HANDBACK_x39.md`, `known/`, `look/masks_spread.jpg`, `look/w6/rules_panel.png`, `known/lead_ruling_x39_stop.json`).
+- **Kept from X39 for later:** the NEAR rule (cells that cameras within 1.0 of the plane see leave the footprint; `through.py`, `make_texture5.py --rules ...,near`; known answers pass); a planes-file option (`X39_PLANES`, `WALL_LANE` environment variables); the finding that FRONTED means "hidden from afar" on a far wall (58 % of the window wall's fronted cells; 3 % of wall 0's): not repaired, the repair is written in the record.
+- **Not spent:** the held-out reading of wall 0's second build and a review (it cannot earn "better": it sits on the ceiling sheet, which failed the on-path line at -1.00 dB).
+- **For X40, what is known going in:** `30-sheet-census/views/all_b2c3_classes.jpg` shows what is on no flat surface (couch, table, television corner, cabinets, fridge, island, staircase); `OFFPATH_CAUSES.md` lists 2DGS and PGSR as open and not tried, and Difix as scored; longer training helps on the path and costs off it (X24 part B); the piece-size limit opened holes (X28); the clean-up filter changed nothing visible (X26). Do not re-derive these: read the records.
+- **Owner's links:** `http://localhost:5391/?bundle=owner_room4_all3_ceil4_wall0_b2c3` (grey wall) · `...=owner_room4_all3_ceil4_wall0_b2` (cream, the rule's pick) · `...=owner_room4_all3_ceil4` · `...=owner_room4_all3_stock_ceil4`.
+
+
 <!-- archived 2026-11-16 21:56Z by card-trim.py -->
 
 ## Current state (2026-11-16 15:39 — X39 IS BUILDING: the window end wall's sheet with the NEAR rule (note `LOG.md` "## X39", a7c47e0, written before any tool or number; one background builder, lane `runs/investigate/28-walls/x39/`, checkpoint `x39/HANDBACK_x39.md`; stage 1, NO export); NEXT = when it returns: check its known answers (`x39/known/*.json`), LOOK at `x39/look/masks_spread.jpg`, the rules panel, the previews at A (every arm) and the rows of frames 401 and 681, read the table with the diluted reading, run my own composite check, and only then export beside the others and send it with its cost)
