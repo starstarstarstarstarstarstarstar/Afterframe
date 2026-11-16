@@ -136,20 +136,22 @@ def _inside(p, root) -> bool:
 
 
 # ------------------------------------------------------------------------------------------------ Difix job list and its log
-def difix_lines(views, render_dir, difix_dir, sheet_views, manifest, photo_dirs=()) -> list:
+def difix_lines(views, render_dir, difix_dir, sheet_views, manifest, photo_dirs=(), f_all=False, skip_g=False) -> list:
     """noref job lines IN<TAB>OUT: G at every view -> difix/repaintG/<stem>.png, then F at the sheet views -> difix/repaintF/.
-    Every input must be a render of the manifest (same sha256), inside the render folder and outside every photo folder."""
+    Every input must be a render of the manifest (same sha256), inside the render folder and outside every photo folder.
+    X42: f_all = F at EVERY view (not only the sheet views), skip_g = leave the G lines out; both off = the list of package PE, unchanged."""
     render_dir, difix_dir = Path(render_dir).resolve(), Path(difix_dir).resolve()
     mv, files = list(manifest["views"]), dict(manifest["files"])
     stray = [v for v in views if v not in mv]
     if stray:
         raise RepaintError(f"view(s) {stray[:3]} not in the render manifest ({len(mv)} views)")
-    bad = [v for v in sheet_views if v not in views]
+    bad = [] if f_all else [v for v in sheet_views if v not in views]
     if bad:
         raise RepaintError(f"sheet view(s) {bad[:3]} are not among the rendered views")
     photos = [Path(p).resolve() for p in photo_dirs]
     lines = []
-    for tag, vs, od in (("G", list(views), "repaintG"), ("F", list(sheet_views), "repaintF")):
+    groups = ([] if skip_g else [("G", list(views), "repaintG")]) + [("F", list(views) if f_all else list(sheet_views), "repaintF")]
+    for tag, vs, od in groups:
         for v in vs:
             st = Path(v).stem
             rel = f"{tag}/{st}.png"
@@ -502,11 +504,13 @@ def cmd_render(a) -> int:
 def cmd_difix_list(a) -> int:
     man = json.loads((Path(a.render) / "manifest.json").read_text())
     refuse_out(a.difix_out)
-    lines = difix_lines(man["views"], a.render, a.difix_out, man["sheet_views"], man, a.photo_dir)
+    lines = difix_lines(man["views"], a.render, a.difix_out, man["sheet_views"], man, a.photo_dir, f_all=a.f_all, skip_g=a.skip_g)
     lp = refuse_out(a.list_out)
     lp.parent.mkdir(parents=True, exist_ok=True)
     lp.write_text("\n".join(lines) + "\n")
-    print(f"difix-list: {len(lines)} jobs ({len(man['views'])} G + {len(man['sheet_views'])} F), no reference -> {lp}")
+    ng = 0 if a.skip_g else len(man["views"])
+    nf = len(man["views"]) if a.f_all else len(man["sheet_views"])
+    print(f"difix-list: {len(lines)} jobs ({ng} G + {nf} F), no reference -> {lp}")
     return 0
 
 
@@ -841,6 +845,256 @@ def cmd_report(a) -> int:
     return 0
 
 
+# ------------------------------------------------------------------------------------------------ X42: the repaint of F (repaintF)
+ARM_F, FILE_F, RS_F, ARM_G = "repaintF", "F1file", "F1rs", "repaintG"
+BAND_EDGES = (24.0, 27.0, 29.0, 31.0)                      # section 4b: the plain model's PSNR at the view
+BAND_NAMES = ("under 24", "24 to 27", "27 to 29", "29 to 31", "over 31")
+F_COMPARISONS = ((ARM_F, BASE), (ARM_F, ARM_G), (RS_F, BASE), (ARM_G, BASE))
+F_RULING_COMPARISONS = ((ARM_F, FILE_F), (FILE_F, BASE))      # lead ruling: file against file, and the route's own shift
+ARMS_TSV = (BASE, PLAIN, ARM_F, ARM_G, RS_F, FILE_F)
+
+
+def band_of(x):
+    """Band name of a PSNR (dB): under 24 is x < 24, '24 to 27' is 24 <= x < 27, ..., over 31 is x >= 31. None for a non-finite value."""
+    if x is None or not math.isfinite(float(x)):
+        return None
+    return BAND_NAMES[sum(float(x) >= e for e in BAND_EDGES)]
+
+
+def pixel_changes(views, render, difix_f, difix_g) -> dict:
+    """{view: {dF, dG}}: mean |P_F - F| and mean |P_G - G| of 255 at the render size (the change the repaint makes to ITS input)."""
+    render, difix_f, difix_g = Path(render), Path(difix_f), Path(difix_g)
+    out = {}
+    for v in views:
+        st = Path(v).stem
+        d = {}
+        for key, a, b in (("dF", render / "F" / f"{st}.png", difix_f / f"{st}.png"), ("dG", render / "G" / f"{st}.png", difix_g / f"{st}.png")):
+            x, y = _png(a).astype(np.float64), _png(b).astype(np.float64)
+            if x.shape != y.shape:
+                raise RepaintError(f"{st}: {a.parent.name} {x.shape} and the repaint {y.shape} differ in size")
+            d[key] = float(np.abs(x - y).mean())
+        out[v] = d
+    return out
+
+
+def _sub(M, views):
+    """A shallow copy of a fold whose views in `views` are of kind 'sel' (for GR.paired over a subset), all others 'other'."""
+    S = dict(M)
+    S["vtype"] = {v: ("sel" if v in views else "other") for v in M["vtype"]}
+    return S
+
+
+def _obs_sel(S, cand, base, n):
+    return {key: GR.paired(S, [cand], [base], "sel", key, n) for key in GR.KEYS}
+
+
+def _bands_of(M) -> dict:
+    return {v: {"raw": band_of(M["rows"][BASE][v].get("psnr_raw")), "colour": band_of(M["rows"][BASE][v].get("psnr_colour"))}
+            for v in M["rows"][BASE]}
+
+
+def readings_f(Fn, Fo, Fr, pix, *, heads=None, expected=None, n_boot=None, ruling=None) -> dict:
+    """Known answers first (each able to fail), then R1 to R4 of LOG.md "X42" with the tool's paired bootstrap (guess_report).
+    Fn: new call (repaintF, F1file, F1rs, floor, N0); Fo: stored J2 (cur@s0, guess, floor, N0); Fr: stored repaint root (repaintG, floor, N0).
+    A failed known answer is a failure in the document and withholds every reading (readings None); nothing is changed in the inputs.
+    ruling = {"path", "sha256"} of a lead ruling file: honoured ONLY when the failed set is exactly {F1file} and both PSNR lines of that check
+    hold (its LPIPS line alone missed); the tables are then computed and headed DESCRIPTIVE, no_reading and the failed gate are kept."""
+    n = n_boot or GR.N_BOOT
+    expected = dict(expected or GR.EXPECTED_VIEWS)
+    hn, ho, hr = heads if heads is not None else (_head(Fn), _head(Fo), _head(Fr))
+    known, doc = {}, {"label": LABEL, "tag": TAG, "arm": ARM_F, "pix_n": len(pix)}
+    try:
+        M1, id1 = merge_folds(Fn, Fo, TAKE, heads=(hn, ho))
+        M, id2 = merge_folds(M1, Fr, (ARM_G,), heads=(hn, hr))
+        known["nulls"] = {"pass": True, "new_vs_J2": id1, "new_vs_repaintG_root": id2}
+    except RepaintError as e:
+        known["nulls"] = {"pass": False, "problem": str(e)}
+        doc.update(known_answers=known, failed=["nulls"], readings=None, no_reading=f"known answer(s) failed: nulls ({e})")
+        if ruling:
+            doc["lead_ruling"] = {"file": ruling["path"], "sha256": ruling["sha256"], "honoured": False,
+                                  "reason": "the failed known answers are not exactly {F1file}: nulls"}
+        return doc
+    known[FILE_F] = file_vs_arm(M, FILE_F, BASE) if FILE_F in M["rows"] else {"pass": False, "absent": True, "problem": f"{FILE_F} has no rows"}
+    labels = [lb for lb in (ARM_F, FILE_F, RS_F, ARM_G, BASE, PLAIN) + NULLS if lb in M["rows"]]
+    HV = GR._hv()
+    try:
+        HV.check_view_sets(M, labels)
+        known["view_sets"] = {"pass": True}
+    except HV.Refused as e:
+        known["view_sets"] = {"pass": False, "problem": str(e)}
+    need = [ARM_F, ARM_G, RS_F, BASE]
+    pairs = F_COMPARISONS + (F_RULING_COMPARISONS if ruling else ())
+    comps = {f"{c} - {b}": GR.observed(M, [c], [b], n) for c, b in pairs if c in M["rows"] and b in M["rows"]} if known["view_sets"]["pass"] else {}
+    cov = {}
+    for name, o in comps.items():
+        for k, e in expected.items():
+            cov[f"{name} {k}"] = {"used": min(o[k][key]["n_views"] for key in GR.KEYS), "of": e}
+    miss = [f"{k}: {c['used']} of {c['of']}" for k, c in cov.items() if c["used"] != c["of"]]
+    known["coverage"] = {"pass": not miss and bool(comps) and all(c in M["rows"] for c in need), "problems": miss}
+    failed = [k for k, v in known.items() if not v.get("pass")]
+    doc.update(known_answers=known, failed=failed)
+    honoured = False
+    if failed and ruling:
+        ff = known.get(FILE_F, {})
+        psnr_ok = all(ff.get(k, {}).get("n") and ff[k]["mean_abs"] < FILE_TOL["psnr_mean"] and ff[k]["max_abs"] < FILE_TOL["psnr_max"]
+                      for k in ("psnr_raw", "psnr_colour")) if "psnr_raw" in ff else False
+        if failed == [FILE_F] and psnr_ok:
+            honoured = True
+            doc["lead_ruling"] = {"file": ruling["path"], "sha256": ruling["sha256"], "honoured": True}
+            doc["descriptive"] = (f"DESCRIPTIVE (NO READING by the tool's rule: F1file missed its LPIPS line; lead ruling {ruling['path']})")
+        else:
+            why = ("the failed known answers are not exactly {F1file}: " + ", ".join(failed)) if failed != [FILE_F] \
+                else "a PSNR line of the F1file check is missed (the ruling covers its LPIPS line only)"
+            doc["lead_ruling"] = {"file": ruling["path"], "sha256": ruling["sha256"], "honoured": False, "reason": why}
+    if failed:
+        doc["no_reading"] = f"known answer(s) failed: {', '.join(failed)}"
+        if not honoured:
+            doc["readings"] = None
+            return doc
+    rd = {"R1": comps[f"{ARM_F} - {BASE}"]["off"], "R2": comps[f"{ARM_F} - {ARM_G}"]["off"], "R3": comps[f"{ARM_F} - {BASE}"]["gap"]}
+    bo = _bands_of(M)
+    bands = {"definition": "raw: the band is set by cur@s0's own observed-mask RAW PSNR at the view (GUESS_LAYER section 4b); "
+                           "colour: by its colour-fitted PSNR (the brief's wording); edges 24, 27, 29, 31 dB, lower edge included",
+             "raw": {}, "colour": {}}
+    for which in ("raw", "colour"):
+        for kind in ("off", "gap"):
+            lst = []
+            for nm in BAND_NAMES:
+                vs = {v for v, t in M["vtype"].items() if t == kind and bo.get(v, {}).get(which) == nm}
+                S = _sub(M, vs)
+                e = {"name": nm, "n": len(vs), f"{ARM_F} - {BASE}": _obs_sel(S, ARM_F, BASE, n), f"{RS_F} - {BASE}": _obs_sel(S, RS_F, BASE, n)}
+                if ruling:
+                    e[f"{ARM_F} - {FILE_F}"] = _obs_sel(S, ARM_F, FILE_F, n)
+                lst.append(e)
+            bands[which][kind] = lst
+    doc.update(readings=rd, no_reading=doc.get("no_reading"), comparisons=comps, coverage=cov, bands=bands, _M=M, _bands_of=bo, label_note=LABEL)
+    return doc
+
+
+def per_view_tsv(M, pix, bo) -> str:
+    cols = ["view", "kind", "block", "band_raw", "r", "band_colour"]
+    for arm in ARMS_TSV:
+        cols += [f"{arm}_{k}" for k in GR.KEYS]
+    cols += ["dF_255", "dG_255"]
+    L = ["\t".join(cols)]
+    for v in sorted(M["vtype"]):
+        p = pix.get(v) or {}
+        r = p.get("r")
+        row = [v, M["vtype"][v], str(M["block"].get(v)), str((bo.get(v) or {}).get("raw")), "" if r is None else repr(float(r)),
+               str((bo.get(v) or {}).get("colour"))]
+        for arm in ARMS_TSV:
+            q = M["rows"].get(arm, {}).get(v) or {}
+            row += ["" if q.get(k) is None else repr(float(q[k])) for k in GR.KEYS]
+        row += [repr(p["dF"]) if "dF" in p else "", repr(p["dG"]) if "dG" in p else ""]
+        L.append("\t".join(row))
+    return "\n".join(L) + "\n"
+
+
+def _md_f(doc) -> str:
+    f, iv = GR._f, GR._iv
+    L = [f"# X42: the AI repaint of the FAITHFUL picture (`{ARM_F}`), fold {doc['fold']}: {LABEL}", "",
+         f"Every picture of `{ARM_F}` is AI-generated: Difix (no reference photo, one step, seed 0, 1024 x 576) of the faithful model's own plain render F "
+         f"(`cur@s0`), resized back. A file arm and a control: never in the faithful table, the primary verdict or the RVV. {TAG}. "
+         "Readings R1 to R4 as fixed in `docs/research/LOG.md` section X42; the tool states them and does not judge them.", "",
+         f"Scores: frozen evaluator {doc.get('evaluator')}; new call `{doc['new_root']}`, J2 `{doc['old_root']}`, repaintG root `{doc['repaintg_root']}`.", "",
+         "## Known answers", "", "| check | result | detail |", "|---|---|---|"]
+    for k, v in doc["known_answers"].items():
+        det = ", ".join(f"{kk} {vv['max_abs']:.4g} max / {vv['mean_abs']:.4g} mean (n {vv['n']})" for kk, vv in v.items()
+                        if isinstance(vv, dict) and vv.get("max_abs") is not None) or json.dumps({kk: vv for kk, vv in v.items() if kk != "pass"}, default=str)[:300]
+        L.append(f"| {k} | {'PASS' if v.get('pass') else 'FAIL'} | {det} |")
+    if doc.get("lead_ruling"):
+        lr = doc["lead_ruling"]
+        L += ["", f"Lead ruling `{lr['file']}` (sha256 `{lr['sha256']}`): " + ("HONOURED" if lr["honoured"] else f"REFUSED, {lr['reason']}") + "."]
+    if doc["readings"] is None:
+        return "\n".join(L + ["", f"NO READING: {doc['no_reading']}.", ""])
+    DS = [f"**{doc['descriptive']}**", ""] if doc.get("descriptive") else []
+    if DS:
+        L += ["", f"**{doc['no_reading']}: the tool's own rule gives NO READING; every table below is descriptive.**"]
+    c = doc["comparisons"]
+    L += ["", "## R1 to R3: paired difference cand - base, 95 % block interval", ""] + DS + [
+          "| reading | cand - base | views | n | PSNR raw: cand / base | raw diff | colour diff | LPIPS raw diff | LPIPS colour diff |", "|---|---|---|---|---|---|---|---|---|"]
+    for rid, (nm, kind) in {"R1": (f"{ARM_F} - {BASE}", "off"), "R2": (f"{ARM_F} - {ARM_G}", "off"), "R3": (f"{ARM_F} - {BASE}", "gap")}.items():
+        o = c[nm][kind]
+        L.append(f"| {rid} | {nm} | {kind} | {o['psnr_raw']['n_views']} | {f(o['psnr_raw']['cand_mean'], '{:.2f}')} / {f(o['psnr_raw']['base_mean'], '{:.2f}')} | "
+                 f"{iv(o['psnr_raw'])} | {iv(o['psnr_colour'])} | {f(o['lpips_raw']['gain'], '{:+.4f}')} | {f(o['lpips_colour']['gain'], '{:+.4f}')} |")
+    L += ["", "Beside them, every pair on every view kind (the resize-only null `F1rs`, the earlier repaint of G, and under a ruling the file-against-file form and the route's shift `F1file - cur@s0`):", ""] + DS + [
+          "| cand - base | views | n | raw diff | colour diff | LPIPS colour diff |", "|---|---|---|---|---|---|"]
+    for nm, o in c.items():
+        for k in GR.KINDS:
+            L.append(f"| {nm} | {k} | {o[k]['psnr_raw']['n_views']} | {iv(o[k]['psnr_raw'])} | {iv(o[k]['psnr_colour'])} | {f(o[k]['lpips_colour']['gain'], '{:+.4f}')} |")
+    if DS:
+        L += ["", "## Shift of the 8-bit file route: F1file - cur@s0 (signed mean, same views)", ""] + DS + ["| views | n | PSNR raw | PSNR colour | LPIPS raw | LPIPS colour |", "|---|---|---|---|---|---|"]
+        for k in ("off", "gap"):
+            o = c[f"{FILE_F} - {BASE}"][k]
+            L.append(f"| {k} | {o['psnr_raw']['n_views']} | " + " | ".join(f(o[key]["gain"], "{:+.4f}") for key in GR.KEYS) + " |")
+    L += ["", "## R4: repaintF - cur@s0 by cur@s0's own quality", ""] + DS + [doc["bands"]["definition"], ""]
+    for which in ("raw", "colour"):
+        for kind in ("off", "gap"):
+            L += [f"### bands by {which} PSNR of cur@s0, {kind}-path views", ""] + DS + [
+                  "| band (dB) | n | repaintF - cur@s0: raw | colour | LPIPS colour | F1rs - cur@s0 (resize only): raw | colour | LPIPS colour |"
+                  + (" repaintF - F1file (file against file): raw | colour | LPIPS colour |" if DS else ""),
+                  "|---|---|---|---|---|---|---|---|" + ("---|---|---|" if DS else "")]
+            for b in doc["bands"][which][kind]:
+                x, y = b[f"{ARM_F} - {BASE}"], b[f"{RS_F} - {BASE}"]
+                row = (f"| {b['name']} | {b['n']} | {iv(x['psnr_raw'])} | {iv(x['psnr_colour'])} | {f(x['lpips_colour']['gain'], '{:+.4f}')} | "
+                       f"{iv(y['psnr_raw'])} | {iv(y['psnr_colour'])} | {f(y['lpips_colour']['gain'], '{:+.4f}')} |")
+                if DS:
+                    z = b[f"{ARM_F} - {FILE_F}"]
+                    row += f" {iv(z['psnr_raw'])} | {iv(z['psnr_colour'])} | {f(z['lpips_colour']['gain'], '{:+.4f}')} |"
+                L.append(row)
+            L.append("")
+    L += [f"Per-view table: `per_view.tsv`. Label: {LABEL}. Never \"better\" or \"truer\".", ""]
+    return "\n".join(L)
+
+
+def cmd_report_f(a) -> int:
+    HV = GR._hv()
+    out = refuse_out(a.out)
+    for root in (a.old_root, a.new_root, a.repaintg_root):
+        if _inside(out, root):
+            raise RepaintError(f"this tool never writes into a scored root: {out} is inside {root}")
+    if out.exists():
+        raise RepaintError(f"{out} exists (a rerun gets a new folder)")
+    try:
+        Fn, Fo, Fr = (HV.load_fold(r, a.fold) for r in (a.new_root, a.old_root, a.repaintg_root))
+    except HV.Refused as e:
+        raise RepaintError(str(e)) from None
+    for nm, F in (("new", Fn), ("stored J2", Fo), ("stored repaintG", Fr)):
+        if F is None:
+            raise RepaintError(f"no scores.json + views.json in the {nm} root")
+    check_render_matches_scores(a.render, Fo, Fn)
+    views = sorted(Fn["vtype"])
+    pix = pixel_changes(views, a.render, Path(a.difix_f) / ARM_F, Path(a.difix_g) / ARM_G)
+    if a.share_json:
+        for x in json.loads(Path(a.share_json).read_text())["views"]:
+            if x["name"] in pix:
+                pix[x["name"]]["r"] = x["r"]
+    ruling = None
+    if a.lead_ruling:
+        rp = Path(a.lead_ruling)
+        if not rp.is_file():
+            raise RepaintError(f"lead ruling file {rp} not found")
+        ruling = {"path": str(rp), "sha256": _sha(rp)}
+    doc = readings_f(Fn, Fo, Fr, pix, n_boot=a.n_boot, ruling=ruling)
+    doc.update(fold=a.fold, evaluator=Fn["evaluator"], new_root=str(a.new_root), old_root=str(a.old_root), repaintg_root=str(a.repaintg_root),
+               tool="tools/guess_repaint_eval.py report-f",
+               inputs=[{"path": str(p), "sha256": _sha(p)} for p in (Fn["scores_path"], Fn["views_path"], Fo["scores_path"], Fo["views_path"],
+                                                                    Fr["scores_path"], Fr["views_path"])])
+    out.mkdir(parents=True)
+    if doc["readings"] is not None:
+        (out / "per_view.tsv").write_text(per_view_tsv(doc["_M"], pix, doc["_bands_of"]))
+    (out / "readings_f.json").write_text(json.dumps({k: v for k, v in doc.items() if not k.startswith("_")}, indent=1, default=str))
+    (out / "RESULT.md").write_text(_md_f(doc))
+    if doc["readings"] is None:
+        print(f"NO READING ({LABEL}): {doc['no_reading']} -> {out}")
+        return 4
+    if doc.get("descriptive"):
+        print(f"NO READING by the tool's rule ({doc['no_reading']}); {doc['descriptive']}; tables written -> {out}")
+        return 0
+    print(f"report-f ({LABEL}): known answers pass; R1 to R4 written -> {out}")
+    return 0
+
+
 # ------------------------------------------------------------------------------------------------ CLI
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -855,6 +1109,8 @@ def main(argv=None) -> int:
     p = sp.add_parser("difix-list")
     p.add_argument("--render", required=True); p.add_argument("--difix-out", required=True); p.add_argument("--list-out", required=True)
     p.add_argument("--photo-dir", action="append", default=[], help="photo folders no input may lie under (repeatable)")
+    p.add_argument("--f-all", action="store_true", help="X42: F at every view of the manifest (difix/repaintF/), not only the sheet views")
+    p.add_argument("--skip-g", action="store_true", help="X42: leave the G lines out")
     p = sp.add_parser("check-difix")
     p.add_argument("--render", required=True); p.add_argument("--list", required=True)
     p.add_argument("--log", action="append", required=True); p.add_argument("--out", required=True)
@@ -876,9 +1132,18 @@ def main(argv=None) -> int:
     p.add_argument("--difix-check", default=None, help="check-difix json")
     p.add_argument("--scene", default=str(REPO / "runs/rvv/owner_room4/scenes/leave4")); p.add_argument("--images", default="images")
     p.add_argument("--no-sheet", action="store_true"); p.add_argument("--out", required=True)
+    p = sp.add_parser("report-f")
+    p.add_argument("--new-root", required=True, help="score root of repaintF, F1file, F1rs (+ nulls floor, N0)")
+    p.add_argument("--old-root", required=True, help="the stored J2 root (cur@s0, guess)")
+    p.add_argument("--repaintg-root", required=True, help="the stored repaint score root (repaintG)")
+    p.add_argument("--fold", default="leave4"); p.add_argument("--render", required=True)
+    p.add_argument("--difix-f", required=True, help="the difix folder holding repaintF/<stem>.png"); p.add_argument("--difix-g", required=True, help="the difix folder holding repaintG/<stem>.png")
+    p.add_argument("--share-json", default=None, help="share_repaint.json: r per view (optional)")
+    p.add_argument("--n-boot", type=int, default=None); p.add_argument("--out", required=True)
+    p.add_argument("--lead-ruling", default=None, help="lead ruling file; honoured only if exactly F1file failed and only its LPIPS line missed")
     a = ap.parse_args(argv)
     fn = {"render": cmd_render, "difix-list": cmd_difix_list, "check-difix": cmd_check_difix, "resample": cmd_resample,
-          "compare": cmd_compare, "share": cmd_share, "report": cmd_report}[a.cmd]
+          "compare": cmd_compare, "share": cmd_share, "report": cmd_report, "report-f": cmd_report_f}[a.cmd]
     try:
         return fn(a)
     except RepaintError as e:

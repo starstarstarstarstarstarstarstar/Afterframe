@@ -420,3 +420,272 @@ def test_helper_script_parses_and_dry_runs():
     assert r.returncode == 0, r.stdout + r.stderr
     for part in ("p1", "p2", "p3i", "p3", "p4"):
         assert part in r.stdout
+
+
+# ================================================================================================ X42: the repaint of F (arm repaintF)
+# Step 1 of runs/investigate/32-repaint-faithful/BRIEF.md: `difix-list --f-all --skip-g`, and `report-f` (known answers, then R1 to R4).
+def _man_file(tmp_path, man, size=(8, 6)):
+    r = tmp_path / "render"
+    doc = dict(man, size=list(size), sheet_views=["frame_00003.jpg"])
+    (r / "manifest.json").write_text(json.dumps(doc))
+    return r
+
+
+def test_difix_lines_default_is_byte_identical_with_the_flags_off(tmp_path):
+    r, man, views = _renders(tmp_path)
+    a = RE.difix_lines(views, r, tmp_path / "difix", ["frame_00003.jpg"], man)
+    b = RE.difix_lines(views, r, tmp_path / "difix", ["frame_00003.jpg"], man, f_all=False, skip_g=False)
+    assert a == b and len(a) == 4
+
+
+def test_difix_lines_f_all_and_skip_g(tmp_path):
+    r, man, views = _renders(tmp_path)
+    lines = RE.difix_lines(views, r, tmp_path / "difix", ["frame_00003.jpg"], man, f_all=True, skip_g=True)
+    assert len(lines) == 3 and all(l.count("\t") == 1 for l in lines)
+    for l, v in zip(lines, views):
+        st = Path(v).stem
+        assert l == f"{(r / 'F' / (st + '.png')).resolve()}\t{(tmp_path / 'difix/repaintF' / (st + '.png')).resolve()}"
+    both = RE.difix_lines(views, r, tmp_path / "difix", ["frame_00003.jpg"], man, f_all=True, skip_g=False)
+    assert len(both) == 6 and both[:3] == RE.difix_lines(views, r, tmp_path / "difix", [], man)       # every G line first, as before
+    assert not any("/G/" in l.split("\t")[0] for l in lines)
+
+
+def test_difix_lines_f_all_refusals_hold_for_every_f_line(tmp_path):
+    r, man, views = _renders(tmp_path)
+    bad = copy.deepcopy(man)
+    bad["files"]["F/frame_00005.png"] = "0" * 64                  # the LAST F line, not a sheet view
+    with pytest.raises(RE.RepaintError, match="sha256"):
+        RE.difix_lines(views, r, tmp_path / "d", [], bad, f_all=True, skip_g=True)
+    with pytest.raises(RE.RepaintError, match="photo"):
+        RE.difix_lines(views, r, tmp_path / "d", [], man, photo_dirs=[r / "F"], f_all=True, skip_g=True)
+    nom = copy.deepcopy(man)
+    nom["files"].pop("F/frame_00001.png")
+    with pytest.raises(RE.RepaintError, match="not in the render manifest"):
+        RE.difix_lines(views, r, tmp_path / "d", [], nom, f_all=True, skip_g=True)
+    (r / "F/frame_00003.png").unlink()
+    with pytest.raises(RE.RepaintError, match="missing render"):
+        RE.difix_lines(views, r, tmp_path / "d", [], man, f_all=True, skip_g=True)
+    with pytest.raises(RE.RepaintError, match="not in the render manifest"):
+        RE.difix_lines(views + ["frame_00007.jpg"], r, tmp_path / "d", [], man, f_all=True, skip_g=True)
+
+
+def test_difix_list_cli_flags_and_check_difix_accepts_the_list(tmp_path, capsys):
+    r, man, views = _renders(tmp_path)
+    _man_file(tmp_path, man)
+    lp = tmp_path / "jobs.txt"
+    rc = RE.main(["difix-list", "--render", str(r), "--difix-out", str(tmp_path / "difix"), "--list-out", str(lp), "--f-all", "--skip-g"])
+    assert rc == 0 and len(lp.read_text().splitlines()) == 3 and "3 F" in capsys.readouterr().out
+    lines = lp.read_text().splitlines()
+    assert all("/difix/repaintF/" in l.split("\t")[1] for l in lines)
+    lg = tmp_path / "log.json"
+    lg.write_text(json.dumps(_log(lines)))
+    for l in lines:
+        _png(l.split("\t")[1], np.zeros((6, 8, 3), np.uint8))
+    rc = RE.main(["check-difix", "--render", str(r), "--list", str(lp), "--log", str(lg), "--out", str(tmp_path / "chk.json")])
+    assert rc == 0 and json.loads((tmp_path / "chk.json").read_text())["pass"] is True
+    lp2 = tmp_path / "jobs_default.txt"                                   # no flags: today's list (4 lines: 3 G + 1 sheet F)
+    assert RE.main(["difix-list", "--render", str(r), "--difix-out", str(tmp_path / "difix2"), "--list-out", str(lp2)]) == 0
+    assert len(lp2.read_text().splitlines()) == 4
+    rc = RE.main(["difix-list", "--render", str(r), "--difix-out", str(tmp_path / "difix3"), "--list-out", str(tmp_path / "j3.txt"),
+                  "--f-all", "--skip-g", "--photo-dir", str(r / "F")])
+    assert rc == 2 and "photo" in capsys.readouterr().out
+
+
+# -- report-f on toy data -------------------------------------------------------------------------------------------------------
+CUR = dict(zip(VIEWS, (22.0, 25.5, 28.0, 30.0, 32.0)))
+
+
+def _fv(lb, v):
+    c = CUR[v]
+    return {"floor": 5.0, "N0": 6.0, "cur@s0": c, "guess": c + 0.5, "repaintF": c + 1.0, "repaintG": c + 0.3, "F1file": c + 0.004,
+            "F1rs": c - 0.2}[lb]
+
+
+def _toy(fn=("floor", "N0", "repaintF", "F1file", "F1rs"), fo=("floor", "N0", "cur@s0", "guess"), fr=("floor", "N0", "repaintG"), val=_fv):
+    return _F(list(fn), val), _F(list(fo), val), _F(list(fr), val)
+
+
+PIX = {v: {"dF": 4.0 + i, "dG": 5.0 + i, "r": 0.0} for i, v in enumerate(VIEWS)}
+TOY_N = {"off": 2, "gap": 1, "on": 2}
+
+
+def _rf(Fn, Fo, Fr, **kw):
+    return RE.readings_f(Fn, Fo, Fr, PIX, heads=(HEAD, HEAD, HEAD), expected=TOY_N, n_boot=200, **kw)
+
+
+def test_report_f_readings_on_toy_data():
+    doc = _rf(*_toy())
+    assert doc["known_answers"]["nulls"]["pass"] is True and doc["known_answers"]["F1file"]["pass"] is True
+    assert doc["no_reading"] is None and doc["readings"] is not None
+    rd = doc["readings"]
+    assert abs(rd["R1"]["psnr_raw"]["gain"] - 1.0) < 1e-9 and abs(rd["R1"]["psnr_colour"]["gain"] - 1.0) < 1e-9 and rd["R1"]["psnr_raw"]["n_views"] == 2
+    assert abs(rd["R2"]["psnr_raw"]["gain"] - 0.7) < 1e-9 and rd["R2"]["psnr_raw"]["n_views"] == 2
+    assert abs(rd["R3"]["psnr_raw"]["gain"] - 1.0) < 1e-9 and rd["R3"]["psnr_raw"]["n_views"] == 1
+    assert abs(doc["comparisons"]["F1rs - cur@s0"]["off"]["psnr_raw"]["gain"] + 0.2) < 1e-9
+    assert doc["bands"]["definition"].startswith("raw")
+    b = doc["bands"]["raw"]["off"]
+    assert [x["name"] for x in b] == ["under 24", "24 to 27", "27 to 29", "29 to 31", "over 31"]
+    assert [x["n"] for x in b] == [1, 1, 0, 0, 0]
+    assert abs(b[0]["repaintF - cur@s0"]["psnr_raw"]["gain"] - 1.0) < 1e-9 and abs(b[1]["F1rs - cur@s0"]["psnr_raw"]["gain"] + 0.2) < 1e-9
+    assert b[2]["repaintF - cur@s0"]["psnr_raw"]["gain"] is None
+    assert [x["n"] for x in doc["bands"]["raw"]["gap"]] == [0, 0, 1, 0, 0]                  # 28.0 lies in 27 to 29
+    assert "colour" in doc["bands"] and [x["n"] for x in doc["bands"]["colour"]["off"]] == [1, 1, 0, 0, 0]     # colour = raw + 1: 23 and 26.5
+
+
+def test_band_edges():
+    assert [RE.band_of(x) for x in (23.99, 24.0, 26.99, 27.0, 28.99, 29.0, 30.99, 31.0, 40.0)] == \
+        ["under 24", "24 to 27", "24 to 27", "27 to 29", "27 to 29", "29 to 31", "29 to 31", "over 31", "over 31"]
+
+
+def test_report_f_nulls_that_differ_are_reported_as_a_failure_not_passed():
+    Fn, Fo, Fr = _toy()
+    Fr["recs"]["frame_c.jpg"]["methods"]["N0"]["raw"]["primary"]["psnr"] += 1e-6          # the stored repaintG root's null is off
+    Fr["rows"]["N0"]["frame_c.jpg"]["psnr_raw"] += 1e-6
+    doc = _rf(Fn, Fo, Fr)
+    assert doc["known_answers"]["nulls"]["pass"] is False and "N0" in doc["known_answers"]["nulls"]["problem"]
+    assert doc["readings"] is None and "known answer" in doc["no_reading"] and doc["failed"] == ["nulls"]
+    Fn, Fo, Fr = _toy()
+    Fo["rows"]["floor"]["frame_a.jpg"]["psnr_raw"] += 1e-6                                   # and the J2 root's
+    Fo["recs"]["frame_a.jpg"]["methods"]["floor"]["raw"]["primary"]["psnr"] += 1e-6
+    assert _rf(Fn, Fo, Fr)["known_answers"]["nulls"]["pass"] is False
+
+
+def test_report_f_F1file_that_is_off_is_reported_as_a_failure_not_passed():
+    off = lambda lb, v: _fv(lb, v) + (0.2 if lb == "F1file" and v == "frame_b.jpg" else 0.0)
+    doc = _rf(*_toy(val=off))
+    assert doc["known_answers"]["nulls"]["pass"] is True and doc["known_answers"]["F1file"]["pass"] is False
+    assert doc["readings"] is None and doc["failed"] == ["F1file"]
+    Fn, Fo, Fr = _toy(fn=("floor", "N0", "repaintF", "F1rs"))                                 # F1file absent altogether
+    doc = _rf(Fn, Fo, Fr)
+    assert doc["known_answers"]["F1file"]["pass"] is False and doc["readings"] is None
+
+
+def test_report_f_refuses_a_missing_view_and_a_clash():
+    Fn, Fo, Fr = _toy()
+    doc = RE.readings_f(Fn, Fo, Fr, PIX, heads=(HEAD, HEAD, HEAD), expected={"off": 3, "gap": 1, "on": 2}, n_boot=200)
+    assert doc["readings"] is None and doc["known_answers"]["coverage"]["pass"] is False
+    Fn = _F(["floor", "N0", "repaintF", "F1file", "F1rs", "repaintG"], _fv)
+    doc = _rf(Fn, _toy()[1], _toy()[2])
+    assert doc["known_answers"]["nulls"]["pass"] is False and doc["readings"] is None      # both calls hold repaintG: refused by the merge
+
+
+def test_pixel_changes_and_per_view_table(tmp_path):
+    views = list(VIEWS)
+    for d, val in (("render/F", 10), ("render/G", 20), ("dF/repaintF", 14), ("dG/repaintG", 25)):
+        for v in views:
+            _png(tmp_path / d / f"{Path(v).stem}.png", np.full((3, 4, 3), val, np.uint8))
+    pc = RE.pixel_changes(views, tmp_path / "render", tmp_path / "dF" / "repaintF", tmp_path / "dG" / "repaintG")
+    assert pc["frame_a.jpg"] == {"dF": 4.0, "dG": 5.0}
+    doc = _rf(*_toy())
+    tsv = RE.per_view_tsv(doc["_M"], {v: dict(pc[v], r=0.0) for v in views}, doc["_bands_of"])
+    lines = tsv.splitlines()
+    head = lines[0].split("\t")
+    assert head[:5] == ["view", "kind", "block", "band_raw", "r"] and "dF_255" in head and "dG_255" in head
+    assert len(lines) == 6 and all(len(l.split("\t")) == len(head) for l in lines)
+    row = dict(zip(head, lines[1].split("\t")))
+    assert row["view"] == "frame_a.jpg" and row["band_raw"] == "under 24" and abs(float(row["repaintF_psnr_raw"]) - 23.0) < 1e-9
+
+
+@need_j2
+def test_report_f_cli_end_to_end_on_stand_in_roots(tmp_path):
+    """The stored J2 root stands in for all three roots (F1file = cur@s0's own rows: the known answer passes exactly)."""
+    new = _relabel_root(J2, tmp_path / "new", {"floor": "floor", "N0": "N0", "repaintF": "guess", "F1file": "cur@s0", "F1rs": "cur@s0"})
+    rep = _relabel_root(J2, tmp_path / "rep", {"floor": "floor", "N0": "N0", "repaintG": "guess"})
+    render, dF, dG = tmp_path / "render", tmp_path / "dF", tmp_path / "dG"
+    _j2_manifest(render)
+    names = [r["view"] for r in json.loads((J2 / "leave4/score/views.json").read_text())["rows"] if r["arm"] == "cur@s0"]
+    assert len(names) == 398
+    for v in names:
+        st = Path(v).stem
+        for d, val in ((render / "F", 10), (render / "G", 20), (dF / "repaintF", 13), (dG / "repaintG", 30)):
+            _png(d / f"{st}.png", np.full((2, 2, 3), val, np.uint8))
+    out = tmp_path / "out"
+    rc = RE.main(["report-f", "--new-root", str(new), "--old-root", str(J2), "--repaintg-root", str(rep), "--fold", "leave4",
+                  "--render", str(render), "--difix-f", str(dF), "--difix-g", str(dG), "--out", str(out), "--n-boot", "300"])
+    assert rc == 0
+    doc = json.loads((out / "readings_f.json").read_text())
+    assert doc["known_answers"]["nulls"]["pass"] and doc["known_answers"]["F1file"]["pass"]
+    assert doc["readings"]["R1"]["psnr_raw"]["n_views"] == 200 and doc["readings"]["R3"]["psnr_raw"]["n_views"] == 112
+    assert abs(doc["readings"]["R1"]["psnr_raw"]["gain"]) < 1e-9 or doc["readings"]["R1"]["psnr_raw"]["gain"] is not None
+    assert (out / "RESULT.md").is_file() and len((out / "per_view.tsv").read_text().splitlines()) == 399
+    assert "AI-generated" in (out / "RESULT.md").read_text()
+    rc = RE.main(["report-f", "--new-root", str(new), "--old-root", str(J2), "--repaintg-root", str(rep), "--fold", "leave4",
+                  "--render", str(render), "--difix-f", str(dF), "--difix-g", str(dG), "--out", str(out), "--n-boot", "300"])
+    assert rc == 2                                                      # an existing output folder is refused
+
+
+# -- X42 lead ruling on F1file (only its LPIPS line missed) ---------------------------------------------------------------------
+RULING = {"path": "/lane/known/lead_ruling_x42_f1file.json", "sha256": "ab" * 32}
+
+
+def _lpips_miss():
+    Fn, Fo, Fr = _toy()
+    for v in VIEWS:
+        Fn["rows"]["F1file"][v]["lpips_raw"] += 0.01                                      # the file route's LPIPS shifts; PSNR holds
+    return Fn, Fo, Fr
+
+
+def test_lead_ruling_absent_leaves_an_lpips_only_miss_as_no_reading():
+    doc = _rf(*_lpips_miss())
+    assert doc["failed"] == ["F1file"] and doc["readings"] is None and "F1file" in doc["no_reading"] and "lead_ruling" not in doc
+
+
+def test_lead_ruling_with_only_the_lpips_line_missed_gives_descriptive_tables():
+    doc = _rf(*_lpips_miss(), ruling=RULING)
+    assert doc["failed"] == ["F1file"] and doc["known_answers"]["F1file"]["pass"] is False          # the gate stays failed
+    assert "F1file" in doc["no_reading"]                                                              # and keeps saying so
+    assert doc["lead_ruling"] == {"file": RULING["path"], "sha256": RULING["sha256"], "honoured": True}
+    assert doc["descriptive"].startswith("DESCRIPTIVE (NO READING by the tool's rule: F1file missed its LPIPS line; lead ruling ")
+    assert RULING["path"] in doc["descriptive"] and doc["readings"] is not None
+    c = doc["comparisons"]
+    assert abs(c["repaintF - F1file"]["off"]["psnr_raw"]["gain"] - 0.996) < 1e-9               # file against file
+    assert abs(c["F1file - cur@s0"]["off"]["psnr_raw"]["gain"] - 0.004) < 1e-9 and abs(c["F1file - cur@s0"]["gap"]["lpips_raw"]["gain"] - 0.01) < 1e-9
+    b = doc["bands"]["raw"]["off"][0]
+    assert abs(b["repaintF - F1file"]["psnr_raw"]["gain"] - 0.996) < 1e-9 and abs(b["repaintF - cur@s0"]["psnr_raw"]["gain"] - 1.0) < 1e-9
+
+
+def test_lead_ruling_is_refused_when_the_nulls_differ():
+    Fn, Fo, Fr = _lpips_miss()
+    Fr["recs"]["frame_c.jpg"]["methods"]["N0"]["raw"]["primary"]["psnr"] += 1e-6
+    Fr["rows"]["N0"]["frame_c.jpg"]["psnr_raw"] += 1e-6
+    doc = _rf(Fn, Fo, Fr, ruling=RULING)
+    assert doc["readings"] is None and doc["lead_ruling"]["honoured"] is False and "nulls" in doc["failed"]
+
+
+def test_lead_ruling_is_refused_when_a_psnr_line_is_missed():
+    off = lambda lb, v: _fv(lb, v) + (0.2 if lb == "F1file" and v == "frame_b.jpg" else 0.0)
+    doc = _rf(*_toy(val=off), ruling=RULING)
+    assert doc["failed"] == ["F1file"] and doc["readings"] is None and doc["lead_ruling"]["honoured"] is False
+    assert "PSNR" in doc["lead_ruling"]["reason"]
+
+
+def test_lead_ruling_does_nothing_when_all_known_answers_hold():
+    doc = _rf(*_toy(), ruling=RULING)
+    assert doc["no_reading"] is None and doc["readings"] is not None and "descriptive" not in doc
+
+
+def test_per_view_tsv_carries_F1file_columns():
+    doc = _rf(*_lpips_miss(), ruling=RULING)
+    head = RE.per_view_tsv(doc["_M"], PIX, doc["_bands_of"]).splitlines()[0].split("\t")
+    assert all(f"F1file_{k}" in head for k in ("psnr_raw", "psnr_colour", "lpips_raw", "lpips_colour"))
+
+
+@need_j2
+def test_report_f_cli_lead_ruling_option(tmp_path):
+    new = _relabel_root(J2, tmp_path / "new", {"floor": "floor", "N0": "N0", "repaintF": "guess", "F1file": "cur@s0", "F1rs": "cur@s0"})
+    rep = _relabel_root(J2, tmp_path / "rep", {"floor": "floor", "N0": "N0", "repaintG": "guess"})
+    render, dF, dG = tmp_path / "render", tmp_path / "dF", tmp_path / "dG"
+    _j2_manifest(render)
+    names = [r["view"] for r in json.loads((J2 / "leave4/score/views.json").read_text())["rows"] if r["arm"] == "cur@s0"]
+    for dd, val in ((render / "F", 10), (render / "G", 20), (dF / "repaintF", 13), (dG / "repaintG", 30)):
+        for v in names:
+            _png(dd / f"{Path(v).stem}.png", np.full((3, 4, 3), val, np.uint8))
+    ruling = tmp_path / "ruling.json"
+    ruling.write_text(json.dumps({"x": 1}))
+    args = ["report-f", "--new-root", str(new), "--old-root", str(J2), "--repaintg-root", str(rep), "--fold", "leave4",
+            "--render", str(render), "--difix-f", str(dF), "--difix-g", str(dG), "--n-boot", "300"]
+    out = tmp_path / "out"
+    assert RE.main(args + ["--out", str(out), "--lead-ruling", str(tmp_path / "missing.json")]) == 2     # a ruling file that is not there
+    out2 = tmp_path / "out2"
+    assert RE.main(args + ["--out", str(out2), "--lead-ruling", str(ruling)]) == 0                       # all known answers hold: unchanged
+    assert "DESCRIPTIVE" not in (out2 / "RESULT.md").read_text()
