@@ -57,9 +57,18 @@ def read_range(path):
 
 def constructed_labels(cfg: dict) -> list[str]:
     """Labels of the surfaces of this run that were CONSTRUCTED on an assumption (not reconstructed by training on the photos alone), for the
-    viewer to show on screen.  A run written by the ceiling-sheet tools records its label under config['ceil']['label']; an ordinary run has none."""
+    viewer to show on screen.  A run written by the ceiling-sheet tools records its label under config['ceil']['label']; a run written by the
+    wall-sheet tools records config['constructed'], a list with one label per constructed surface (the base's labels first); an ordinary run has
+    neither.  The result keeps the order (the ceiling label first), drops empty items and repeats."""
+    out: list[str] = []
     lab = (cfg.get("ceil") or {}).get("label")
-    return [str(lab)] if lab else []
+    listed = cfg.get("constructed")
+    if isinstance(listed, str):
+        listed = [listed]
+    for item in ([lab] if lab else []) + list(listed or []):
+        if item and str(item) not in out:
+            out.append(str(item))
+    return out
 
 
 def raster_mode(cfg: dict) -> str:
