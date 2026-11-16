@@ -78,6 +78,7 @@ def main(argv=None):
     ap.add_argument("--rebuild-splats", action="store_true")
     ap.add_argument("--min-weight", type=float, default=None)
     ap.add_argument("--frame-max-side", type=int, default=960, help="longest side of the written photos (default 960)")
+    ap.add_argument("--frame-quality", type=int, default=85, help="JPEG quality of the written photos (default 85; the pipeline passes 92, X23 record 2)")
     ap.add_argument("--range", dest="range_file", default=None, help="JSON {band_deg, source, note} copied into scene.json 'range'")
     ap.add_argument("--min-views", type=int, default=3, help="honest rule: fewest views that count a splat as filmed")
     ap.add_argument("--min-spread-deg", type=float, default=5.0, help="honest rule: least angular spread of those views")
@@ -95,11 +96,12 @@ def main(argv=None):
     meta = add_collision_and_meta(out, meta, min_weight=a.min_weight)
     scene = load_colmap_scene(cfg["scene"], cfg["images"])
     names = [c["name"] for c in meta["cameras"]]
-    n, total = export_frames(Path(cfg["scene"]) / cfg["images"], names, cfg["train_names"], out / "frames", max_side=a.frame_max_side)
+    n, total = export_frames(Path(cfg["scene"]) / cfg["images"], names, cfg["train_names"], out / "frames", max_side=a.frame_max_side,
+                             quality=a.frame_quality)
     meta["honest"] = honest_block(a.min_views, a.min_spread_deg)
     meta["raster"] = raster_mode(cfg)
     meta["range"] = read_range(a.range_file)
-    meta["frames"] = {"dir": "frames/", "n": n, "bytes": total, "max_side": a.frame_max_side, "quality": 85, "pattern": "NNNN.jpg, order of cameras"}
+    meta["frames"] = {"dir": "frames/", "n": n, "bytes": total, "max_side": a.frame_max_side, "quality": a.frame_quality, "pattern": "NNNN.jpg, order of cameras"}
     (out / "scene.json").write_text(json.dumps(meta))
     if not a.no_evidence:   # last: it reads the bundle's own splats and cameras back, and adds `evidence` to scene.json
         from afterframe.export.evidence import add_to_bundle

@@ -27,7 +27,8 @@ REPO = Path(__file__).resolve().parent.parent
 STAGES = ("frames", "cameras", "model", "bundle")
 MIN_FRAMES_KEPT = 30
 LONG_SIDE = 1600
-FRAME_MAX_SIDE = 1297
+FRAME_MAX_SIDE = 1914     # the snap photo at the photos' own size (X23 record 2: +9.3 dB against 1297 px at quality 85); smaller photos are not enlarged
+FRAME_QUALITY = 92
 QUEUE_DIR = REPO / "runs" / "queue"
 GPUQ = REPO / "tools" / "gpuq.py"
 
@@ -72,7 +73,7 @@ def stage_keys(opts: dict) -> dict:
     k_model = _key({"prev": k_sfm, "steps": opts["steps"], "seed": opts["seed"]}
                    | {k: opts[k] for k in ("exposure", "thin") if opts.get(k)}
                    | ({"needle": THIN_NEEDLE} if opts.get("thin") else {}))
-    k_bundle = _key({"prev": k_model, "frame_max_side": FRAME_MAX_SIDE})
+    k_bundle = _key({"prev": k_model, "frame_max_side": FRAME_MAX_SIDE, "frame_quality": FRAME_QUALITY})
     return {"frames": k_frames, "cameras": k_cam, "sfm": k_sfm, "model": k_model, "bundle": k_bundle}
 
 
@@ -370,7 +371,7 @@ def run_bundle_stage(a, out: Path, rec: Record, keys: dict) -> str:
     if st is None:
         shutil.rmtree(out / "bundle", ignore_errors=True)
         cmd = [sys.executable, "-m", "afterframe.export.bundle", "--run", str(out / "model" / "model"), "--out", str(out / "bundle"),
-               "--rebuild-splats", "--frame-max-side", str(FRAME_MAX_SIDE)]
+               "--rebuild-splats", "--frame-max-side", str(FRAME_MAX_SIDE), "--frame-quality", str(FRAME_QUALITY)]
         jid = queue_submit(f"make_{out.name}_bundle", cmd, priority=a.priority, timeout=a.timeout)
         rec.reset("bundle", key=key, job_id=jid, outcome="submitted", started=_iso(_now()), priority=a.priority)
         say(f"bundle: job submitted, id {jid} (priority {a.priority}).")
