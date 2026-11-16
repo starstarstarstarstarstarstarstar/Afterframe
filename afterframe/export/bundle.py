@@ -55,6 +55,13 @@ def read_range(path):
     return {k: r[k] for k in ("band_deg", "source", "note")}
 
 
+def constructed_labels(cfg: dict) -> list[str]:
+    """Labels of the surfaces of this run that were CONSTRUCTED on an assumption (not reconstructed by training on the photos alone), for the
+    viewer to show on screen.  A run written by the ceiling-sheet tools records its label under config['ceil']['label']; an ordinary run has none."""
+    lab = (cfg.get("ceil") or {}).get("label")
+    return [str(lab)] if lab else []
+
+
 def raster_mode(cfg: dict) -> str:
     """How the run's splats were drawn in training, which is how a viewer must draw them: "classic" (0.3 px^2 added to every
     footprint, opacity untouched: the stock trainer and train_a2 without --aa) or "antialiased" (train_a2 --aa: the same blur
@@ -101,6 +108,7 @@ def main(argv=None):
     meta["honest"] = honest_block(a.min_views, a.min_spread_deg)
     meta["raster"] = raster_mode(cfg)
     meta["range"] = read_range(a.range_file)
+    meta["constructed"] = constructed_labels(cfg)   # shown by the viewer: never present a constructed surface as a filmed one
     meta["frames"] = {"dir": "frames/", "n": n, "bytes": total, "max_side": a.frame_max_side, "quality": a.frame_quality, "pattern": "NNNN.jpg, order of cameras"}
     (out / "scene.json").write_text(json.dumps(meta))
     if not a.no_evidence:   # last: it reads the bundle's own splats and cameras back, and adds `evidence` to scene.json

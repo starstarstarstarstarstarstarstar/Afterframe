@@ -822,6 +822,7 @@ async function main() {
     const readout = `fps ${A.fps.toFixed(1)}   splats ${A.splats.toLocaleString()}   view ${A.mode}${A.mode === "honest" ? ` (faded ${(A.fadedShare * 100).toFixed(1)}%)` : A.mode === "clean" ? ` (hidden ${(A.fadedShare * 100).toFixed(1)}% of splats)` : ""}   move ${moveMode}` +
       (showing ? `   real photo ${String(snapIdx).padStart(4, "0")}` : "") + `\n`;
     hud.textContent = (STUDY ? "" : readout) + (scene.range ? `range: ${scene.range.band_deg} deg off the filmed path (${scene.range.source})` : "range: not measured yet") +
+      (Array.isArray(scene.constructed) && scene.constructed.length ? `\nconstructed, not a filmed surface: ${scene.constructed.join(" · ")}` : "") +
       `\nH raw/honest · ` + (STUDY ? "" : "C clean · ") + `M walk/fly · F snap to real photo · [ ] prev/next filmed frame · drag look · WASD move · shift fast` + (moveMode === "fly" ? " · QE down/up" : "") +
       (STUDY ? "" : " · T tidy · P save this view") + (baseMesh ? ` · B measured base layer (${A.baseOn ? "on" : "off"})` : "") + (guess ? guess.help() + "\n" + guess.hud() : "") + (now < poseNoteUntil ? "\n" + poseNote : "");
     if (STUDY && !studyPosted.ready && !studyPosted.error && !A.paused && A.splats > 0) { studyPosted.ready = true; studyPost({ type: "ready" }); }
