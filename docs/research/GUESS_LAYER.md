@@ -138,6 +138,15 @@ pq-20261113-rvv found no truthful software lever above about 1 dB off the path. 
   first rule (any `r < 1`) for comparison.
 - Since section 4e a repaint is shown only if it changes the picture by at least 7.77 of 255, inside a stated domain (near the filmed path:
   kappa up to 0.373; window at least 1280 wide). Outside it, and with `&repaint_min=0`, every repaint is shown. `&repaint_min=X` moves the line.
+- **Which file and which precision the guess is read with** (X41 step 3, 16 November). The guess mesh is read the way the faithful mesh was
+  read: the same kind of file (`scene.json`'s `file` when it names one, otherwise `scene.ply` when the faithful mesh came from `scene.ply` and
+  the guess bundle has one, else `scene.spz`) and the same `extSplats` setting. From the parity work of 15 November until this fix the
+  faithful mesh was read from `scene.ply` with `extSplats` and every guess from `scene.spz` without: the faithful model's OWN pieces shown as a
+  guess then read 46 and 55 % "AI-generated" on the default bundle and speckled the constructed ceiling; with the fix they read 0, exactly
+  (`tools/shot_guess.mjs`, checks `selfRaw`, `fileRule`, `fileKinds`; fixtures by `tools/guess_fixtures_self.py`). The file accounts for most of
+  it; the precision alone leaves 1.5 of 255 and a share of 2 to 4 %. Every AI-made share read in the browser on 15 and 16 November before the
+  fix is too high (1 to 12 points on the taught guesses measured). When the kinds still differ (a bundle that names the other kind, or has no
+  `scene.ply`) the readout says so on its own line. An identity fixture is the do-nothing arm of this layer: run it first.
 - Link: `http://localhost:5391/?bundle=owner_room4_all3&guess=owner_room4_guess&tidy=0&fov=photo&pose=-0.1062%2C0.8852%2C-4.8479%2C-4.9059%2C-0.7182%2Cf`
   (the owner's couch view; add `&repaint=1` for G2).
 - Since G6 (section 5d) the bundle to open is the taught one, `guess=owner_room4_guess_taught`:

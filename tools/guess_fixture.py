@@ -1,7 +1,8 @@
 """Test fixture for the viewer's guess layer (package V, run pq-20261114-guess; DESIGN.md sections 4 V and 5).
 
 Writes a guess bundle folder whose scene.json follows the section 5 layout, but whose splats are NOT a guess model: scene.spz is
-a symlink to another real build in the same COLMAP frame (default: the couch-only build). It exists only so the viewer's
+a symlink to another real build in the same COLMAP frame (default: the couch-only build), and scene.ply likewise when that build
+has one (scene.json names no file: the viewer reads G from the kind of file it read F from). It exists only so the viewer's
 two-picture path, cross-fade, marking and refusals can be checked before any real guess model exists. Labelled TEST FIXTURE
 everywhere; every per-camera depth D_i is one constant (--depth).
 
@@ -46,7 +47,6 @@ def build(parent: Path, source: Path, out: Path, parent_name: str, depth: float)
         "kind": "guess",
         "label": "TEST FIXTURE (not a guess model: the couch-only build drawn as G)",
         "splats": int(ss["splats"]),
-        "file": "scene.spz",
         "provenance": {
             "generator": "TEST FIXTURE: none (a real build, nothing generated)",
             "licence": "n/a (test fixture)",
@@ -82,6 +82,11 @@ def main() -> None:
     if spz.is_symlink() or spz.exists():
         spz.unlink()
     spz.symlink_to((a.source / "scene.spz").resolve())
+    ply = out / "scene.ply"   # no `file` key: the viewer reads G from the kind of file it read F from (X41 step 3), so both are linked
+    if ply.is_symlink() or ply.exists():
+        ply.unlink()
+    if (a.source / "scene.ply").exists():
+        ply.symlink_to((a.source / "scene.ply").resolve())
     (out / "scene.json").write_text(json.dumps(doc, indent=1))
     if a.link is not None:
         link = a.link if a.link.is_absolute() else Path.cwd() / a.link

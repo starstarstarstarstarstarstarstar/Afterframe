@@ -13,12 +13,16 @@
 //   onPath     at the same cameras with the layer on: r = 1, no composite, picture identical to the layer off
 //   offPath    3 and 8 camera spacings off the path: r < 1, share > 0, fps >= 20 (finished frames, bench)
 //   pictures   OUT/layer_off.png, OUT/mark_on.png, OUT/mark_off.png at the 3-spacing pose, *_8.png at 8 (to be LOOKED AT; this script cannot)
-// Review-fix checks (REVIEW_2 findings; fixtures served next to the bundle, names below, made by .pq/pq-20261114-guess/steps/FV_fixtures.py):
+// Review-fix checks (REVIEW_2 findings; fixtures served next to the bundle, names below, made by tools/guess_fixtures_self.py):
 //   modesEq    F inside the composite = today's canvas in EVERY mode: forced composite at r = 1 equals the direct draw exactly (0 / 255)
 //              in raw, honest (H), clean (C), tidy (T) at 2 filmed cameras and 1 off-path pose, path line ON; and tidy + base layer (B)
 //              off the path on BASE_BUNDLE with BASE_GUESS. G is drawn plain (no support data), so in H / C / T only this r = 1 equality
 //              is required; "G = F gives share 0" is required in raw.
 //   selfRaw    G = F (SELF_GUESS = the parent's own splats), raw, off the path: share 0, composite equals the direct draw; HUD never "0 %"
+//              (X41 step 3: the fixture names NO file, so this also checks that G is read the way F was: same kind of file, same extSplats)
+//   fileRule   the shipped module's rule for the guess file (fileKind, guessFile) on its known answers
+//   fileKinds  SELFSPZ_GUESS (the parent's own splats with scene.spz NAMED) beside F from scene.ply: the state and the HUD say the kinds
+//              differ and the share is above 0; with &file=spz they do not differ and G = F gives share 0 again
 //   brokenSpz  BROKEN_GUESS (scene.json valid, scene.spz missing): viewer ready, F drawn, layer off, the reason in the HUD
 //   wrongBundle WRONGB_GUESS (parent.bundle names another bundle): layer off, the reason in the HUD
 //   shareLag   loop running, marking OFF: off path -> a filmed camera for 2 frames -> off path; the first composite frame already has
@@ -41,7 +45,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const CAMS = [0, 300, 600, 900, 1199];      // the filmed cameras tried (indices into scene.json cameras)
 const OFF_CAM = 600;
 const EQ_CAMS = [300, 900];                 // modesEq: filmed cameras; plus offPath(OFF_CAM, 8 spacings) with r forced to 1
-const SELF_GUESS = "g_self", BROKEN_GUESS = "g_nospz", WRONGB_GUESS = "g_wrongbundle", BASE_BUNDLE = "owner_land1_thin4", BASE_GUESS = "g_land_self";
+const SELF_GUESS = "g_self", SELFSPZ_GUESS = "g_self_spz", BROKEN_GUESS = "g_nospz", WRONGB_GUESS = "g_wrongbundle", BASE_BUNDLE = "owner_land1_thin4", BASE_GUESS = "g_land_self";
 const res = { url, checks: {}, fails: [] };
 const fail = (what) => res.fails.push(what);
 
@@ -151,6 +155,23 @@ try {
     return rows.map(([e, k, r]) => { const kk = m.kappa(e, C, D), rr = m.reliability(kk); return { eye: e, kappa: +kk.toFixed(5), r: +rr.toFixed(3), ok: Math.abs(kk - k) < 5e-5 && Math.abs(rr - r) < 5e-4 }; });
   });
   if (!res.checks.known.every((x) => x.ok)) fail("known answers: section 1 numbers not reproduced");
+  // X41 step 3: which file the guess mesh reads (the shipped module's rule, on its known answers)
+  res.checks.fileRule = await p.evaluate(async () => {
+    const m = await import("/src/guess.ts");
+    if (!m.fileKind || !m.guessFile) return { missing: true };
+    let asked = 0; const yes = async () => { asked++; return true; }, no = async () => { asked++; return false; };
+    const rows = [["kind ply", m.fileKind("scene.ply"), "ply"], ["kind spz", m.fileKind("scene.spz"), "spz"], ["kind PLY", m.fileKind("a/b.PLY"), "ply"], ["kind other", m.fileKind("missing.bin"), "spz"]];
+    rows.push(["F ply, G has a ply", await m.guessFile(undefined, "scene.ply", yes), "scene.ply"]);
+    rows.push(["F ply, G has no ply", await m.guessFile(undefined, "scene.ply", no), "scene.spz"]);
+    const before = asked; rows.push(["F spz", await m.guessFile(undefined, "scene.spz", yes), "scene.spz"]); const askedForSpz = asked - before;
+    rows.push(["spz named beside F ply", await m.guessFile("scene.spz", "scene.ply", yes), "scene.spz"]);
+    rows.push(["ply named beside F spz", await m.guessFile("scene.ply", "scene.spz", no), "scene.ply"]);
+    rows.push(["empty name", await m.guessFile("", "scene.ply", yes), "scene.ply"]);
+    return { rows, askedForSpz };
+  });
+  if (res.checks.fileRule.missing) fail("fileRule: the module exports no fileKind / guessFile");
+  else { for (const [what, got, want] of res.checks.fileRule.rows) if (got !== want) fail(`fileRule ${what}: ${got}, expected ${want}`);
+         if (res.checks.fileRule.askedForSpz !== 0) fail("fileRule: looked for a scene.ply although the faithful mesh came from scene.spz"); }
 
   await p.evaluate(() => { window.__afterframeApi.setModeMove("fly"); window.__afterframeApi.setPathLine(false); });
   const info = await p.evaluate(() => window.__afterframeApi.info());
@@ -270,6 +291,8 @@ try {
   {
     const q = await openLayer(withGuess(bundleName, SELF_GUESS), "self");
     clean("self");
+    res.checks.selfFiles = await q.evaluate(() => { const g = window.__afterframe.guess ?? {}; return { gFile: g.gFile ?? null, fFile: g.fFile ?? null, differs: g.fileKindDiffers ?? null, ext: g.ext ?? null, fExt: window.__afterframe.ext ?? null }; });
+    { const f = res.checks.selfFiles; if (!f.gFile || f.differs !== false || f.ext !== f.fExt) fail(`selfRaw: G was not read the way F was (${JSON.stringify(f)})`); }
     await q.evaluate(() => { window.__afterframeApi.setModeMove("fly"); window.__afterframeApi.setPathLine(true); window.__afterframeApi.setMode("raw"); });
     const sp = (await q.evaluate(() => window.__afterframeApi.info())).spacing;
     res.checks.selfRaw = [];
@@ -287,6 +310,29 @@ try {
       if (/(^|\D)0 % of view/.test(r.hudMarkOff)) fail(`selfRaw ${k}: marking-off HUD claims 0 % while G is on screen: ${r.hudMarkOff}`);
     }
     await q.close();
+  }
+
+  // ---- fileKinds (X41 step 3): scene.spz NAMED beside F from scene.ply is said on screen; with &file=spz the kinds agree and G = F ----
+  {
+    res.checks.fileKinds = [];
+    for (const [tag, fileParam, wantDiffers] of [["named_spz", null, true], ["named_spz_file_spz", "spz", false]]) {
+      const u = new URL(withGuess(bundleName, SELFSPZ_GUESS)); if (fileParam) u.searchParams.set("file", fileParam);
+      const q = await openLayer(u.href, "kinds_" + tag);
+      clean("kinds_" + tag);
+      await q.evaluate(() => { window.__afterframeApi.setModeMove("fly"); window.__afterframeApi.setPathLine(true); window.__afterframeApi.setMode("raw"); });
+      const sp = (await q.evaluate(() => window.__afterframeApi.info())).spacing;
+      await settle(q, `api.offPath(${OFF_CAM}, ${8 * sp})`, 2500);
+      const st = await q.evaluate(() => { const api = window.__afterframeApi, G = api.guess, g = window.__afterframe.guess;
+        api.drawDirect(); G.set(true, false); const s = G.drawNow(); G.set(true, true);
+        return { r: s.r, composite: s.composite, share: s.share, gFile: g.gFile ?? null, fFile: g.fFile ?? null, differs: g.fileKindDiffers ?? null }; });
+      await q.evaluate(() => window.__afterframeApi.pause(false)); await sleep(800);
+      const row = { tag, ...st, hudNote: /file kinds differ/.test(await hud(q)) };
+      res.checks.fileKinds.push(row);
+      if (row.differs !== wantDiffers || row.hudNote !== wantDiffers) fail(`fileKinds ${tag}: differs ${row.differs}, HUD note ${row.hudNote}, expected ${wantDiffers} (${row.gFile} beside ${row.fFile})`);
+      if (!wantDiffers && !(row.r < 1 && row.composite && row.share === 0)) fail(`fileKinds ${tag}: G = F from the same kind of file gave share ${row.share} (r ${row.r}, composite ${row.composite})`);
+      if (wantDiffers && !(row.r < 1 && row.composite && row.share > 0)) fail(`fileKinds ${tag}: the known over-read did not show (share ${row.share}, r ${row.r}): the fixture does not test the note`);
+      await q.close();
+    }
   }
 
   // ---- (2) brokenSpz ----
