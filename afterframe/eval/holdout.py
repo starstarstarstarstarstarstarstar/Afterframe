@@ -44,6 +44,8 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib
+import importlib.metadata
 import json
 import math
 import os
@@ -848,8 +850,191 @@ def bind_masks(mask_dir, train, views):
     return s.get("reference_depth")
 
 
+# ------------------------------------------------------------------------------------------------ fast scoring (lossless)
+# Two speed-ups that change no number and no order: --reuse-nulls takes the do-nothing arms of an earlier score of the SAME fold
+# (refused on any difference of its reuse key), --jobs N scores the method arms in N processes on the one card. Both run every
+# per-row number through the unchanged score_own_core; merge_records only puts the parts back in the serial call's key order.
+NULL_NAMES = ("floor", "N0", "N1", "N1x4")
+REC_PARTS = ("methods", "unobserved", "whole_psnr", "pose_info", "view")
+REUSE_KEY = "reuse_key.json"
+
+
+class ReuseRefused(SystemExit):
+    """--reuse-nulls refused: never a silent fall-back to scoring the nulls again (exit 5)."""
+
+    def __init__(self, why):
+        print(f"REFUSED --reuse-nulls: {why}", file=sys.stderr)
+        super().__init__(5)
+        self.why = why
+
+
+def _canon(x) -> str:
+    return json.dumps(x, sort_keys=True, allow_nan=True, default=_js)
+
+
+def merge_records(parts, order) -> list:
+    """Partial records of the same views (score_own_core on disjoint subsets of the methods, in this or another process, or read
+    back from an earlier scores.json) -> the records ONE score_own_core call on all `order` methods gives: same keys, same key
+    order (order + CHECK_METHODS). image / counted / frac and the check methods must agree exactly across the parts (they
+    depend on the view only), every method of `order` must come from exactly one part; anything else -> ValueError."""
+    from afterframe.eval.run_scene import CHECK_METHODS
+    if len({len(p) for p in parts}) != 1:
+        raise ValueError(f"merge_records: parts hold different numbers of views {[len(p) for p in parts]}")
+    out = []
+    for recs in zip(*parts):
+        first = recs[0]
+        owner = {}
+        for r in recs:
+            for k in ("image", "counted", "frac"):
+                if _canon(r[k]) != _canon(first[k]):
+                    raise ValueError(f"merge_records: view {first['image']}: parts disagree on {k}")
+            for p in REC_PARTS:
+                for c in CHECK_METHODS:
+                    if p in r and c in r[p] and _canon(r[p][c]) != _canon(first[p].get(c)):
+                        raise ValueError(f"merge_records: view {first['image']}: parts disagree on check method {c} ({p})")
+            for m in r["methods"]:
+                if m not in CHECK_METHODS:
+                    if m in owner:
+                        raise ValueError(f"merge_records: method {m} scored in two parts")
+                    owner[m] = r
+        if sorted(owner) != sorted(order):
+            raise ValueError(f"merge_records: view {first['image']}: parts hold methods {sorted(owner)}, wanted {sorted(order)}")
+        rec = {k: first[k] for k in ("image", "counted", "frac")}
+        for p in REC_PARTS:
+            if p in first:
+                rec[p] = {m: (first if m in CHECK_METHODS else owner[m])[p][m] for m in list(order) + list(CHECK_METHODS)
+                          if m in (first if m in CHECK_METHODS else owner[m])[p]}
+        out.append(rec)
+    return out
+
+
+def masks_signature(mask_dir, views, source) -> dict:
+    """What the scored masks are: sha256 over (view, sha256 of its .npz) in scored order + the masks' reference-depth source."""
+    h = hashlib.sha256()
+    for v in views:
+        h.update(f"{v} {sha256_file(Path(mask_dir) / (Path(v).stem + '.npz'))}\n".encode())
+    return {"npz_sha256": h.hexdigest(), "reference_depth": source}
+
+
+def scene_content(es, names) -> dict:
+    """What the nulls are computed FROM besides masks, lists and settings (review blocker 1: the scene PATH alone let a moved
+    camera or another photo behind the same name through): sha256 over (name, K, w2c as float64 bytes) of every camera in
+    `names`, sha256 over (name, sha256 of the photo file photo_loader reads) of the same names, and the size."""
+    cams, photos = hashlib.sha256(), hashlib.sha256()
+    for n in names:
+        i = es.index(n)
+        cams.update(n.encode() + b"\0" + np.ascontiguousarray(es.K[i], dtype=np.float64).tobytes()
+                    + np.ascontiguousarray(es.w2c[i], dtype=np.float64).tobytes())
+        photos.update(f"{n} {sha256_file(Path(es.image_dir) / n)}\n".encode())
+    return {"names_sha256": sha256_lines(list(names)), "cameras_sha256": cams.hexdigest(), "photos_sha256": photos.hexdigest(),
+            "image_size": [int(es.height), int(es.width)]}
+
+
+# What the nulls ran THROUGH besides this code (review 2, attack A6: another torch / gsplat build behind the same commit gave other
+# N1 numbers and the reuse was accepted): the packages the floor / N0 / N1 / N1x4 numbers are computed with, the CUDA stack and card,
+# the gsplat binary actually loaded, the numeric switches. Any difference refuses a reuse; nothing here enters scores.json / views.json.
+ENV_DISTS = ("torch", "torchvision", "numpy", "lpips", "torchmetrics", "gsplat", "opencv-python-headless", "opencv-python")
+ENV_VARS = ("NVIDIA_TF32_OVERRIDE", "TORCH_ALLOW_TF32_CUBLAS_OVERRIDE", "CUBLAS_WORKSPACE_CONFIG")
+
+
+def dist_info(name):
+    """version + sha256 of the installed RECORD (every file of the package with its own sha256) of one distribution; None if absent.
+    The RECORD catches a rebuild behind the same version string."""
+    try:
+        d = importlib.metadata.distribution(name)
+    except importlib.metadata.PackageNotFoundError:
+        return None
+    rec = d.read_text("RECORD")
+    return {"version": d.version, "record_sha256": None if rec is None else hashlib.sha256(rec.encode()).hexdigest()}
+
+
+def gsplat_binary(device_type):
+    """name + sha256 of the gsplat CUDA binary this process renders with: on cuda its backend is loaded first (the JIT build the
+    renders load; already built it takes well under a second) and the file of the loaded module is hashed. None off cuda (gsplat's
+    kernels run on cuda only); a load that fails is named, so it can never equal a real binary."""
+    if device_type != "cuda":
+        return None
+    try:
+        backend = importlib.import_module("gsplat.cuda._backend")
+    except Exception as e:                                     # noqa: BLE001
+        return {"error": f"{type(e).__name__}: {e}"[:300]}
+    f = getattr(getattr(backend, "_C", None), "__file__", None)
+    if not f:
+        return {"error": "gsplat's CUDA binary did not load"}
+    return {"file": Path(f).name, "sha256": sha256_file(f)}
+
+
+def gpu_name(dev):
+    return torch.cuda.get_device_name(dev) if dev.type == "cuda" else None
+
+
+def _driver(dev):
+    if dev.type != "cuda":
+        return None
+    try:
+        return Path("/proc/driver/nvidia/version").read_text().splitlines()[0].strip()
+    except (OSError, IndexError):
+        return "unknown"
+
+
+def run_environment(dev) -> dict:
+    """The environment the nulls of a score run through (reuse key field "environment")."""
+    nv = {}
+    for d in importlib.metadata.distributions():
+        n = d.metadata["Name"] or ""
+        if n.lower().startswith("nvidia-"):
+            nv[n] = d.version
+    cudnn = torch.backends.cudnn
+    return {"python": sys.version, "torch": str(torch.__version__), "torch_git": torch.version.git_version, "cuda": torch.version.cuda,
+            "cudnn": cudnn.version(), "gpu": gpu_name(dev), "driver": _driver(dev), "numpy": np.__version__,
+            "dists": {n: dist_info(n) for n in ENV_DISTS}, "nvidia": dict(sorted(nv.items())), "gsplat_binary": gsplat_binary(dev.type),
+            "torch_threads": torch.get_num_threads(),
+            "torch_flags": {"matmul_tf32": bool(torch.backends.cuda.matmul.allow_tf32), "cudnn_tf32": bool(cudnn.allow_tf32),
+                            "cudnn_benchmark": bool(cudnn.benchmark), "cudnn_deterministic": bool(cudnn.deterministic),
+                            "float32_matmul_precision": torch.get_float32_matmul_precision(),
+                            "deterministic_algorithms": bool(torch.are_deterministic_algorithms_enabled())},
+            "env_vars": {k: os.environ.get(k) for k in ENV_VARS}}
+
+
+def check_reuse(old_dir, key, nulls) -> list:
+    """The records of the null arms `nulls` from the earlier score in old_dir, or ReuseRefused (exit 5) when its reuse key
+    is missing, either evaluator is dirty or unknown, scores.json is not the file the key was written with (scores_sha256),
+    or any field differs from `key` (fold lists, views, masks, scene content: cameras + photos, evaluator, environment: packages,
+    CUDA stack, card, gsplat binary, settings, N1 depth model). The parts come back in score_own_core's record layout for merge_records."""
+    from afterframe.eval.run_scene import CHECK_METHODS
+    old_dir = Path(old_dir)
+    kp, sp = old_dir / REUSE_KEY, old_dir / "scores.json"
+    if not kp.exists() or not sp.exists():
+        raise ReuseRefused(f"{old_dir} holds no {REUSE_KEY} + scores.json (only a score written by this evaluator version can be reused)")
+    old = json.loads(kp.read_text())
+    bound = old.pop("scores_sha256", None)
+    if bound is None or bound != sha256_file(sp):
+        raise ReuseRefused(f"{sp} is not the scores.json its {REUSE_KEY} was written with (scores_sha256 {bound}): a run that "
+                           "died between the two writes, an edited file, or a key from before this check")
+    for who, k in (("earlier", old), ("this", key)):
+        ev = k.get("evaluator") or {}
+        if ev.get("dirty") is not False or ev.get("commit") in (None, "unknown"):
+            raise ReuseRefused(f"the {who} run's evaluator is {ev} (dirty or unknown: its code is not pinned by a commit)")
+    diff = sorted(f for f in set(old) | set(key) if _canon(old.get(f)) != _canon(key.get(f)))
+    if diff:
+        o, k = old.get("environment"), key.get("environment")
+        sub = sorted(s for s in set(o) | set(k) if _canon(o.get(s)) != _canon(k.get(s))) if isinstance(o, dict) and isinstance(k, dict) else []
+        raise ReuseRefused(f"{old_dir} differs from this score in {diff}" + (f" (environment: {sub})" if sub else ""))
+    s = json.loads(sp.read_text())
+    imgs = s.get("images") or []
+    if [r["image"] for r in imgs] != list(key["views"]):
+        raise ReuseRefused(f"{sp} holds other views than its reuse key")
+    miss = [m for m in nulls if any(m not in r["methods"] for r in imgs)]
+    if miss:
+        raise ReuseRefused(f"{sp} holds no records of {miss}")
+    keep = list(nulls) + list(CHECK_METHODS)
+    return [dict({k: r[k] for k in ("image", "counted", "frac")},
+                 **{p: {m: r[p][m] for m in keep if m in r[p]} for p in REC_PARTS if p in r}) for r in imgs]
+
+
 def score_fold(es, fold, lists, arms, mask_dir, out_dir, *, lean=True, view_masks=("observed",), nudge=False, nudge_every=0, files=None,
-               n1_depth=None, views=None, device="cuda", blocks=None, block_s=None, arm_info=None) -> dict:
+               n1_depth=None, views=None, device="cuda", blocks=None, block_s=None, arm_info=None, reuse_nulls=None, jobs=1,
+               spawn=None, only=None) -> dict:
     """Score one fold: floor, N0 (and N1 / N1x4 when `n1_depth`, a depth source with .depth(K, w2c, W, H), is given), the `arms`
     (name -> Method living in the scene's own frame, e.g. from load_splat_arm) and the file arms of `files` (RenderReader) on the
     fold's test views (or the subset `views`), through run_scene.score_own_core -> out_dir/scores.json + out_dir/views.json.
@@ -857,9 +1042,20 @@ def score_fold(es, fold, lists, arms, mask_dir, out_dir, *, lean=True, view_mask
     control (scores.json "nudge_control"; rows get psnr_nudged). Train cameras = lists["train"]; a photo in two lists is refused,
     a view named twice is refused. `blocks` (view -> time block, time_blocks) needs the `block_s` it was cut with, recorded in
     meta (rvv draws its own blocks from the descriptors and never reads this column). views.json meta "mask_strata" = the mean
-    observed share of the scored views at >= 2 / 5 / 10 seeing training frames (from the masks' summary.json)."""
+    observed share of the scored views at >= 2 / 5 / 10 seeing training frames (from the masks' summary.json).
+    Lossless speed-ups (defaults off = the behaviour of before; out_dir/reuse_key.json is always written beside, LAST and
+    atomically, with the sha256 of the scores.json it describes; an earlier key there is removed before scores.json is written):
+    reuse_nulls=DIR takes floor / N0 / N1 / N1x4 from the earlier score in DIR (check_reuse: refused, exit 5, on any difference);
+    jobs=N splits the methods still to score round-robin over N parts, part 0 here, the others through spawn(names) -> a
+    callable returning that part's records (main: a worker process `score ... --worker-methods`); merge_records puts them back
+    in the serial order. only=NAMES (worker mode): score just those methods and return {"records": ...}, write nothing."""
     if blocks is not None and block_s is None:
         raise ValueError("blocks given without the block_s they were cut with")
+    jobs = int(jobs)
+    if jobs < 1 or (jobs > 1 and spawn is None):
+        raise ValueError(f"jobs={jobs} needs jobs >= 1 and, above 1, a spawn callable")
+    if jobs > 1 and nudge:
+        raise ValueError("jobs > 1 with nudge=True is refused (the nudged path is not proven equal across processes)")
     from afterframe.eval import run_scene as R
     from afterframe.eval.nulls import FloorNull, NearestFrame, Reprojected
     train = list(lists["train"])
@@ -881,7 +1077,8 @@ def score_fold(es, fold, lists, arms, mask_dir, out_dir, *, lean=True, view_mask
     source = bind_masks(mask_dir, train, test)
     mviews = json.loads((mask_dir / "summary.json").read_text()).get("views") or {}
     strata = dict(strata_mean({v: mviews.get(v, {}) for v in test}), n_views=len(test), nv_strata=list(NV_STRATA))
-    out_dir.mkdir(parents=True, exist_ok=True)
+    if only is None:
+        out_dir.mkdir(parents=True, exist_ok=True)
     photos = photo_loader(es)
     mean_rgb = train_mean_rgb(photos, train)
     if files is not None and max(abs(a - b) for a, b in zip(files.mean_rgb, mean_rgb)) > 1e-6:
@@ -901,10 +1098,46 @@ def score_fold(es, fold, lists, arms, mask_dir, out_dir, *, lean=True, view_mask
     core = dict(K_of=lambda v: es.K[es.index(v)], w2c_of=lambda v: es.w2c[es.index(v)], load_photo=photos,
                 geo_of=lambda v: np.load(mask_dir / (Path(v).stem + ".npz")), sim=align.Sim3(1.0, np.eye(3), np.zeros(3)),
                 mean_rgb=mean_rgb, dev=dev, size=(es.height, es.width), pick=[], view_masks=tuple(view_masks), lean=lean)
+    if only is not None:                        # worker mode: one part of the methods, nothing written
+        miss = [m for m in only if m not in methods]
+        if miss:
+            raise ValueError(f"worker methods {miss} not loaded here")
+        return {"records": R.score_own_core(test, methods={m: methods[m] for m in only}, **core)}
+    settings = {"lean": bool(lean), "view_masks": list(view_masks), "nudge": bool(nudge), "nudge_every": int(nudge_every),
+                "block_s": None if blocks is None else float(block_s),
+                "blocks_sha256": None if blocks is None else hashlib.sha256(_canon(blocks).encode()).hexdigest(),
+                "train_mean_rgb": mean_rgb, "image_size": [int(es.height), int(es.width)], "psnr_cap_db": M.PSNR_CAP_DB,
+                "pose_nudge_lr": align.DEFAULT_LR, "pose_nudge_steps": align.MAX_REFINE_STEPS, "device": str(dev)}
+    nulls = [m for m in methods if m in NULL_NAMES]
+    key = dict(provenance(getattr(es, "root", None), {k: list(lists[k]) for k in ("train",) + VIEW_TYPES if k in lists}, source),
+               fold=fold, views=list(test), masks=masks_signature(mask_dir, test, source),
+               scene_content=scene_content(es, train + [v for v in test if v not in train]), environment=run_environment(dev),
+               settings=settings, nulls=nulls,
+               n1_depth=None if n1_depth is None else dict(getattr(n1_depth, "identity", {}),
+                                                           label=getattr(n1_depth, "label", type(n1_depth).__name__),
+                                                           alpha_min=getattr(n1_depth, "alpha_min", None)))
+    parts = [check_reuse(reuse_nulls, key, nulls)] if reuse_nulls is not None else []
+    todo = [m for m in methods if not (parts and m in nulls)]
+    groups = [g for g in (todo[i::jobs] for i in range(jobs)) if g]
     if dev.type == "cuda":
         torch.cuda.reset_peak_memory_stats()
     t0 = time.time()
-    records = R.score_own_core(test, methods=methods, **core)
+    if not parts and len(groups) == 1:
+        records = R.score_own_core(test, methods=methods, **core)          # the serial call of before
+    else:
+        waits = []
+        try:
+            for g in groups[1:]:
+                waits.append(spawn(g))
+            if groups:
+                parts.append(R.score_own_core(test, methods={m: methods[m] for m in groups[0]}, **core))
+            for w in waits:
+                parts.append(w())
+        finally:                                # a part failed (here or in a worker): no worker outlives this call
+            for w in waits:
+                if getattr(w, "stop", None) is not None:
+                    w.stop()
+        records = merge_records(parts, list(methods))
     arm_names = list(methods)
     if files is not None:
         for rec, fr in zip(records, R.score_own_core(test, methods=None, files=files, **core)):
@@ -948,15 +1181,22 @@ def score_fold(es, fold, lists, arms, mask_dir, out_dir, *, lean=True, view_mask
             "pose_nudge_lr": align.DEFAULT_LR, "pose_nudge_steps": align.MAX_REFINE_STEPS, "seconds": secs,
             "seconds_per_view": secs / max(len(test), 1), "device": str(dev),
             "peak_vram_gib": torch.cuda.max_memory_allocated() / 2 ** 30 if dev.type == "cuda" else None}
+    if reuse_nulls is not None or jobs > 1:     # only when a speed-up ran: where the nulls came from, how the arms were split
+        meta["fast"] = {"jobs": jobs, "groups": groups, "reused_nulls": None if reuse_nulls is None else
+                        {"from": str(Path(reuse_nulls).resolve()), "methods": nulls}}
     scores = dict(prov, meta=meta, images=records, checks=instrument_checks(records))
     if control is not None:
         scores["nudge_control"] = control
+    (out_dir / REUSE_KEY).unlink(missing_ok=True)          # never an earlier run's key beside the scores.json written now
     _dump(out_dir / "scores.json", scores)
     _dump(out_dir / "views.json", dict(prov, meta={k: meta[k] for k in ("fold", "lean", "nudge", "nudge_every", "n_views", "n_views_fold",
                                                                          "n_train", "view_masks", "methods", "arms", "n1_depth",
                                                                          "train_mean_rgb", "psnr_cap_db", "image_size", "block_s",
                                                                          "mask_strata")},
                                        row_keys=list(ROW_KEYS), row_doc=ROW_DOC, rows=rows))
+    tmp = out_dir / (REUSE_KEY + ".tmp")                     # last, atomically: a key exists only beside the scores it describes
+    _dump(tmp, dict(key, scores_sha256=sha256_file(out_dir / "scores.json")))
+    os.replace(tmp, out_dir / REUSE_KEY)
     return {"scores": scores, "rows": rows}
 
 
@@ -1054,6 +1294,66 @@ def _summary(rows):
                 print(f"{a:14}{t:>5}{len(rs):>5}{g('observed_share'):>10.3f}{g('psnr_raw'):>10.2f}{g('psnr_colour'):>9.2f}{g('lpips_raw'):>10.3f}{g('whole_psnr_raw'):>10.2f}")
 
 
+class _Worker:
+    """One score worker process of worker_spawner. Calling it waits for the worker and returns its records (a worker that failed
+    raises: never a silent gap); stop() ends it if it still runs (SIGTERM, then SIGKILL after `grace` s), closes its log and
+    removes its pickle. score_fold stops every worker in a finally, so a failing part never leaves the others running."""
+
+    def __init__(self, names, cmdline, pkl, log):
+        self.names, self.pkl, self.log, self.done = list(names), pkl, log, False
+        self._f = open(log, "w")
+        self.proc = subprocess.Popen(cmdline, stdout=self._f, stderr=subprocess.STDOUT, cwd=os.getcwd())
+
+    def __call__(self):
+        import pickle
+        rc = self.proc.wait()
+        self.done = True
+        self._f.close()
+        if rc != 0 or not self.pkl.exists():
+            raise RuntimeError(f"score worker {self.names} failed (exit {rc}); log {self.log}")
+        recs = pickle.loads(self.pkl.read_bytes())
+        self.pkl.unlink()
+        return recs
+
+    def stop(self, grace=30.0):
+        if not self.done:
+            if self.proc.poll() is None:
+                self.proc.terminate()
+                try:
+                    self.proc.wait(timeout=grace)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+                    self.proc.wait()
+            self.done = True
+        self._f.close()
+        self.pkl.unlink(missing_ok=True)
+
+
+def worker_spawner(argv, out_dir):
+    """spawn(names) for score_fold(jobs=N): starts `python -m afterframe.eval.holdout <the same score argv> --worker-methods
+    NAMES --worker-out PKL` (same interpreter, same -I) at once and returns a _Worker: calling it gives that worker's records.
+    A worker that fails raises (never a silent gap); its stdout + stderr go to out_dir/worker_<i>.log, i = 0, 1, ... in the
+    order of the spawns of this spawner."""
+    import itertools
+    keep, skip, count = [], 0, itertools.count()
+    for x in argv:                              # the worker scores its part only: no --jobs / --reuse-nulls of its own
+        if skip:
+            skip -= 1
+        elif x in ("--jobs", "--reuse-nulls"):
+            skip = 1
+        elif not x.startswith(("--jobs=", "--reuse-nulls=")):
+            keep.append(x)
+
+    def spawn(names):
+        i = next(count)
+        pkl, log = Path(out_dir) / f".worker_{i}.pkl", Path(out_dir) / f"worker_{i}.log"
+        pkl.unlink(missing_ok=True)
+        cmdline = [sys.executable] + (["-I"] if sys.flags.isolated else []) + ["-m", "afterframe.eval.holdout", *keep,
+                                                                                 "--worker-methods", ",".join(names), "--worker-out", str(pkl)]
+        return _Worker(names, cmdline, pkl, log)
+    return spawn
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1076,7 +1376,8 @@ def main(argv=None):
         ("--every", INT0), ("--first", INT0))
     cmd("score", "--scene", "--fold", "--masks", "--out", ("--arm", {"action": "append", "default": []}), "--n1-depth", "--files", "--views",
         ("--every", INT0), ("--first", INT0), ("--no-lean", FLAG), ("--nudge", FLAG), ("--nudge-every", INT0), "--pose-shift-control",
-        ("--pose-shift", {"type": int, "default": 10}), "--frames-json", ("--block-s", {"type": float, "default": BLOCK_S}), "--inputs-manifest")
+        ("--pose-shift", {"type": int, "default": 10}), "--frames-json", ("--block-s", {"type": float, "default": BLOCK_S}), "--inputs-manifest",
+        "--reuse-nulls", ("--jobs", {"type": int, "default": 1}), "--worker-methods", "--worker-out")
     cmd("import", "--src", "--list", "--method", "--out", "--scene", ("--pattern", {"default": "{stem}.png"}), ("--resize", FLAG))
     cmd("native", "--run")
     a = ap.parse_args(argv)
@@ -1124,28 +1425,44 @@ def main(argv=None):
         test_all = test_views(lists)
         views = pick(_names(a.views) if a.views else test_all)
         arms, inner, info = {}, {}, {}
+        work = None if a.worker_methods is None else a.worker_methods.split(",")
+        if work is not None and (a.reuse_nulls or a.jobs != 1 or not a.worker_out):
+            raise SystemExit("--worker-methods is the worker side of --jobs: give --worker-out, no --reuse-nulls / --jobs")
+        need = None if work is None else set(work) | ({a.n1_depth} if {"N1", "N1x4"} & set(work) else set()) | \
+            ({a.pose_shift_control} if a.pose_shift_control and f"{a.pose_shift_control}_pose{a.pose_shift}" in work else set())
         for spec in a.arm:
             label, rest = spec.split("=", 1)
+            if need is not None and label not in need:          # a worker loads only the arms of its part
+                continue
             run, flags = rest.split(",")[0], set(rest.split(",")[1:])
             if flags - {"x2", "oracle", "leaky"}:
                 raise SystemExit(f"--arm {spec}: unknown flag(s) {sorted(flags - {'x2', 'oracle', 'leaky'})}")
             arms[label], inner[label], info[label] = load_splat_arm(run, lists["train"], test_all, a.device, 2 if "x2" in flags else 1,
                                                                    "oracle" in flags, "leaky" in flags, es, a.inputs_manifest)
-        if a.pose_shift_control:
+        if a.pose_shift_control and (need is None or a.pose_shift_control in need):
             src = a.pose_shift_control
             label = f"{src}_pose{a.pose_shift}"
             arms[label] = WrongPose(arms[src], [es.w2c[es.index(v)] for v in test_all], a.pose_shift)
             info[label] = dict(info[src], control=f"answers with the picture at the pose {a.pose_shift} test views on")
         n1 = None
-        if a.n1_depth:
+        if a.n1_depth and (need is None or a.n1_depth in need):
             check_n1_source(a.n1_depth, info)                      # never the depth of an oracle / leaky arm
             n1 = SplatDepth(inner[a.n1_depth])
             n1.label = f"splat depth of arm {a.n1_depth} at benchmark size ({info[a.n1_depth]['run']})"
+            n1.identity = {"arm": a.n1_depth, **{k: info[a.n1_depth].get(k) for k in ("run", "ckpt_sha256", "rasterize_mode", "supersample")}}
         files = RenderReader(a.files, (es.height, es.width), views) if a.files else None
         blocks = time_blocks(views, load_timestamps(a.frames_json), a.block_s) if a.frames_json else None
-        res = score_fold(es, a.fold or Path(a.scene).name, lists, arms, a.masks, a.out, lean=not a.no_lean, nudge=a.nudge,
-                         nudge_every=a.nudge_every, files=files, n1_depth=n1, views=views, device=a.device, blocks=blocks, arm_info=info,
-                         block_s=a.block_s if a.frames_json else None)
+        kw = dict(lean=not a.no_lean, nudge=a.nudge, nudge_every=a.nudge_every, files=files, n1_depth=n1, views=views, device=a.device,
+                  blocks=blocks, arm_info=info, block_s=a.block_s if a.frames_json else None)
+        if work is not None:
+            res = score_fold(es, a.fold or Path(a.scene).name, lists, arms, a.masks, a.out, only=work, **dict(kw, files=None, nudge_every=0))
+            import pickle
+            tmp = Path(a.worker_out + ".tmp")
+            tmp.write_bytes(pickle.dumps(res["records"], protocol=pickle.HIGHEST_PROTOCOL))
+            tmp.replace(a.worker_out)
+            return
+        res = score_fold(es, a.fold or Path(a.scene).name, lists, arms, a.masks, a.out, reuse_nulls=a.reuse_nulls, jobs=a.jobs,
+                         spawn=worker_spawner(sys.argv[1:] if argv is None else list(argv), a.out), **kw)
         _summary(res["rows"])
         m = res["scores"]["meta"]
         print(json.dumps({"views": m["n_views"], "seconds": m["seconds"], "seconds_per_view": m["seconds_per_view"],
