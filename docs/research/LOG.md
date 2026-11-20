@@ -3276,3 +3276,32 @@ Lane `runs/investigate/30-sheet-census/` (`census.py` CPU, `view_surfaces.py` on
 - **Lines (fixed now).** X1: each of scenes 1 to 4 within 2.0 degrees and 0.05 units of the known floor (X45's L3); the claim "holds on the room" needs 4 of 4. X2: each of scenes 5 to 7 within 2.0 degrees of the label estimate and the median camera height within 3 % of it (0.05 of 1.75): "agrees with the label route", not "is right". Every scene's overlay (the rule's inliers on six photos) is looked at before its verdict is written; a pass whose overlay shows inliers off the ground is recorded as a failure.
 - **Known weakness, stated before the run:** the rule keeps normals within 15 degrees of the MEAN CAMERA UP. A clip filmed with the phone tilted steadily down or up has a mean camera up that is not vertical; the room4 footage pans, so X45 never tested this.
 - **Prediction (mine).** X1 4 of 4: 65 %. land1 agrees: 60 %. passA: 35 % (70 photos, half the clip unsolved). Barn: 50 % (grass is not a plane; the door sprint's fitted plane there was checked by eye only).
+
+**X45b record (2026-11-20 00:59 EST; lane `runs/investigate/35-worldmirror/b/`: `scenes.py`, `scene_prep.py`, `wm_scene.py`, `seg_scene.py`, `floor_scene.py`, `summary.json`, `<scene>/floor.json`, `pics/*_six.jpg`, `pics/*_look.jpg`).**
+- **Run.** Seven scenes, one call each (70 to 103 photos), 4.1 to 10.7 s and at most 11.5 GB a call, 0 network attempts; labels 1.7 to 5.5 s a scene. Per-photo scales inside a call agree to 1 to 2 % everywhere except land1's low tail (0.95). Every photo's scale reliable except passA (65 of 70) and the barn (102 of 103).
+- **Found on the way, and it changes what "the other clips" are:** `owner_land1` is NOT a fifth clip. It is the room4 solve's clip 1 (the 1x-lens video) in a solve of its own; the same photos are in both. The owner's footage is five videos: the three wide-lens "corners" clips and land1 (together the room4 solve), and passA (portrait, at night, 70 of 150 frames solved).
+- **X1, against the known floor (line: 2.0 degrees and 0.05 units):**
+
+| scene | mean camera up off the true vertical | angle | camera height (known 1.7485) | difference | |
+|---|---|---|---|---|---|
+| room4 clip 1 (1x lens) | 0.6 deg | 0.44 deg | 1.7668 | +0.018 | pass |
+| room4 clip 2 | 8.5 deg | 0.78 deg | 1.7179 | -0.031 | pass |
+| room4 clip 3 | 5.1 deg | 0.34 deg | 1.7578 | +0.009 | pass |
+| room4 clip 4 (leave4's held-out clip) | 5.5 deg | 0.39 deg | 1.7580 | +0.010 | pass |
+
+  **4 of 4: the rule holds on the room**, from 100 photos of any one clip, with the starting vertical up to 8.5 degrees wrong (the weakness named in the note did not bite at that size; clip 2 is also the worst of the four).
+- **The label estimate's own known answer: 3 of 4.** Clips 1, 3, 4 within 0.5 degrees and 1.0 %; clip 2 at 1.80 degrees and 4.3 % (FAIL: its labels call sofa cushions and a blanket "floor"; the overlay shows it). So, by the note, **scenes 5 to 7 are look-only and X2 carries no verdict.** On clip 2 the label route is the further of the two from the truth (rule F 0.78 degrees, 1.7 %).
+- **Scenes without a known floor (readings, no pass mark):**
+
+| scene | rule F against the label estimate | labelled ground on F's plane (added after the first look) | the look |
+|---|---|---|---|
+| land1 (= clip 1's photos, own solve) | 0.58 deg, +2.4 % | 89 % pooled; 6 of 80 photos under half | inliers on the floor in every photo that shows floor |
+| passA | 0.50 deg, +2.9 % | 79 % pooled; **9 of 47 photos under half, 10th percentile 13 %** | **mixed: floor found by the fridge, but the living-room floor and rug lie OFF the plane in 2 of the 6 photos** |
+| barn | 0.22 deg, +0.45 % | 84 % pooled; 5 of 98 under half | inliers on the grass and the concrete apron round the barn in all 6 photos; the lawn that slopes away is off the plane, as it should be |
+
+  Barn against the door sprint's hand-checked plane: 0.70 degrees, camera height 0.4248 against 0.4397 (3.5 % lower floor there).
+- **An attempt at truth for land1 that did not work (added after the first look):** the known floor carried into land1's solve through a similarity fit of the 392 shared frames' camera centres. The two solves do not match rigidly: median centre residual 5.7 % of the camera height (worst 15.7 %), three times the tolerance being tested. Reading through it (0.61 degrees, +2.3 %) decides nothing.
+- **Looked at:** all seven overlays (`pics/room4_clip2_look.jpg`, `land1_look.jpg`, `passA_look.jpg`, `barn_look.jpg`, `room4_clips134_look.jpg`) before any line above was written. In the four room clips the inliers are floor and only floor (clip 4: 98.6 % of the labelled ground on the plane).
+- **Verdict.** On a well-solved scene the rule finds the floor: 4 of 4 with truth, and the barn by two independent routes and the look. On the weak solve (passA) it is NOT established: the plane misses part of the floor. Not tested: a clip filmed with the phone tilted steadily; a scene whose lowest up-facing layer is not the floor (a sunken area, a stairwell seen from above); outdoor ground that is not near-planar.
+- **Predictions.** X1 4 of 4 (65 %): happened. land1 (60 %): agrees, without truth. passA (35 %): the look fails. Barn (50 %): agrees.
+- **Decision.** Offered next: write rule F's plane into the bundle export as the floor of a video-built bundle and check the walk in the viewer on the room and the barn (the door sprint's open item), with a refusal when the solve is weak (passA's signs: under 60 % of the frames solved, or under half of a photo's labelled ground on the plane in many photos). The licence's "name the model" clause applies to anything shipped with it.
