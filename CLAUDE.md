@@ -1,6 +1,6 @@
 # Afterframe — session card
 
-**Last updated:** 2026-11-19 23:45 — IMPOSSIBLE DOOR SPRINT DONE (owner's brief of 19 Nov): `door.html` joins two bundles by a walkable doorway, measured; handoff in `AFTERFRAME_HANDOFF.md`; the X44 line stays stopped.
+**Last updated:** 2026-11-20 00:45 — X45 DONE (owner, 20 Nov: "run the worldmirror trial"): WorldMirror 2.0 depth 2.19 % at the sparse points (MapAnything 4.39 %), label-free floor found within 0.004 units; record in `LOG.md`; X44 line still stopped.
 
 > Older state blocks are auto-archived to `CLAUDE.archive.md` (by `~/.claude/hooks/card-trim.py`). Search it with grep; never read it whole.
 
@@ -360,6 +360,14 @@ instead of inventing it, and a benchmark ("OffPath") plus a written report of wh
 Owner decisions (2026-11-11): one phone, nothing filmed yet · desktop browser only · the owner is the
 only tester · static places first (moving scenes = measurement-only lane).
 
+## Current state (2026-11-20 00:45 — X45 DONE: the owner pasted a note on world models, asked what it would change, then wrote "im in the us, run the worldmirror trial". WorldMirror 2.0 (the feed-forward reconstruction model of Tencent HY-World 2.0) was built in its own environment and measured on the owner's room in ONE session. Nothing in the pipeline, the viewer or any bundle was changed. The X44 / ceiling / guess line is STILL STOPPED at the owner's word of 16 Nov)
+- **Measured** (`LOG.md` "## X45" + "X45 record"; lane `runs/investigate/35-worldmirror/`: `readings.json`, `dense.json`, `floor.json`, `explore_ceiling.json`, `known/`, `pics/`; pins and licence `docs/PINS_WORLDMIRROR.md`): on the 344 training photos of fold leave4 (three chunks of 115, 518 x 294, 9 s and 12.1 GB a chunk) its depth is 2.19 % off the held-back sparse points against posed MapAnything's 4.39 % (paired +2.37 points [+2.23, +2.52]; L1 PASS), short of the pre-set "prior grade" line (2.0 % and 80 % within 5 %; it reads 2.20 % and 73.9 %; L2 FAIL; the stereo route reads 0.89 % on its own cells). A label-free floor rule on its depth and normals lands 0.56 degrees and 0.0036 units from the known floor (L3 PASS; the door sprint's two rules missed by 0.42 to 0.92). Exploratory: the same rule upside down gives a ceiling plane holding 98 % of the down-facing pixels, 2.90 above the floor (X30: 2.87).
+- **Also found:** giving the model our cameras changes its depth by nothing (2.19 against 2.22 %); without them it loses the cameras of one chunk in three (median 45 degrees off), so it does not replace COLMAP here. Per-photo scales agree to 1 % inside a call and differ between calls (2.96 / 3.28 / 3.61). The 952-wide size does not fit 115 photos in 24 GB.
+- **NOT done:** nothing away from the filmed path was measured (no held-out photo read, no model trained with this depth); the model's own splat output was not looked at; one room, one fold.
+- **Licence (owner's call before any training use):** Tencent HY-World 2.0 Community License: not valid in the EU, UK, South Korea (owner: US); forbids using the output "to improve any other AI model". A floor plane written into a bundle is a measurement; training splats on its depth may not be allowed.
+- **Next, if the owner wants it:** (1) rule F as the bundles' floor finder (the door sprint's open item): run it on the other owner clips and the barn, success = the bundle walks without a hand-given floor; (2) a look at the model's own splat cloud beside ours at one off-path pose (look only); (3) its depth as a training prior by the frozen fold route, three seeds: only after the licence question.
+- State at 2026-11-20 00:45: viewer listeners on 5391: 1; GPU queue running or pending: 0. Python suite not re-run this session (no tracked code changed: `docs/research/LOG.md`, `docs/PINS_WORLDMIRROR.md`, this card).
+
 ## Current state (2026-11-19 23:45 — IMPOSSIBLE DOOR SPRINT DONE: on 19 Nov the owner pasted a new brief ("Impossible Door Feasibility Sprint": walk through a doorway joining two reconstructed places). Built, measured and handed off in ONE session; the full record is `AFTERFRAME_HANDOFF.md` at the repo root. The older X44 / ceiling / guess line is STILL STOPPED at the owner's word of 16 Nov: do not resume it unasked)
 - **The owner's links** (viewer up on 5391, pid 2326387; `localhost`): `http://localhost:5391/door.html?world=door1` (apartment → public garden photo set) and `...?world=door2` (apartment → public Tanks and Temples "Barn", video frames). `&portal=centre` and `&portal=cut` are the two measured alternatives. Drag = look, WASD = walk; the door is 2.2 m straight ahead.
 - **What exists** (all NEW files, the main viewer is untouched): `viewer/door.html` + `viewer/src/door.ts` (two bundles, walking, each place's own collision grid, three drawing modes, test API `window.__door.api`), `tools/door_world.py` (bundles → `world.json`: floor, scale, door placement rule, top-down pictures), `tools/shot_door.mjs` (browser checks: `look walk load bench latency compare`), `tools/door_compare.py`, `tests/test_door_world.py` (8). World files and every picture: `runs/door/` (ignored), linked at `viewer/public/worlds/door1|door2`, barn bundle `viewer/public/door_barn` → `runs/door/bundles/barn`.
@@ -501,12 +509,15 @@ Rebuild steps and every version: `docs/PINS.md`.
 - **`while pgrep -f "PATTERN"; do sleep; done` never ends** (added 2026-11-19): the loop's own shell carries PATTERN in its command line. Wait on a file the job writes, or on `gpuq.py wait JOB`.
 - **`gpuq.py submit --small` kills a bundle export of a 1.5 M splat model** (added 2026-11-19): it held 4.4 GB against the lane's 3 GB. Submit bundle exports on the normal lane.
 - **A plane fitted to a bundle's splats is not the floor until it meets a known floor** (added 2026-11-19): "largest plane below the cameras" = the table tops; "lowest substantial plane" = a slanted plane 0.4 units too high (apartment, three seeds). The apartment's true floor came from floor-LABELLED sparse points (X30).
+- **A feed-forward model's depth scale is per CALL, not per photo and not per scene** (added 2026-11-20, X45): WorldMirror normalises the given camera positions into a unit cube, so three chunks came back at 2.96, 3.28 and 3.61 times our units while the photos inside one chunk agreed to 1 %. Fit one scale per chunk on sparse points before merging anything across chunks.
+- **`export AF=$PWD UV_CACHE_DIR=$AF/...` on ONE line expands `$AF` before it is set** (added 2026-11-20): every cache path became `/third_party/...` and failed with "Permission denied". Set `AF=...` on its own statement first. Likewise `X=$(... | grep -c ...) && next` stops the chain when the count is 0 (grep exits 1): use `;`.
+- **A lowest-layer rule needs normals, and its refit matters more than its first pick** (added 2026-11-20, X45): with the mean camera up (2.4 degrees off the true vertical) the floor shows as FOUR histogram layers; the first pick was 0.1 off and three plane refits brought it to 0.004. Read the refitted plane, never the layer height.
 ## Go deeper
 - `AFTERFRAME_HANDOFF.md` — the impossible-door sprint (19 Nov): what works, commands, tests, limits, PASS / FAIL.
 - `docs/PLAN.md` — the approved plan: metric, evidence rules, stages, gates, the user test.
 - `docs/research/OFFPATH_CAUSES.md` · `PROGRAM.md` · `BASELINE.md` · `LOG.md` — the off-path program: causes, benchmark and commands, tables, every experiment.
 - `docs/RVV_PREREG.md` — the frozen definition of the Reliable View Volume and its comparison rule.
-- `docs/PINS.md` — environment rebuild, versions, dataset checksums, third-party commits.
+- `docs/PINS.md` — environment rebuild, versions, dataset checksums, third-party commits. `docs/PINS_WORLDMIRROR.md` — X45's environment, weights and licence.
 - `docs/requirements.lock.txt` — exact package list.
 - Wiki: `~/Documents/OBI/Hermes/WIKI/projects/afterframe.md`.
 
