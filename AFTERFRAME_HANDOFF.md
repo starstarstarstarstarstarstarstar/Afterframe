@@ -204,3 +204,35 @@ sentence true of the owner's footage, and it costs the owner one clip.
 
 **Prototype: PASS as a feasibility result** — the doorway mechanism works and is measured, on the existing stack, with no change
 to the main viewer. **Not a pass for "two places from the owner's ordinary video"**: that needs a second filmed place. door2 shows the same code joining the owner's video to another video-derived place.
+
+---
+
+## Addendum (2026-11-27 01:38): the endless room ("horror mode")
+
+The owner asked for the apartment made endless, like a mirror maze built of the place itself, dark, walls removed. Agreed in a
+question round first: tiled block, all four walls cut, dim with a fade to black plus a torch, a fixed light per copy, solid furniture.
+
+**Open it:** `http://localhost:5391/maze.html?world=maze1` (drag = look, WASD = walk, shift = fast, F = torch).
+Switches: `&reach=M` (metres drawn; default 14), `&mood=0` (no dark), `&tint=0`, `&flip=0` (copies not mirrored), `&nocollide=1`.
+
+**What it is.** `tools/maze_cell.py` cuts one 3.5 x 6.0 m block (246,574 of the room's 877,006 splats) out of the apartment by a
+written rule (largest rectangle with a seen floor, within 2.5 m of a filmed camera, no edge along a wall, one walkable region
+touching all four edges) and writes `runs/door/maze1/` (`cell.ply`, `collision_cell.bin`, `maze.json`, `topdown.png`).
+`viewer/src/maze.ts` draws that block 63 times round the player (every copy shares one copy of the data), every second copy
+mirrored, so each block edge is a mirror plane. The page says on screen that this is an altered recording and what it made up.
+Nothing in the main viewer, the door page or any bundle changed.
+
+**Measured** (`runs/door/maze_check/checks_*.json`, command `OUT=runs/door/maze_check node tools/shot_maze.mjs all`): 40 of 40.
+- A mirrored copy is the mirror image: 9 of 9 views from a mirrored copy match the home view (flipped) at 48.6 to 66.5 dB;
+  control with mirroring off: 12 to 17 dB.
+- Block edges: in the dark page the step across an edge changes the picture no more than the 10 cm steps beside it (4 of 4).
+  Without the dark, a walk along the line of sight dips 1.3 to 1.9 dB at the edge (the last drawn row moves): recorded.
+- Walking: 50 m out and back through 14 edges with no collision and an exact return; furniture stops the walker in 7 of 8
+  headings and never lets it inside; walks started in mirrored copies are the mirror images (7 of 8 exact to 1e-9 m, the eighth
+  starts 1e-9 m off and is amplified at a furniture corner); grid-off control passes through furniture; 3 km out the view is the home view (50 dB).
+- Frame rate at 1920 x 1080: 344 fps (15 copies), 150 (35), 90 (63, the default), 73 (77).
+
+**Limits found.** More than about 20 million splats in one frame draws nothing (20.65 M drew, 23.4 M was black): the page cuts the
+reach to fit and says so. The cutting rule first accepted a passage half a map cell narrower than the body (found by its
+planted-answer test, fixed; the block changed from 7.5 x 2.8 to 3.5 x 6.0 m). A staircase wall stands inside the block and stays.
+Light is per splat centre, so a tinted copy ends in a hard line. No sound, no altered furniture, nothing generated.
